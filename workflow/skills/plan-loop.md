@@ -25,7 +25,7 @@ Resolve a missing full template at the same relative path in the active harness 
     ## Risks and decisions
     Assumptions, risks and decisions with evidence where applicable. Record none if empty.
 
-When recorded, put decisions and review evidence under named subheadings in Risks and decisions. When work must resume, use Notes / Handoff there with the fields and limits in workflow/skills/implementation-loop.md § Standing rules.
+Under Risks and decisions, use `### Decision Log` and `### Review Changes` when needed. When work must resume, use `### Notes / Handoff` there with the fields and limits in workflow/skills/implementation-loop.md § Standing rules.
 
 ## Required Sequence
 

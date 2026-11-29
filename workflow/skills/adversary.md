@@ -38,7 +38,7 @@ checks, edge cases, plan drift, and simpler or safer routes.
 8. Fold accepted findings into `PLAN.md`.
 9. Keep `Status: READY` only if no blocker or high-severity issue remains.
 10. Otherwise set `Status: CHALLENGED`.
-11. Record accepted deltas under `## Review Changes` before fresh approval,
+11. Record accepted deltas under Review Changes before fresh approval (a subheading in a compact plan),
     with the pass's model, captured hash and verdict; never recalculate a
     changed snapshot to make an old verdict current.
 12. Return accepted findings, rejected findings, final plan status, and next

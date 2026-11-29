@@ -20,9 +20,9 @@ Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Le
 | Supplément Claude / Codex / Pi | 499 / 415 / 0 | 160 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
 | Question | 5 204 | 3 470 | E et contrat de réponse |
 | Correctif borné | 8 036 | 6 335 | E et contrat d’implémentation, avant la revue |
-| Plan seul, standard | 5 912 | 3 745 | E, skill et contrat de planification. L’ancienne route ouvrait aussi son gabarit |
-| Plan standard jusqu’à l’implémentation | 10 443 | 7 252 | E, skill de bout en bout et deux contrats. L’ancienne route ouvrait aussi son gabarit |
-| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 388 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
+| Plan seul, standard | 5 912 | 3 750 | E, skill et contrat de planification. L’ancienne route ouvrait aussi son gabarit |
+| Plan standard jusqu’à l’implémentation | 10 443 | 7 257 | E, skill de bout en bout et deux contrats. L’ancienne route ouvrait aussi son gabarit |
+| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 398 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
 | Conseil normal, publié, simulation ou échec | 2 270 | 625 | Instructions de l’appelant pour lancer, lire le verdict ou traiter un échec |
 | Phase A du conseil | 2 396 | 452 | Skill injecté dans le relecteur de maintenabilité, également utilisable seul |
 | Enregistrer une revue réutilisable | 1 041 | 814 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
@@ -107,15 +107,15 @@ Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `wor
 | [workflow/pr-body-contract.md](../../workflow/pr-body-contract.md) | 1 534 | 1 534 |
 | [workflow/review-rubric.md](../../workflow/review-rubric.md) | 2 374 | 2 374 |
 | [workflow/skill-design.md](../../workflow/skill-design.md) | 562 | 585 |
-| [workflow/skills/adversary.md](../../workflow/skills/adversary.md) | 1 635 | 1 610 |
+| [workflow/skills/adversary.md](../../workflow/skills/adversary.md) | 1 635 | 1 615 |
 | [workflow/skills/council-reuse.md](../../workflow/skills/council-reuse.md) | — | 413 |
 | [workflow/skills/implementation-loop.md](../../workflow/skills/implementation-loop.md) | 3 634 | 3 245 |
 | [workflow/skills/investigation.md](../../workflow/skills/investigation.md) | 781 | 781 |
 | [workflow/skills/linear-ticket-create.md](../../workflow/skills/linear-ticket-create.md) | 986 | 362 |
 | [workflow/skills/obvault-memory.md](../../workflow/skills/obvault-memory.md) | 1 353 | 1 353 |
 | [workflow/skills/orchestration.md](../../workflow/skills/orchestration.md) | 1 421 | 1 421 |
-| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 516 |
-| [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 448 |
+| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 521 |
+| [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 456 |
 | [workflow/skills/review.md](../../workflow/skills/review.md) | 2 838 | 2 838 |
 | [workflow/skills/worktree-isolation.md](../../workflow/skills/worktree-isolation.md) | 391 | 391 |
 | [workflow/spec.md](../../workflow/spec.md) | 2 478 | 1 492 |

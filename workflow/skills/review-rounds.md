@@ -51,12 +51,12 @@ reaches high-risk's T2, never a fresh T1.
 
 ## Narrow follow-up
 
-Use once after a clean cumulative review to address a non-blocking note from that review. Pin the unchanged base, reviewed head, new head and exact delta in a clean committed checkout. Require the reviewed head to be an ancestor. Honor any explicit request for a fresh full review.
+Use at most once per run after a clean cumulative review to address a non-blocking note from that review. Pin the unchanged base, reviewed head, new head and exact delta in a clean committed checkout. Require the reviewed head to be an ancestor. Honor any explicit request for a fresh full review.
 
 - Identical tree: if both heads have the same Git tree ID, rerun the focused check and carry forward the cumulative verdict. A baseline revert that changes the tree cannot use this branch.
 - Changed tree: allow one file and at most 50 changed lines, within the reviewed scope and the note. Apply the ordinary path exclusions and inspection rules below. The only path exception is a single regular 100644 Markdown report directly under docs/research/, used as human prose. Archives, ADRs, other docs and tests, including fixtures, take the ordinary gate. Never use this branch for review or workflow policy, hooks, guards, settings, locks, deployment, permissions, public interfaces, storage or other material behavior change.
 
-For an eligible changed tree, spend one D slot on a fresh Logic hunter over the pinned delta. Use standard routing with Spec in the parent, or a cross-family effective model at high-risk. Blockers, unavailable routes, missing evidence, changed base, rebase or unclear scope follow the ordinary gate. A required Threat pass still applies.
+For an eligible changed tree, spend one D slot on a fresh Logic hunter over the pinned delta. Use standard routing with Spec in the parent, or a cross-family effective model at high-risk. Blockers, unavailable routes, exhausted D slots, missing evidence, changed base, rebase or unclear scope follow the ordinary gate. A required Threat pass still applies.
 
 Record both heads, delta hash and proof. Keep the cumulative review as the anchor and apply the ordinary gate to any later change.
 
