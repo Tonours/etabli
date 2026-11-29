@@ -2,7 +2,7 @@
 
 @../workflow/agent-rules.md
 
-Use the repository instructions and `workflow/spec.md` to route. Claude hooks guard writes. For `/goal` follow `workflow/skills/orchestration.md`. Use Node.js/TypeScript and local tests. In bypass-permissions mode run authorized actions directly under the host's rules.
+Use the repository instructions and `workflow/spec.md` to route. Claude hooks guard writes. For `/goal` follow `workflow/skills/orchestration.md`. Use Node.js/TypeScript and local tests. In bypass-permissions mode follow the host gates in the shared rules.
 
 ## Compact instructions
 

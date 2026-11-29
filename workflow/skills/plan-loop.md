@@ -15,4 +15,4 @@ Use the workspace `workflow/spec.md` and one template: `PLAN_TEMPLATE.md` by def
 
 ## Completion Evidence
 
-Return status, blockers and next action. Planning writes only the active plan. A plan-only request stops here. An autonomous `plan-implement` run continues from the covering READY plan.
+Return status, blockers and next action. Planning writes only the active plan. A plan-only request stops here without asking whether to implement. An autonomous `plan-implement` run continues from the covering READY plan.

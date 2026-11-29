@@ -7,7 +7,7 @@ allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion, Agent, Ski
 
 # Plan and implement
 
-Plan with `workflow/skills/plan-loop.md` when the task lacks a covering READY plan. Then follow `workflow/skills/implementation-loop.md` for its tier, checks, review and archive. Resolve missing contracts in the active harness home (Codex: `~/.codex/`), then remaining `~/.pi/agent/` and `~/.claude/` copies. If absent, stop with `SHARED_CONTRACT_MISSING`. An explicit `/plan-implement` invocation keeps the plan gate.
+Plan with `workflow/skills/plan-loop.md` when the task lacks a covering READY plan. Then follow `workflow/skills/implementation-loop.md` for its tier, checks, review and archive. Resolve missing contracts in the active harness home (Codex: `~/.codex/`), then remaining `~/.pi/agent/` and `~/.claude/` copies. If absent, stop with `SHARED_CONTRACT_MISSING`. An explicit `/plan-implement` invocation keeps the plan gate. Continue from READY without confirmation.
 
 Before archiving a clean final round that meets council phase A eligibility (same criteria, two fresh-context reviews plus a cross-family pass with effective-model provenance), record it per `workflow/skills/council-reuse.md`.
 

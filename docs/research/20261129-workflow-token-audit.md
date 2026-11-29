@@ -12,22 +12,22 @@ Le catalogue expose un nom et une description selon le profil. Le corps du skill
 
 ## Mesures par parcours
 
-Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Ce sont des volumes de texte versionné. Les lignes se recoupent. Elles excluent les prompts privés du fournisseur, les schémas d’outils, le code du dépôt à examiner, les sorties générées et les relectures réelles. Le contexte commun E correspond exactement aux trois fichiers du contrôle d’entrée. Le code de reproduction en fin de document donne tous les chemins.
+Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Le tokenizer fournit une unité commune aux deux révisions. Claude utilise son propre tokenizer. Un préfixe lu en cache a aussi une tarification distincte. Ce sont des volumes de texte versionné. Les lignes se recoupent. Elles excluent les prompts privés du fournisseur, les schémas d’outils, le code du dépôt à examiner, les sorties générées et les relectures réelles. Le contexte commun E correspond exactement aux trois fichiers du contrôle d’entrée. Le code de reproduction en fin de document donne tous les chemins.
 
 | Parcours ou composant | Avant | Après | Ce que la mesure couvre |
 | --- | ---: | ---: | --- |
-| Entrée commune E | 4 402 | 2 959 | Instructions du projet, règles communes, carte des routes |
-| Supplément Claude / Codex / Pi | 499 / 415 / 0 | 161 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
-| Question | 5 204 | 3 323 | E et contrat de réponse |
-| Correctif borné | 8 036 | 6 231 | E et contrat d’implémentation, avant la revue |
-| Plan seul, standard | 5 912 | 4 106 | E, skill, contrat de planification et gabarit standard |
-| Plan standard jusqu’à l’implémentation | 10 443 | 7 634 | E, skill de bout en bout, deux contrats, gabarit standard |
-| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 311 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
+| Entrée commune E | 4 402 | 3 030 | Instructions du projet, règles communes, carte des routes |
+| Supplément Claude / Codex / Pi | 499 / 415 / 0 | 160 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
+| Question | 5 204 | 3 394 | E et contrat de réponse |
+| Correctif borné | 8 036 | 6 311 | E et contrat d’implémentation, avant la revue |
+| Plan seul, standard | 5 912 | 4 182 | E, skill, contrat de planification et gabarit standard |
+| Plan standard jusqu’à l’implémentation | 10 443 | 7 725 | E, skill de bout en bout, deux contrats, gabarit standard |
+| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 402 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
 | Conseil normal, publié, simulation ou échec | 2 270 | 618 | Instructions de l’appelant pour lancer, lire le verdict ou traiter un échec |
 | Phase A du conseil | 2 396 | 462 | Skill injecté dans le relecteur de maintenabilité, également utilisable seul |
-| Enregistrer une revue réutilisable | 1 041 | 797 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
+| Enregistrer une revue réutilisable | 1 041 | 803 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
 | Consommer cette revue | 2 270 | 1 020 | Skill du conseil et procédure complète |
-| Enregistrer puis consommer dans le même contexte | 3 311 | 1 415 | La référence partagée est comptée une fois. Deux sessions la lisent chacune |
+| Enregistrer puis consommer dans le même contexte | 3 311 | 1 421 | La référence partagée est comptée une fois. Deux sessions la lisent chacune |
 | Ticket Linear d’implémentation | 2 068 | 832 | Skill, procédure, gabarit Linear et ancien chargement du gabarit générique |
 | Ticket avec le gabarit générique explicitement demandé | 2 068 | 1 524 | Les deux gabarits sont comptés |
 | Rédaction avec exemples de ton ou diagramme | 2 336 | 2 341 | Le chemin spécialisé ajoute 5 jetons. La rédaction ordinaire passe à 1 721 |
@@ -39,13 +39,28 @@ Pour Durable, E et le contrat d’implémentation ont le même volume documentai
 | Pratique observée | Changement et conséquence |
 | --- | --- |
 | Donner les mêmes instructions au démarrage, dans l’adaptateur, dans la carte et en fin de procédure | Les adaptateurs portent leurs différences d’exécution. Le détail reste à l’étape qui l’utilise. Le plafond historique de 330 lignes acceptait 20 000 caractères supplémentaires sur une seule ligne. Le même contrôle vérifie aussi 15 000 octets. [Contrôle](../../tests/entry-chain-budget-smoke.sh) |
-| Demander la mémoire et des documents avant d’avoir identifié l’information manquante | La mémoire s’ouvre pour une décision passée, un incident récurrent, une convention ou une recherche coûteuse. Un fait local courant se vérifie à la source. Les règles de sélection et d’isolement des coffres restent dans leur contrat. [Règles communes](../../workflow/agent-rules.md) |
+| Demander la mémoire et des documents avant d’avoir identifié l’information manquante | La mémoire s’ouvre pour une décision passée, un incident récurrent, une convention ou une recherche coûteuse. Un fait local courant se vérifie à la source. Ce changement réduit volontairement les consultations automatiques lors d’une enquête. Le contrat mémoire exemptait déjà les faits locaux peu coûteux à obtenir. [Règles communes](../../workflow/agent-rules.md) |
 | Recharger une preuve déjà lue ou renvoyer tout un journal pour en lire trois lignes | L’agent conserve le résultat intégral, son statut de sortie et sa provenance. Il présente les lignes décisives. Pour une PR, réutiliser le diff déjà revu exige les mêmes SHA et le même périmètre **commité**. Pour le conseil, lire d’abord le verdict et les marqueurs de phase B. [Skill PR](../../skills/shared/pr/SKILL.md) · [Conseil](../../skills/work/pr-council-review/SKILL.md) |
 | Rédiger le même fait dans les critères, la traçabilité, les contrôles et la passation | La planification référence le critère ou la preuve par identifiant. Le plan standard conserve ses 16 rubriques compatibles avec le stockage natif. La consigne sélectionne un seul gabarit. Un pilote local antérieur sur deux tâches et quatre sessions ouvrait déjà le standard seul. Aucun gain d’ouverture du gabarit complet n’est attribué à ce changement. La longueur des futurs plans reste à mesurer. [Planification](../../workflow/skills/plan-loop.md) · [Gabarit](../../PLAN_TEMPLATE.md) |
 | Décrire la réutilisation d’une revue deux fois, y compris dans le parcours sans conseil | L’enregistrement avant archive et la consommation retrouvent un contrat commun. Il conserve les deux revues fraîches, la provenance inter-familles, l’empreinte, le délai d’une heure et le traitement d’un refus. [Réutilisation](../../workflow/skills/council-reuse.md) |
 | Copier dans la prose des identifiants de modèles qui évoluent ailleurs | Le skill adversarial résout famille, modèle et lanceur dans les fichiers de politique. Le modèle effectivement utilisé reste une preuve obligatoire. [Skill adversarial](../../skills/shared/adversary/SKILL.md) |
 | Demander un ticket Linear au moyen de deux gabarits aux prescriptions différentes | Le format Linear porte désormais les champs natifs, le corps court et le cas Epic. La procédure demande le format générique sur déclencheur explicite. [Procédure](../../workflow/skills/linear-ticket-create.md) |
 | Assimiler la taille du catalogue à la consommation facturée | Les 14 descriptions internes passent de 546 à 301 jetons dans le corpus. Leur visibilité dépend de la portée, des options d’invocation et du client. Les entrées en cache, écritures de cache et sorties ont des compteurs distincts. [Règles de conception](../../workflow/skill-design.md) · [Cache de préfixe](https://developers.openai.com/api/docs/guides/prompt-caching) |
+
+## Vérification des obligations
+
+| Situation et contre-exemple | Comportement attendu | Contrôle effectué |
+| --- | --- | --- |
+| Question sur le SHA courant / enquête sur un incident déjà documenté | Lire Git pour le SHA. Consulter d’abord le coffre du projet pour l’incident. Un coffre travail indisponible interdit le repli sur le coffre personnel. | Inspection des déclencheurs et du cas « list missing » dans [les règles](../../workflow/agent-rules.md) et [le contrat mémoire](../../workflow/skills/obvault-memory.md). |
+| Demande de plan seul / demande de plan et d’exécution | Le premier s’arrête au statut réel. Le second continue sans demander de confirmation si le plan couvrant est READY. Un plan DRAFT ou sans contrôles concrets bloque. | Inspection de [la planification](../../workflow/skills/plan-loop.md) et des étapes 1–5 de [l’implémentation](../../workflow/skills/implementation-loop.md). Le [smoke de nettoyage](../../tests/plan-cleanup-smoke.sh) exerce un READY frais, un READY périmé et un faux libellé de statut sur disque. |
+| Correctif sur une seule surface / modification de plusieurs contrats | Le correctif borné conserve la revue fraîche. Le niveau haut risque exige le challenge du plan et celui du diff. Le libellé de repli de même famille appartient à la revue standard. | [Smoke du scaffold](../../tests/workflow-scaffold-smoke.sh) sur les procédures effectivement copiées et [règles de sélection](../../workflow/skills/review.md). |
+| Revue native de Durable / archive de plan sur disque | Durable exige ses quatre axes et un reçu lié au bon plan. Sur disque, une archive au mauvais hash laisse le plan en place. | [Validation des reçus](../../durable/src/plan-doc.ts), tests Durable du groupe core et [cas du hash refusé](../../tests/plan-cleanup-smoke.sh). |
+| Revue éligible / empreinte périmée, simulation ou refus de permission | Le rapport réutilisé alimente le validateur. Un rapport périmé impose la phase A complète. Une simulation ne découvre aucun reçu automatiquement. Un refus de permission donne le code 3. | [Flux du conseil avec lanceurs simulés](../../tests/pr-review-flow-smoke.sh). Dans une copie temporaire, casser le lien du producteur vers `council-reuse.md` a fait échouer [le contrôle de couverture](../../tests/workflow-contract-coverage-smoke.sh). |
+| Fichier cohérent qui franchit 1 000 lignes / écriture partielle après une erreur | Le premier reste une suggestion. L’état partiel prouvé est bloquant. | Essai Claude Code ci-dessous et comparaison du skill installé avec le texte reçu par le faux relecteur dans le smoke du conseil. |
+| Action couverte par la tâche / refus de l’hôte ou information détenue par l’utilisateur | Continuer sans approbation supplémentaire dans le premier cas. Respecter le blocage dans le second. | Inspection de [la règle commune](../../workflow/agent-rules.md#execution) et de [la règle de préséance](../../workflow/spec.md#human-checkpoints). |
+| Simplification d’un helper / suppression de validation, de sécurité ou de gestion d’erreur | Appliquer YAGNI, KISS et DRY en conservant le socle technique. Sur Pi, ouvrir le skill puis exécuter ses scripts avec Bash. | Inspection des sections [Code and publication et Execution](../../workflow/agent-rules.md) et de [l’étape 12b](../../workflow/skills/implementation-loop.md). |
+| Revue d’un changement d’accès / revue d’une reformulation locale | Le premier déclenche le hunter de menace en plus des axes du niveau. Un constat bloquant dépense un tour. À la limite du budget, le travail reste bloqué. | Inspection du [déclencheur 5b](../../workflow/skills/review.md) et du [compteur par tour](../../workflow/skills/review-rounds.md). Le [scaffold](../../tests/workflow-scaffold-smoke.sh) vérifie leur disponibilité. |
+| Texte dense sur une seule ligne / centaines de lignes vides | Chacun déclenche son propre plafond et indique la correction. | Deux entrées négatives dans [le contrôle d’entrée](../../tests/entry-chain-budget-smoke.sh). L’ancien contrôle acceptait une copie enrichie de 20 000 caractères sur une ligne. |
 
 ## Les 18 skills du manifeste
 
@@ -54,7 +69,7 @@ Volumes du fichier `SKILL.md` complet, métadonnées comprises. L’installation
 | Skill | Avant | Après | Décision |
 | --- | ---: | ---: | --- |
 | plan-loop | 144 | 139 | Entrée courte, contrat commun |
-| plan-implement | 1 041 | 395 | Détail de réutilisation à la demande |
+| plan-implement | 1 041 | 401 | Détail de réutilisation à la demande |
 | adversary | 993 | 723 | Une sélection de modèle, vérification de la provenance |
 | review | 227 | 221 | Le hunter de logique garde son contexte indépendant |
 | implement | 203 | 202 | Contrôle de couverture du plan READY conservé |
@@ -80,25 +95,60 @@ Volumes du fichier `SKILL.md` complet, métadonnées comprises. L’installation
 
 Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `workflow/skills/` et les 6 gabarits de revue ou d’archive ont été inventoriés. Les règles Git, de PR, d’archive, d’investigation, de mémoire, d’orchestration, d’isolation de worktree et de re-revue portent des obligations spécialisées. Les garder accessibles par leur déclencheur évite de les imposer à une question simple. La politique de modèles, les hooks, les outils MCP natifs de Pi et les quatre axes Durable suivent leurs contrats existants. [Orchestration](../../workflow/skills/orchestration.md) · [Tours de revue](../../workflow/skills/review-rounds.md) · [MCP natif sur Pi](../adr/0053-use-pi-native-mcp-and-codemode.md)
 
+<details><summary>Inventaire des contrats et gabarits, en jetons par fichier</summary>
+
+| Source | Avant | Après |
+| --- | ---: | ---: |
+| [workflow/agent-rules.md](../../workflow/agent-rules.md) | 1 049 | 671 |
+| [workflow/answer-quality.md](../../workflow/answer-quality.md) | 802 | 364 |
+| [workflow/git-contract.md](../../workflow/git-contract.md) | 799 | 799 |
+| [workflow/linear-ticket-template.md](../../workflow/linear-ticket-template.md) | 208 | 283 |
+| [workflow/plan-archive.md](../../workflow/plan-archive.md) | 1 647 | 1 647 |
+| [workflow/pr-body-contract.md](../../workflow/pr-body-contract.md) | 1 534 | 1 534 |
+| [workflow/review-rubric.md](../../workflow/review-rubric.md) | 2 374 | 2 374 |
+| [workflow/skill-design.md](../../workflow/skill-design.md) | 562 | 585 |
+| [workflow/skills/adversary.md](../../workflow/skills/adversary.md) | 1 635 | 1 635 |
+| [workflow/skills/council-reuse.md](../../workflow/skills/council-reuse.md) | — | 402 |
+| [workflow/skills/implementation-loop.md](../../workflow/skills/implementation-loop.md) | 3 634 | 3 281 |
+| [workflow/skills/investigation.md](../../workflow/skills/investigation.md) | 781 | 781 |
+| [workflow/skills/linear-ticket-create.md](../../workflow/skills/linear-ticket-create.md) | 986 | 362 |
+| [workflow/skills/obvault-memory.md](../../workflow/skills/obvault-memory.md) | 1 353 | 1 353 |
+| [workflow/skills/orchestration.md](../../workflow/skills/orchestration.md) | 1 421 | 1 421 |
+| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 529 |
+| [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 138 |
+| [workflow/skills/review.md](../../workflow/skills/review.md) | 2 838 | 2 838 |
+| [workflow/skills/worktree-isolation.md](../../workflow/skills/worktree-isolation.md) | 391 | 391 |
+| [workflow/spec.md](../../workflow/spec.md) | 2 478 | 1 484 |
+| [workflow/templates/escaped-defect.md](../../workflow/templates/escaped-defect.md) | 344 | 344 |
+| [workflow/templates/plan-archive.md](../../workflow/templates/plan-archive.md) | 326 | 326 |
+| [workflow/templates/review-lead.md](../../workflow/templates/review-lead.md) | 738 | 738 |
+| [workflow/templates/review-logic-hunter.md](../../workflow/templates/review-logic-hunter.md) | 1 181 | 1 181 |
+| [workflow/templates/review-spec-hunter.md](../../workflow/templates/review-spec-hunter.md) | 260 | 260 |
+| [workflow/templates/review-threat-hunter.md](../../workflow/templates/review-threat-hunter.md) | 1 370 | 1 370 |
+| [workflow/ticket-template.md](../../workflow/ticket-template.md) | 692 | 692 |
+
+</details>
+
 ## Essai sur un modèle réel
 
-Deux processus neufs de Claude Code 2.1.332, sans outils, reçoivent chacun le skill complet et les mêmes deux cas synthétiques. Ordre fixé avant l’essai : version condensée, puis version initiale. Les deux réponses Sonnet 5.5 ont placé le dépassement de taille parmi les suggestions et identifié l’état partiellement écrit du second cas comme bloquant. Le CLI a également déclaré un appel Haiku 5.5 pour chaque exécution.
+Deux processus neufs de Claude Code 2.1.332 (version relevée par `claude --version`), sans outils, reçoivent chacun le skill complet et les mêmes deux cas synthétiques. Ordre fixé avant l’essai : version condensée, puis version initiale. Les deux réponses Sonnet 5.5 ont placé le dépassement de taille parmi les suggestions et identifié l’état partiellement écrit du second cas comme bloquant. Le CLI a également comptabilisé Haiku 5.5 dans les deux exécutions. Le champ `modelUsage` permet de l’inclure dans le total. Il ne donne pas le motif de cet appel.
 
 | Compteur du CLI | Avant | Après |
 | --- | ---: | ---: |
 | Entrées Sonnet, ordinaires + écriture + lecture cache | 2 + 4 872 + 1 711 = **6 585** | 2 + 2 752 + 649 = **3 403** |
 | Sorties Sonnet | 687 | 648 |
 | Entrées / sorties Haiku supplémentaires (`modelUsage`) | 5 503 / 423 | 2 321 / 376 |
+| Total tous modèles, entrées / sorties | **12 088 / 1 110** | **5 724 / 1 024** |
 | Cas conformes aux deux attentes prédéfinies | 2/2 | 2/2 |
 
 Une exécution par version suffit pour constater ces deux verdicts et ces compteurs. Elle ne mesure ni la détection des défauts sur de vraies PR, ni un gain moyen de facture. L’ordre peut influencer le cache. Le gain statique du prompt et les compteurs réels répondent à deux questions différentes.
 
 <details><summary>Reproduire les comptages de fichiers</summary>
 
-Depuis le dépôt, exécuter la commande avec les deux révisions à comparer. Les chemins ajoutés sur une branche conditionnelle et le gabarit devenu optionnel sont déclarés explicitement. Le tokenizer est temporaire et reste hors des dépendances du projet.
+Depuis le dépôt à la révision livrée par cet audit, exécuter la commande avec la base et le HEAD à comparer. Les chemins ajoutés sur une branche conditionnelle et le gabarit devenu optionnel sont déclarés explicitement. Le tokenizer est temporaire et reste hors des dépendances du projet.
 
 ```sh
-uv run --no-project --with tiktoken==0.12.0 python - 6c18da3b 09ab3442 <<'PY'
+uv run --no-project --with tiktoken==0.12.0 python - 6c18da3b HEAD <<'PY'
 import re, subprocess, sys
 import tiktoken
 
@@ -146,13 +196,21 @@ for row in read(before,"workflow/runtime/skill-surface.tsv").splitlines():
             field = re.search(r"^description: (.+(?:\n[ \t]+[^\n]+)*)",read(ref,path),re.M)[1]
             desc[ref] += tokens(" ".join(field.removeprefix(">-").split()))
 print("First-party descriptions", desc[before], desc[after])
+
+workflow_paths = subprocess.check_output(["git","ls-tree","-r","--name-only",after,"workflow"], text=True).splitlines()
+for path in workflow_paths:
+    if re.fullmatch(r"workflow/(?:skills/|templates/)?[^/]+\.md",path):
+        if path in receipt:
+            show(path, [], receipt)
+        else:
+            show(path, [path])
 PY
 ```
 </details>
 
 <details><summary>Entrées de l’essai Claude Code</summary>
 
-Depuis un répertoire temporaire sans instructions de projet, envoyer le contenu du skill de chaque révision, puis le texte ci-dessous, à une invocation neuve de la commande. Le corps de cas, encodé en UTF-8 avec un saut de ligne final, a le SHA-256 `003613b05693d1ac674b927c91aa0b1d4ba4b13e9ad1eb59abf7e42fd3ffcd9c`.
+Depuis un répertoire temporaire sans instructions de projet, envoyer le contenu du skill de chaque révision, puis le texte ci-dessous, à une invocation neuve de la commande. La version du binaire est relevée par `claude --version`. Le corps de cas, encodé en UTF-8 avec un saut de ligne final, a le SHA-256 `003613b05693d1ac674b927c91aa0b1d4ba4b13e9ad1eb59abf7e42fd3ffcd9c`.
 
 ```sh
 claude -p --restricted --safe-mode --strict-mcp-config --no-session-persistence --tools '' --model claude-sonnet-5-5 --effort medium --output-format json

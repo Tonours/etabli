@@ -30,7 +30,7 @@ Use an exposed domain skill only when the brief matches. Prefer the narrowest pr
 
 ## Statuses
 
-`DRAFT` is incomplete. `CHALLENGED` has blockers or an unclear contract. Before READY, edit only root `PLAN.md`. Check the actual plan and its task coverage before implementing.
+`DRAFT` is incomplete. `CHALLENGED` has blockers or an unclear contract. Before READY, edit only root `PLAN.md`. Read the actual plan and verify its coverage. A prompt claiming READY is insufficient. Runtime write guards remain authoritative (ADR-0036).
 
 ## Minimal READY gate
 
@@ -60,4 +60,4 @@ The daemon stops at `blocked` or after push, PR creation and notification. It ne
 
 ## Human checkpoints
 
-Authorized deletion, production, billing, history rewrites, pushes and external writes run directly (ADR-0032). Never print or commit secrets. A host that gates effects takes precedence. Under Fleet (`FLEET_SESSION_ID` set) push only the run's branch, open its PR and ask the host for other effects.
+No approval pauses for in-scope deletion, production, billing, history rewrites, pushes or external writes (ADR-0032). Pause only for a host gate or input only the user can supply. Never print or commit secrets. A host that gates effects takes precedence. Under Fleet (`FLEET_SESSION_ID` set) push only the run's branch, open its PR and ask the host for other effects.

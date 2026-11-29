@@ -210,4 +210,4 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
 
 ## Completion Evidence
 
-Use the tier's required steps as the checklist. Step 17 reports their results; link the proof already recorded in Checks and Review Changes. For a plan-free run the final report carries that evidence.
+Use the tier's required steps as the checklist. At step 17, report the applicable mutation, simplify and quality results and reviewer provenance from Checks and Review Changes. Link their proof. For a plan-free run the final report carries that evidence.
