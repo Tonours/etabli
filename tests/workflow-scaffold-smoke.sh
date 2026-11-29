@@ -439,8 +439,10 @@ assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "named
 assert_not_contains "$NEW_PROJECT/workflow/skills/adversary.md" "cross-model preferred; a documented **double-sample**"
 assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "**standard** accepts cross-model or two fresh independent"
 assert_same "$ROOT_DIR/scripts/lib/plan-cleanup-command.mjs" "$NEW_PROJECT/scripts/lib/plan-cleanup-command.mjs"
+assert_same "$ROOT_DIR/scripts/vendor/commonmark/commonmark.cjs" "$NEW_PROJECT/scripts/vendor/commonmark/commonmark.cjs"
+assert_same "$ROOT_DIR/scripts/vendor/commonmark/LICENSE" "$NEW_PROJECT/scripts/vendor/commonmark/LICENSE"
 assert_file "$NEW_PROJECT/scripts/plan-cleanup"
-for retired in scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor; do
+for retired in scripts/lib/plan-status.mjs scripts/lib/hash.sh; do
   assert_not_exists "$NEW_PROJECT/$retired"
 done
 
@@ -523,7 +525,7 @@ git -C "$NEW_PROJECT" init -q .
 assert_contains "$NEW_PROJECT/.git/info/exclude" "etabli personal workflow ignores"
 assert_contains "$NEW_PROJECT/.git/info/exclude" "/PLAN.md"
 assert_contains "$NEW_PROJECT/.git/info/exclude" "/workflow/"
-for managed in scripts/plan-cleanup scripts/lib/plan-cleanup-command.mjs scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor/commonmark/commonmark.cjs; do
+for managed in scripts/plan-cleanup scripts/lib/plan-cleanup-command.mjs scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor/commonmark/commonmark.cjs scripts/vendor/commonmark/LICENSE; do
   git -C "$NEW_PROJECT" check-ignore -q -- "$managed" || { printf 'managed tooling exposed to project Git: %s\n' "$managed" >&2; exit 1; }
 done
 LINKED_MAIN="$TMP_DIR/linked-main"

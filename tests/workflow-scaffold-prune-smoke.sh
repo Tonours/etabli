@@ -6,9 +6,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
 
 PRUNE_PROJECT="$TMP_DIR/prune-project"
 "$SCRIPT" "$PRUNE_PROJECT" >/dev/null
-RETIRED_SET="workflow/contract-details.md workflow/skills/long-loop.md workflow/skills/linear-work.md workflow/memory.md workflow/project-constraints.md workflow/verification-report-template.md workflow/evidence-pack.schema.json workflow/templates/evidence-pack.json workflow/skills/execution-quality.md workflow/skills/verify.md workflow/skills/bug-check.md workflow/skills/linear-project-setup.md workflow/events.md scripts/workflow-event workflow/verification/cli-app.mjs scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor/commonmark/commonmark.cjs"
-mkdir -p "$PRUNE_PROJECT/workflow/verification" "$PRUNE_PROJECT/scripts/lib" "$PRUNE_PROJECT/scripts/vendor/commonmark"
-for retired in scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor/commonmark/commonmark.cjs; do
+RETIRED_SET="workflow/contract-details.md workflow/skills/long-loop.md workflow/skills/linear-work.md workflow/memory.md workflow/project-constraints.md workflow/verification-report-template.md workflow/evidence-pack.schema.json workflow/templates/evidence-pack.json workflow/skills/execution-quality.md workflow/skills/verify.md workflow/skills/bug-check.md workflow/skills/linear-project-setup.md workflow/events.md scripts/workflow-event workflow/verification/cli-app.mjs scripts/lib/plan-status.mjs scripts/lib/hash.sh"
+mkdir -p "$PRUNE_PROJECT/workflow/verification" "$PRUNE_PROJECT/scripts/lib"
+for retired in scripts/lib/plan-status.mjs scripts/lib/hash.sh; do
   shipped_copy "$retired" "$PRUNE_PROJECT/$retired"
 done
 shipped_copy workflow/events.md "$PRUNE_PROJECT/workflow/events.md"
@@ -29,7 +29,8 @@ for retired in $RETIRED_SET; do
   assert_not_exists "$PRUNE_PROJECT/$retired"
   assert_no_backup "$PRUNE_PROJECT/$retired"
 done
-assert_contains "$TMP_DIR/prune.out" "18 removed"
+assert_contains "$TMP_DIR/prune.out" "17 removed"
+assert_same "$ROOT_DIR/scripts/vendor/commonmark/commonmark.cjs" "$PRUNE_PROJECT/scripts/vendor/commonmark/commonmark.cjs"
 "$SCRIPT" "$PRUNE_PROJECT" --prune >"$TMP_DIR/prune-again.out"
 assert_contains "$TMP_DIR/prune-again.out" "0 removed"
 

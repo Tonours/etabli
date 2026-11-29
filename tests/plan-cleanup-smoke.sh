@@ -68,6 +68,7 @@ case_archive_valid() {
  continued in the same paragraph
 
   ---
+  <pre>an example inside the note</pre>
 - Tier: $pair
 
 - - -"
@@ -87,6 +88,12 @@ case_archive_tier_rejections() {
     $'- Tier: standard; review: single\n- Tier: standard; review: single' \
     $'- Tier: standard; review: single\n- Tier: high-risk; review: full' \
     $'- Note: <!--\n- Tier: standard; review: single\n-->' \
+    $'\n <pre>\n- Tier: standard; review: single\n </pre>' \
+    $' <PRE class="example">\n- Tier: standard; review: single\n </PRE>' \
+    $'\n <div>\n- Tier: standard; review: single\n </div>' \
+    $'\n <pre>body example</pre>\n\n- Tier: standard; review: single' \
+    $'\n detached paragraph\n\n- Tier: standard; review: single' \
+    $'- Note: details\r\r\r\r\n- Neighbor: visible\n\n <pre>\n- Tier: standard; review: single\n </pre>' \
     $'- - -\n- Tier: standard; review: single' \
     $' *\t* *\n- Tier: standard; review: single' \
     $' ___\n- Tier: standard; review: single' \
