@@ -17,16 +17,15 @@ Blocking = an accepted finding of high severity or an unmet AC, or a
 `BLOCK` verdict. A round is
 `clean` when its review is not `BLOCK` and every code_diff adversary of
 the round is `GO`/`GO WITH NOTES` with no blocking accepted finding.
-Non-blocking findings never spend a round: fold them or list them in the
-final report. `widening` on a T round counts as findings.
+A non-blocking note alone spends no round. List it in the final report or verify the correction. `widening` on a T round counts as findings.
 - Clean (any round) → VALIDATE. For a later correction check § Narrow follow-up first. A fold or fix within the delta bar
   (§ Delta re-review) takes the next unspent D; a larger one takes the
   next unspent T.
 - T1: findings → fold → T2. T2: findings → fold → next unspent D.
 - D: findings within delta → fold → next unspent D. Widening beyond
   delta → next unspent T. Nothing left → `blocked`.
-Adversary: every T round, plus a D round after a findings round or whose
-window holds a change on a contractual surface; at least one such
+Adversary: every T round and any ordinary D round after a findings round
+or touching a contractual surface; at least one such
 pass must follow the round's last change. No code_diff adversary
 may follow the closing clean round once no round remains or the run
 completes.

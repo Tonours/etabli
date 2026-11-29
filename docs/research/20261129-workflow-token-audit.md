@@ -115,7 +115,7 @@ Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `wor
 | [workflow/skills/obvault-memory.md](../../workflow/skills/obvault-memory.md) | 1 353 | 1 353 |
 | [workflow/skills/orchestration.md](../../workflow/skills/orchestration.md) | 1 421 | 1 421 |
 | [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 516 |
-| [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 452 |
+| [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 448 |
 | [workflow/skills/review.md](../../workflow/skills/review.md) | 2 838 | 2 838 |
 | [workflow/skills/worktree-isolation.md](../../workflow/skills/worktree-isolation.md) | 391 | 391 |
 | [workflow/spec.md](../../workflow/spec.md) | 2 478 | 1 492 |
