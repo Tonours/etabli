@@ -2,16 +2,37 @@
 
 ## Source resolution
 
-Use the workspace `workflow/spec.md` and one template: `PLAN_TEMPLATE.md` by default, `PLAN_TEMPLATE_FULL.md` for broad or risky work. If scope expands, switch to the full template. For missing files resolve the same relative path in the runtime home (Pi: `~/.pi/agent/`, Claude: `~/.claude/`, Codex: `~/.codex/`), then any remaining Pi and Claude copies. Use an available template if the preferred one is missing. If no copy exists, report missing paths and build the plan with the fields below.
+Use the compact form below for ordinary interactive plans. For broad or high-risk work or a requested detailed plan, open PLAN_TEMPLATE_FULL.md and switch to it if the scope expands. Durable initializes its own fields from PLAN_TEMPLATE.md.
+
+Resolve a missing full template at the same relative path in the active harness home (Pi: ~/.pi/agent/, Claude: ~/.claude/, Codex: ~/.codex/), then in the remaining Pi and Claude copies. If absent, record the missing path and use the compact form with the full planning checks below.
+
+## Compact plan
+
+    # <goal>
+    - Status: DRAFT
+    - Branch: <branch>
+    - Last revised: YYYY-MM-DD
+
+    ## Goal and scope
+    Outcome, bounds, route, role and stop condition.
+
+    ## Steps
+    Smallest changes in order. Name affected paths and cite the facts they depend on.
+
+    ## Checks
+    Pair each acceptance criterion with its proof and expected result.
+
+    ## Risks and decisions
+    Assumptions, risks and decisions with evidence where applicable. Record none if empty.
+
+Record decisions and review evidence under named subheadings in Risks and decisions. When work must resume, use Notes / Handoff there with the fields and limits in workflow/skills/implementation-loop.md § Standing rules.
 
 ## Required Sequence
 
-1. Inspect `git status --short`, the request, relevant spec/decisions, implementation and validation surface. Record precedence, freshness and conflicts. Without a spec derive criteria from the request and confirmed decisions. Classify ACs and include missing verification setup. Every Observed Fact an AC, step or check depends on cites `path:line`, or
-   a command and observed output (redacted for private sources). In Notes / Handoff name any matching domain skill or `none`.
-2. Start root `PLAN.md` at `Status: DRAFT` with the current `git branch --show-current`. Fill Meta, Goal, Workflow Contract (route, role, exact stop, required evidence), Acceptance Criteria, Scope, Facts And Assumptions, Requirement Trace, Steps, Checks, Risks, Decision Log, Open Questions and Notes / Handoff. State each fact, criterion and check once; refer to its ID or section elsewhere.
-3. Compare each material requirement with current code and tests. Cover actors, permissions, preconditions, dependencies, bounds, valid/invalid neighbors and observable success/error/recovery as applicable.
-   Record four inventories in the trace or Risks: sibling surfaces and inverse operations; deploy state (rows, clients, caches, sessions and checks); lifecycle states per stateful component; test and defeating mutation per changed behavior. Give each gap a disposition: correction, verifiable assumption, bounded experiment, blocking question or justified non-goal.
-4. Name the smallest end-to-end slice and verify its environment and checks. Reconcile criteria, decisions and approach. Apply `workflow/spec.md` § Minimal READY gate; ask only narrow blocking questions. Mark the actual plan `READY` or `CHALLENGED`.
+1. Inspect Git state and decisive sources. Separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output.
+2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
+3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks.
+4. Verify the smallest end-to-end slice and its environment. Apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
 
 ## Completion Evidence
 

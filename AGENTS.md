@@ -26,7 +26,7 @@ Full layout, scopes and managed surfaces: `docs/symlink-layout.md`.
 - Shared agent rules (code, review, git, memory, answers): `workflow/agent-rules.md`
 - Human guide + schemas: `README.md`
 - Workflow entry and canonical map (wins on conflict): `workflow/spec.md`
-- Default plan: `PLAN_TEMPLATE.md`
+- Interactive plans use `workflow/skills/plan-loop.md`. Durable uses `PLAN_TEMPLATE.md`.
 - Full plan for risky work: `PLAN_TEMPLATE_FULL.md`
 - Review rubric: `workflow/review-rubric.md`
 - Memory: `~/work/brain` for repos of a work org listed in `~/.config/etabli/work-orgs`, `~/work/obvault` otherwise; see `workflow/skills/obvault-memory.md`.

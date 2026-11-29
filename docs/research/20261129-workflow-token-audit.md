@@ -16,13 +16,13 @@ Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Le
 
 | Parcours ou composant | Avant | Après | Ce que la mesure couvre |
 | --- | ---: | ---: | --- |
-| Entrée commune E | 4 402 | 3 071 | Instructions du projet, règles communes, carte des routes |
+| Entrée commune E | 4 402 | 3 090 | Instructions du projet, règles communes, carte des routes |
 | Supplément Claude / Codex / Pi | 499 / 415 / 0 | 160 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
-| Question | 5 204 | 3 451 | E et contrat de réponse |
-| Correctif borné | 8 036 | 6 316 | E et contrat d’implémentation, avant la revue |
-| Plan seul, standard | 5 912 | 4 223 | E, skill, contrat de planification et gabarit standard |
-| Plan standard jusqu’à l’implémentation | 10 443 | 7 730 | E, skill de bout en bout, deux contrats, gabarit standard |
-| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 390 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
+| Question | 5 204 | 3 470 | E et contrat de réponse |
+| Correctif borné | 8 036 | 6 335 | E et contrat d’implémentation, avant la revue |
+| Plan seul, standard | 5 912 | 3 715 | E, skill et contrat de planification. L’ancienne route ouvrait aussi son gabarit |
+| Plan standard jusqu’à l’implémentation | 10 443 | 7 222 | E, skill de bout en bout et deux contrats. L’ancienne route ouvrait aussi son gabarit |
+| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 358 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
 | Conseil normal, publié, simulation ou échec | 2 270 | 625 | Instructions de l’appelant pour lancer, lire le verdict ou traiter un échec |
 | Phase A du conseil | 2 396 | 452 | Skill injecté dans le relecteur de maintenabilité, également utilisable seul |
 | Enregistrer une revue réutilisable | 1 041 | 814 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
@@ -107,18 +107,18 @@ Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `wor
 | [workflow/pr-body-contract.md](../../workflow/pr-body-contract.md) | 1 534 | 1 534 |
 | [workflow/review-rubric.md](../../workflow/review-rubric.md) | 2 374 | 2 374 |
 | [workflow/skill-design.md](../../workflow/skill-design.md) | 562 | 585 |
-| [workflow/skills/adversary.md](../../workflow/skills/adversary.md) | 1 635 | 1 618 |
+| [workflow/skills/adversary.md](../../workflow/skills/adversary.md) | 1 635 | 1 610 |
 | [workflow/skills/council-reuse.md](../../workflow/skills/council-reuse.md) | — | 413 |
 | [workflow/skills/implementation-loop.md](../../workflow/skills/implementation-loop.md) | 3 634 | 3 245 |
 | [workflow/skills/investigation.md](../../workflow/skills/investigation.md) | 781 | 781 |
 | [workflow/skills/linear-ticket-create.md](../../workflow/skills/linear-ticket-create.md) | 986 | 362 |
 | [workflow/skills/obvault-memory.md](../../workflow/skills/obvault-memory.md) | 1 353 | 1 353 |
 | [workflow/skills/orchestration.md](../../workflow/skills/orchestration.md) | 1 421 | 1 421 |
-| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 529 |
-| [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 138 |
+| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 486 |
+| [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 452 |
 | [workflow/skills/review.md](../../workflow/skills/review.md) | 2 838 | 2 838 |
 | [workflow/skills/worktree-isolation.md](../../workflow/skills/worktree-isolation.md) | 391 | 391 |
-| [workflow/spec.md](../../workflow/spec.md) | 2 478 | 1 484 |
+| [workflow/spec.md](../../workflow/spec.md) | 2 478 | 1 492 |
 | [workflow/templates/escaped-defect.md](../../workflow/templates/escaped-defect.md) | 344 | 344 |
 | [workflow/templates/plan-archive.md](../../workflow/templates/plan-archive.md) | 326 | 326 |
 | [workflow/templates/review-lead.md](../../workflow/templates/review-lead.md) | 738 | 738 |
@@ -139,10 +139,9 @@ Dans le test d’installation du workflow, 65 des 271 vérifications de texte li
 
 Sur un même état du dépôt, `core` et `shell-docs` sélectionnent 18 et 43 contrôles, avec 13 noms en commun. Leur union en contient 48. Sur cette PR, `scripts/verify-agentic-infra full` couvre les 48 une seule fois et ajoute deux contrôles Pi. Cela évite 13 répétitions avant publication. Sur un changement ordinaire, le groupe correspondant à la surface reste le point de départ. [Manifeste des contrôles](../../workflow/runtime/agentic-infra-checks.tsv)
 
-**Deux simplifications à essayer ensuite.**
+**Plan standard et retouches.** Le plan interactif standard intègre quatre rubriques dans le contrat de planification. Chaque critère porte sa preuve attendue. Les sources, les risques et les informations de passation restent requis quand ils s’appliquent. Le plan court passe par le même lecteur de statut et le même contrôle d’archive. Durable lit toujours les champs de son gabarit historique. [Planification](../../workflow/skills/plan-loop.md) · [Plan natif](../../durable/src/plan-doc.ts)
 
-1. Pour un changement standard, essayer quatre rubriques qui couvrent le mandat et son périmètre, la modification, les preuves attendues et les risques ou décisions. On peut répartir ces informations dans les champs existants. Une question terminée et un correctif borné gardent leur parcours sans fichier de plan. Dans un répertoire temporaire, le vrai `plan-cleanup` a lu un plan de quatre rubriques en DRAFT puis en READY, refusé son archive avec un mauvais hash et nettoyé le plan avec le bon. Cet essai valide le lecteur de fichiers et le nettoyage. La qualité d’une passation reste à vérifier sur une tâche réelle. Durable initialise ses champs depuis les 16 titres du gabarit actuel et vérifie son propre reçu de revue. [Gabarit](../../PLAN_TEMPLATE.md) · [Outil](../../scripts/plan-cleanup) · [Plan natif](../../durable/src/plan-doc.ts)
-2. Sur une retouche déjà identifiée, vérifier exactement ce qui a changé. Une restauration à l’identique se prouve par comparaison et par le test qui reproduit le problème. S’il reste un doute de sens, demander un seul avis ciblé. Reprendre la revue complète si le correctif modifie un droit, la persistance, une opération irréversible, la règle de revue elle-même ou élargit le périmètre. Sur le dernier tour de cette PR, un avis ciblé aurait ramené le total de 11 à 9 appels. C’est une simulation sur une tâche. Le dépôt ne fournit pas encore assez d’observations pour estimer le taux de défauts d’une telle règle. [Tours actuels](../../workflow/skills/review-rounds.md) · [Décision sur la revue standard](../adr/0052-standard-tier-runs-one-cross-family-review.md)
+Après une revue cumulative sans blocage, un arbre Git identique permet de reprendre le verdict une fois le contrôle ciblé relancé. Une retouche admissible qui change l’arbre demande un seul avis indépendant, sur un fichier et 50 lignes au plus. Les archives, ADR, tests, règles, déploiements et changements à effet matériel suivent le parcours de revue ordinaire. Le scénario de 11 à 9 appels envisagé lors de l’audit était une simulation. Le dernier correctif de cette PR touchait plusieurs fichiers et serait exclu de la règle livrée. [Exceptions et limites](../../workflow/skills/review-rounds.md#narrow-follow-up)
 
 Je garderais la revue standard indépendante pendant la mesure déjà prévue le 21 décembre. Dans cet instantané du dépôt, deux archives du 24 novembre déclarent une revue standard et une seule utilise le libellé exact du compteur. L’ADR prévoit de prolonger la mesure sous cinq archives admissibles. Pour chaque passe, le signal à regarder est le défaut supplémentaire qu’elle a fait corriger avant livraison. [Archive au libellé canonique](../plan/20261124-own-only-purge-settled.md) · [Seconde archive](../plan/20261124-council-unjudged-calls.md) · [Critère de décision](../adr/0052-standard-tier-runs-one-cross-family-review.md)
 
@@ -191,10 +190,11 @@ for label, paths in [
     ("Shared entry", E), ("Claude adapter", ["claude/claude-global.md", "CLAUDE.md"]),
     ("Codex adapter", ["codex/AGENTS.md"]), ("Pi adapter beyond E", []),
     ("Answer", E+["workflow/answer-quality.md"]), ("Bounded fix / Durable shared docs", E+[I]),
-    ("Plan only", E+[skill("plan-loop"),P,T]), ("Standard to implementation", E+[W,P,T,I]),
     ("High risk to implementation", E+[W,P,F,I,skill("adversary"),H]),
     ("Council caller dry/post/failure", [C]), ("Council embedded skill", [skill("thermo-nuclear-code-quality-review")])]:
     show(label,paths)
+show("Plan only", E+[skill("plan-loop"),P], before_only=[T])
+show("Standard to implementation", E+[W,P,I], before_only=[T])
 show("Plan-implement records receipt", [W], receipt)
 show("Council consumes receipt", [C], receipt)
 show("Producer + consumer same context", [W,C], receipt)

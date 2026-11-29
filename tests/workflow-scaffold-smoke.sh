@@ -320,7 +320,7 @@ PINS
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" "$pin"
 done <<'PINS'
-step 13b, or a bounded fix's or standard run's single review). A clean T1 never needs it.
+step 13b, or a bounded fix's or standard run's single review). A clean T1 with no follow-up stops here.
 - T1: findings → fold → T2. T2: findings → fold → next unspent D.
 ## Bounded fix and standard
 PINS
@@ -368,7 +368,7 @@ assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "still unp
 assert_not_contains "$NEW_PROJECT/workflow/pr-body-contract.md" "It also applies before each"
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "then \`blocked\`; it never triggers the fallback."
 assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "truncated, is rerun once, then \`blocked\`; never a fallback."
-assert_contains "$NEW_PROJECT/workflow/skills/plan-loop.md" "Every Observed Fact an AC, step or check depends on cites \`path:line\`, or"
+assert_contains "$NEW_PROJECT/workflow/skills/plan-loop.md" "## Compact plan"
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE.md" "- path:line or command → observed:"
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE_FULL.md" "- path:line or command → observed:"
 assert_contains "$NEW_PROJECT/workflow/pr-body-contract.md" "(§ Honest status) also applies before each push to a branch with an open PR."

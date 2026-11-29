@@ -27,7 +27,7 @@ checks, edge cases, plan drift, and simpler or safer routes.
    - simpler or safer approaches;
    - named files/areas for risky changes — block `READY` when a risky
      change names none (this checklist owns the check; no fuzzy gate);
-   - plan mode: missing or incomplete inventories of sibling surfaces, deploy state,
+   - full plans: missing or incomplete inventories of sibling surfaces, deploy state,
      lifecycle states or per-behavior test mutations;
    - plan mode: re-open each cited Observed Fact — a contradicted fact, or a
      fact an AC, step or check depends on with no `path:line` or command
@@ -51,9 +51,9 @@ Plan-mode verdicts are `READY` or `CHALLENGED`; code-diff verdicts are `GO`,
 
 Adversary passes run inside the loop's BOUNDED review machine
 (`workflow/skills/review-rounds.md` T/D table): high-risk T rounds use fresh hunters plus the
-adversary, D rounds add the adversary after a findings round or for a
-contractual delta, and the bound never downgrades a pass to a lighter
-re-read — every shipped delta is reviewed by a fresh context. An implementation loop can
+adversary. Ordinary D rounds add the adversary after a findings round or for a
+contractual delta. Apply the narrow follow-up exception in that contract only
+after a clean cumulative review. An implementation loop can
 count the adversary pass as complete only when the final handoff names:
 
 - adversary result;
