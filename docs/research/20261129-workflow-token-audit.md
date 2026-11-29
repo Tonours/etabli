@@ -16,13 +16,13 @@ Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Le
 
 | Parcours ou composant | Avant | Après | Ce que la mesure couvre |
 | --- | ---: | ---: | --- |
-| Entrée commune E | 4 402 | 3 030 | Instructions du projet, règles communes, carte des routes |
+| Entrée commune E | 4 402 | 3 067 | Instructions du projet, règles communes, carte des routes |
 | Supplément Claude / Codex / Pi | 499 / 415 / 0 | 160 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
-| Question | 5 204 | 3 394 | E et contrat de réponse |
-| Correctif borné | 8 036 | 6 311 | E et contrat d’implémentation, avant la revue |
-| Plan seul, standard | 5 912 | 4 182 | E, skill, contrat de planification et gabarit standard |
-| Plan standard jusqu’à l’implémentation | 10 443 | 7 725 | E, skill de bout en bout, deux contrats, gabarit standard |
-| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 402 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
+| Question | 5 204 | 3 431 | E et contrat de réponse |
+| Correctif borné | 8 036 | 6 348 | E et contrat d’implémentation, avant la revue |
+| Plan seul, standard | 5 912 | 4 219 | E, skill, contrat de planification et gabarit standard |
+| Plan standard jusqu’à l’implémentation | 10 443 | 7 762 | E, skill de bout en bout, deux contrats, gabarit standard |
+| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 439 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
 | Conseil normal, publié, simulation ou échec | 2 270 | 618 | Instructions de l’appelant pour lancer, lire le verdict ou traiter un échec |
 | Phase A du conseil | 2 396 | 462 | Skill injecté dans le relecteur de maintenabilité, également utilisable seul |
 | Enregistrer une revue réutilisable | 1 041 | 803 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
@@ -99,7 +99,7 @@ Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `wor
 
 | Source | Avant | Après |
 | --- | ---: | ---: |
-| [workflow/agent-rules.md](../../workflow/agent-rules.md) | 1 049 | 671 |
+| [workflow/agent-rules.md](../../workflow/agent-rules.md) | 1 049 | 708 |
 | [workflow/answer-quality.md](../../workflow/answer-quality.md) | 802 | 364 |
 | [workflow/git-contract.md](../../workflow/git-contract.md) | 799 | 799 |
 | [workflow/linear-ticket-template.md](../../workflow/linear-ticket-template.md) | 208 | 283 |
