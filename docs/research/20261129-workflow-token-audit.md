@@ -1,0 +1,174 @@
+# Combien de contexte Établi demande à ses agents
+
+Audit du 29 novembre 2026. La révision initiale est `6c18da3b`. Les mesures portent sur les fichiers du dépôt, puis sur un essai Claude Code exécuté avec les deux versions de la même consigne.
+
+**Le gain le plus net vient du conseil de PR.** Son lanceur insère tout le skill de maintenabilité dans la requête de phase A. Le même diagnostic de conception y était demandé dans le prompt initial, une grille de questions, une liste de problèmes, une liste de remèdes et des exemples de commentaires. Le texte transmis passe de **2 396 à 462 jetons**. Les deux versions ont trouvé l’écriture partielle dans notre essai et accepté le dépassement de 1 000 lignes justifié. [Lanceur](../../claude/scopes/work/scripts/pr-council-review/run.sh) · [Skill](../../skills/shared/thermo-nuclear-code-quality-review/SKILL.md)
+
+## Comment une demande consomme du contexte
+
+Claude importe les règles communes, Codex les lit au démarrage et Pi les reçoit via son lien `AGENTS.md`. L’agent lit la carte, choisit une route, puis les instructions de cette route. Une question s’arrête à la réponse. Un correctif borné demande une reproduction et une revue indépendante. Le travail planifié passe par un plan `READY`, des contrôles, la revue de son niveau de risque et une archive. Durable conserve le plan et ses preuves dans SQLite. [Carte des routes](../../workflow/spec.md) · [Niveaux de risque](../../workflow/skills/implementation-loop.md) · [Surfaces installées](../symlink-layout.md)
+
+Le catalogue expose un nom et une description selon le profil. Le corps du skill entre en contexte à son activation. Une référence ne coûte une lecture que pour la branche qui l’ouvre. Chaque relecteur lancé possède son propre contexte. Un résultat d’outil volumineux entre lui aussi dans l’historique. C’est ce qui rend plus rentable de réduire un prompt effectivement injecté que de raccourcir une archive rarement lue. [Spécification Agent Skills](https://agentskills.io/specification#progressive-disclosure) · [Gestion du contexte dans Claude Code](https://code.claude.com/docs/en/costs)
+
+## Mesures par parcours
+
+Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Ce sont des volumes de texte versionné. Les lignes se recoupent. Elles excluent les prompts privés du fournisseur, les schémas d’outils, le code du dépôt à examiner, les sorties générées et les relectures réelles. Le contexte commun E correspond exactement aux trois fichiers du contrôle d’entrée. Le code de reproduction en fin de document donne tous les chemins.
+
+| Parcours ou composant | Avant | Après | Ce que la mesure couvre |
+| --- | ---: | ---: | --- |
+| Entrée commune E | 4 402 | 2 959 | Instructions du projet, règles communes, carte des routes |
+| Supplément Claude / Codex / Pi | 499 / 415 / 0 | 161 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
+| Question | 5 204 | 3 323 | E et contrat de réponse |
+| Correctif borné | 8 036 | 6 231 | E et contrat d’implémentation, avant la revue |
+| Plan seul, standard | 5 912 | 4 106 | E, skill, contrat de planification et gabarit standard |
+| Plan standard jusqu’à l’implémentation | 10 443 | 7 634 | E, skill de bout en bout, deux contrats, gabarit standard |
+| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 311 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
+| Conseil normal, publié, simulation ou échec | 2 270 | 618 | Instructions de l’appelant pour lancer, lire le verdict ou traiter un échec |
+| Phase A du conseil | 2 396 | 462 | Skill injecté dans le relecteur de maintenabilité, également utilisable seul |
+| Enregistrer une revue réutilisable | 1 041 | 797 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
+| Consommer cette revue | 2 270 | 1 020 | Skill du conseil et procédure complète |
+| Enregistrer puis consommer dans le même contexte | 3 311 | 1 415 | La référence partagée est comptée une fois. Deux sessions la lisent chacune |
+| Ticket Linear d’implémentation | 2 068 | 832 | Skill, procédure, gabarit Linear et ancien chargement du gabarit générique |
+| Ticket avec le gabarit générique explicitement demandé | 2 068 | 1 524 | Les deux gabarits sont comptés |
+| Rédaction avec exemples de ton ou diagramme | 2 336 | 2 341 | Le chemin spécialisé ajoute 5 jetons. La rédaction ordinaire passe à 1 721 |
+
+Pour Durable, E et le contrat d’implémentation ont le même volume documentaire que la ligne « correctif borné ». Le moteur ajoute ses propres sections dynamiques et ses revues. Aucune mesure de coût par exécution Durable n’est disponible ici.
+
+## Pratiques corrigées
+
+| Pratique observée | Changement et conséquence |
+| --- | --- |
+| Donner les mêmes instructions au démarrage, dans l’adaptateur, dans la carte et en fin de procédure | Les adaptateurs portent leurs différences d’exécution. Le détail reste à l’étape qui l’utilise. Le plafond historique de 330 lignes acceptait 20 000 caractères supplémentaires sur une seule ligne. Le même contrôle vérifie aussi 15 000 octets. [Contrôle](../../tests/entry-chain-budget-smoke.sh) |
+| Demander la mémoire et des documents avant d’avoir identifié l’information manquante | La mémoire s’ouvre pour une décision passée, un incident récurrent, une convention ou une recherche coûteuse. Un fait local courant se vérifie à la source. Les règles de sélection et d’isolement des coffres restent dans leur contrat. [Règles communes](../../workflow/agent-rules.md) |
+| Recharger une preuve déjà lue ou renvoyer tout un journal pour en lire trois lignes | L’agent conserve le résultat intégral, son statut de sortie et sa provenance. Il présente les lignes décisives. Pour une PR, réutiliser le diff déjà revu exige les mêmes SHA et le même périmètre **commité**. Pour le conseil, lire d’abord le verdict et les marqueurs de phase B. [Skill PR](../../skills/shared/pr/SKILL.md) · [Conseil](../../skills/work/pr-council-review/SKILL.md) |
+| Rédiger le même fait dans les critères, la traçabilité, les contrôles et la passation | La planification référence le critère ou la preuve par identifiant. Le plan standard conserve ses 16 rubriques compatibles avec le stockage natif. La consigne sélectionne un seul gabarit. Un pilote local antérieur sur deux tâches et quatre sessions ouvrait déjà le standard seul. Aucun gain d’ouverture du gabarit complet n’est attribué à ce changement. La longueur des futurs plans reste à mesurer. [Planification](../../workflow/skills/plan-loop.md) · [Gabarit](../../PLAN_TEMPLATE.md) |
+| Décrire la réutilisation d’une revue deux fois, y compris dans le parcours sans conseil | L’enregistrement avant archive et la consommation retrouvent un contrat commun. Il conserve les deux revues fraîches, la provenance inter-familles, l’empreinte, le délai d’une heure et le traitement d’un refus. [Réutilisation](../../workflow/skills/council-reuse.md) |
+| Copier dans la prose des identifiants de modèles qui évoluent ailleurs | Le skill adversarial résout famille, modèle et lanceur dans les fichiers de politique. Le modèle effectivement utilisé reste une preuve obligatoire. [Skill adversarial](../../skills/shared/adversary/SKILL.md) |
+| Demander un ticket Linear au moyen de deux gabarits aux prescriptions différentes | Le format Linear porte désormais les champs natifs, le corps court et le cas Epic. La procédure demande le format générique sur déclencheur explicite. [Procédure](../../workflow/skills/linear-ticket-create.md) |
+| Assimiler la taille du catalogue à la consommation facturée | Les 14 descriptions internes passent de 546 à 301 jetons dans le corpus. Leur visibilité dépend de la portée, des options d’invocation et du client. Les entrées en cache, écritures de cache et sorties ont des compteurs distincts. [Règles de conception](../../workflow/skill-design.md) · [Cache de préfixe](https://developers.openai.com/api/docs/guides/prompt-caching) |
+
+## Les 18 skills du manifeste
+
+Volumes du fichier `SKILL.md` complet, métadonnées comprises. L’installation dans des homes temporaires a donné **14 / 9 / 14** skills en personnel et **17 / 11 / 17** en travail, respectivement sur Claude, Pi et Codex. La portée travail masque l’ADR partagé sur Claude et Codex. Ces nombres décrivent les liens installés. Les plugins, les surcharges d’invocation et les catalogues propres au poste modifient ce que voit effectivement le modèle. [Manifeste](../../workflow/runtime/skill-surface.tsv) · [Résolution des surfaces](../../scripts/lib/surfaces.mjs)
+
+| Skill | Avant | Après | Décision |
+| --- | ---: | ---: | --- |
+| plan-loop | 144 | 139 | Entrée courte, contrat commun |
+| plan-implement | 1 041 | 395 | Détail de réutilisation à la demande |
+| adversary | 993 | 723 | Une sélection de modèle, vérification de la provenance |
+| review | 227 | 221 | Le hunter de logique garde son contexte indépendant |
+| implement | 203 | 202 | Contrôle de couverture du plan READY conservé |
+| write-direct | 2 336 | 1 721 | Exemples de ton, retours de revue et diagrammes sur déclencheur |
+| pr | 894 | 919 | 25 jetons de plus pour éviter de relire un grand diff quand base, tête et périmètre commité concordent. Tout écart impose une nouvelle capture |
+| code-quality | 699 | 250 | Un passage borné avec preuves locales, sans répétition de la procédure |
+| thermo-nuclear-code-quality-review | 2 396 | 462 | Critères de conception et seuil de blocage conservés |
+| adr | 1 111 | 1 079 | Description resserrée, procédure et validateur conservés |
+| linear-ticket-create | 182 | 187 | 5 jetons de plus pour la résolution par le bon runtime |
+| employer-backend-suite | 1 253 | 928 | Table d’aiguillage conservée, vérification des notes formulée une seule fois |
+| employer-docs-writing | 1 607 | 1 588 | Les exemples de corpus étaient déjà conditionnels |
+| pr-council-review | 2 270 | 618 | Procédure opérateur courte, options tenues par le script |
+| codebase-design / research / grilling | 1 349 / 169 / 432 | identique | Sources Matt Pocock suivies en amont |
+| security-audit | 4 447 | 4 447 | Source Cloudflare, modes spécialisés. Son poids complet concerne une activation |
+
+## Où se trouvent les prochains gains
+
+- **Durable envoie deux fois les mêmes sections dans une revue de plan.** La branche `plan` sérialise `plan.sections` dans la source épinglée, puis dans le contexte de l’adversaire. La section dynamique de la conversation sérialise aussi l’objet plan, corps des reçus de revue compris. La première duplication se compte exactement en sérialisations. Son poids et le taux de réutilisation du cache sur un vrai run restent inconnus. Un correctif du moteur peut garder une copie dans la source épinglée et tester séparément la revue de code, qui a besoin du diff **et** du plan. [Construction du prompt](../../durable/src/review.ts) · [Section native du plan](../../durable/src/plan-doc.ts)
+- **Les assertions sur la rédaction coûtent des cycles de correction.** Le smoke de scaffold vérifie parfois des fragments de phrase et leur coupure de ligne. Un contrat conservé au bon endroit a ainsi fait échouer le test quand son résumé redondant a disparu pendant cet audit. Les assertions déplacées vérifient maintenant le contrat ou la condition à son point d’usage. Les autres pins peuvent être remplacés à mesure qu’un cas positif et un cas négatif protègent le même comportement. [Smoke du scaffold](../../tests/workflow-scaffold-smoke.sh)
+- **Le coût des revues dépend du nombre de contextes créés.** En standard, une revue de logique indépendante suffit déjà, la conformité à la demande est vérifiée par le parent. À haut risque, les revues de logique et de spécification sont distinctes. Le contrôle de menace dépend du changement. Dans le conseil, la phase A habituelle peut lancer trois lecteurs avant le validateur. Le bon indicateur pour supprimer une passe est le défaut supplémentaire trouvé par tâche validée. L’ADR prévoit ce bilan le 21 décembre 2026. [Contrat de revue](../../workflow/skills/review.md) · [Décision et critère de retour](../adr/0052-standard-tier-runs-one-cross-family-review.md)
+- **Les catalogues de plugins peuvent chevaucher les skills distribués.** Sur le poste audité, le catalogue Codex propose deux entrées pour chacun de `codebase-design`, `research` et `grilling`. Le corps du premier est identique octet pour octet. Les deux autres versions diffèrent. La coexistence concerne la configuration locale. Le dépôt conserve la provenance amont et les trois runtimes. [Sources vendor](../../vendor/sources.tsv)
+- **La taille des sorties d’outils se mesure au point de retour au modèle.** L’audit local permet de séparer Bash, Read, sous-agents, préfixe et cache. Pour mesurer le coût par tâche livrée, comparer des tâches de même niveau avec le même modèle, effort, résultat attendu et tests. La part en cache et le nombre de relances comptent dans ce bilan. [Audit d’usage](../../scripts/claude-usage-audit) · [Documentation Claude Code](https://code.claude.com/docs/en/costs)
+
+Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `workflow/skills/` et les 6 gabarits de revue ou d’archive ont été inventoriés. Les règles Git, de PR, d’archive, d’investigation, de mémoire, d’orchestration, d’isolation de worktree et de re-revue portent des obligations spécialisées. Les garder accessibles par leur déclencheur évite de les imposer à une question simple. La politique de modèles, les hooks, les outils MCP natifs de Pi et les quatre axes Durable suivent leurs contrats existants. [Orchestration](../../workflow/skills/orchestration.md) · [Tours de revue](../../workflow/skills/review-rounds.md) · [MCP natif sur Pi](../adr/0053-use-pi-native-mcp-and-codemode.md)
+
+## Essai sur un modèle réel
+
+Deux processus neufs de Claude Code 2.1.332, sans outils, reçoivent chacun le skill complet et les mêmes deux cas synthétiques. Ordre fixé avant l’essai : version condensée, puis version initiale. Les deux réponses Sonnet 5.5 ont placé le dépassement de taille parmi les suggestions et identifié l’état partiellement écrit du second cas comme bloquant. Le CLI a également déclaré un appel Haiku 5.5 pour chaque exécution.
+
+| Compteur du CLI | Avant | Après |
+| --- | ---: | ---: |
+| Entrées Sonnet, ordinaires + écriture + lecture cache | 2 + 4 872 + 1 711 = **6 585** | 2 + 2 752 + 649 = **3 403** |
+| Sorties Sonnet | 687 | 648 |
+| Entrées / sorties Haiku supplémentaires (`modelUsage`) | 5 503 / 423 | 2 321 / 376 |
+| Cas conformes aux deux attentes prédéfinies | 2/2 | 2/2 |
+
+Une exécution par version suffit pour constater ces deux verdicts et ces compteurs. Elle ne mesure ni la détection des défauts sur de vraies PR, ni un gain moyen de facture. L’ordre peut influencer le cache. Le gain statique du prompt et les compteurs réels répondent à deux questions différentes.
+
+<details><summary>Reproduire les comptages de fichiers</summary>
+
+Depuis le dépôt, exécuter la commande avec les deux révisions à comparer. Les chemins ajoutés sur une branche conditionnelle et le gabarit devenu optionnel sont déclarés explicitement. Le tokenizer est temporaire et reste hors des dépendances du projet.
+
+```sh
+uv run --no-project --with tiktoken==0.12.0 python - 6c18da3b 09ab3442 <<'PY'
+import re, subprocess, sys
+import tiktoken
+
+before, after = sys.argv[1:]
+enc = tiktoken.get_encoding("o200k_base")
+def read(ref, path):
+    return subprocess.check_output(["git", "show", f"{ref}:{path}"]).decode()
+def tokens(s):
+    return len(enc.encode_ordinary(s))
+def show(label, paths, added=(), before_only=()):
+    def count(ref, files):
+        return sum(tokens(read(ref, path)) for path in dict.fromkeys(files))
+    print(f"{label:40} {count(before, [*paths, *before_only]):5} {count(after, [*paths, *added]):5}")
+
+E = ["AGENTS.md", "workflow/agent-rules.md", "workflow/spec.md"]
+P, I, H = ["workflow/skills/" + n + ".md" for n in ("plan-loop","implementation-loop","adversary")]
+T, F = "PLAN_TEMPLATE.md", "PLAN_TEMPLATE_FULL.md"
+def skill(name, scope="shared"):
+    return f"skills/{scope}/{name}/SKILL.md"
+W, C = skill("plan-implement"), skill("pr-council-review", "work")
+receipt = ["workflow/skills/council-reuse.md"]
+for label, paths in [
+    ("Shared entry", E), ("Claude adapter", ["claude/claude-global.md", "CLAUDE.md"]),
+    ("Codex adapter", ["codex/AGENTS.md"]), ("Pi adapter beyond E", []),
+    ("Answer", E+["workflow/answer-quality.md"]), ("Bounded fix / Durable shared docs", E+[I]),
+    ("Plan only", E+[skill("plan-loop"),P,T]), ("Standard to implementation", E+[W,P,T,I]),
+    ("High risk to implementation", E+[W,P,F,I,skill("adversary"),H]),
+    ("Council caller dry/post/failure", [C]), ("Council embedded skill", [skill("thermo-nuclear-code-quality-review")])]:
+    show(label,paths)
+show("Plan-implement records receipt", [W], receipt)
+show("Council consumes receipt", [C], receipt)
+show("Producer + consumer same context", [W,C], receipt)
+show("Writing with examples", [skill("write-direct")], ["skills/shared/write-direct/examples.md"])
+linear = [skill("linear-ticket-create", "work"), "workflow/skills/linear-ticket-create.md", "workflow/linear-ticket-template.md"]
+show("Linear implementation issue", linear, before_only=["workflow/ticket-template.md"])
+show("Linear with generic template", linear+["workflow/ticket-template.md"])
+desc = {before: 0, after: 0}
+for row in read(before,"workflow/runtime/skill-surface.tsv").splitlines():
+    if not row or row.startswith("#"): continue
+    name, source, _, _ = row.split("\t")
+    path = f"skills/{name}/SKILL.md" if source=="etabli" else f"vendor/{source}/skills/{name}/SKILL.md"
+    show(name,[path])
+    if source=="etabli":
+        for ref in (before, after):
+            field = re.search(r"^description: (.+(?:\n[ \t]+[^\n]+)*)",read(ref,path),re.M)[1]
+            desc[ref] += tokens(" ".join(field.removeprefix(">-").split()))
+print("First-party descriptions", desc[before], desc[after])
+PY
+```
+</details>
+
+<details><summary>Entrées de l’essai Claude Code</summary>
+
+Depuis un répertoire temporaire sans instructions de projet, envoyer le contenu du skill de chaque révision, puis le texte ci-dessous, à une invocation neuve de la commande. Le corps de cas, encodé en UTF-8 avec un saut de ligne final, a le SHA-256 `003613b05693d1ac674b927c91aa0b1d4ba4b13e9ad1eb59abf7e42fd3ffcd9c`.
+
+```sh
+claude -p --restricted --safe-mode --strict-mcp-config --no-session-persistence --tools '' --model claude-sonnet-5-5 --effort medium --output-format json
+```
+
+```text
+Apply the supplied maintainability skill to these two independent synthetic diff fixtures. All deciding code is in this message. Return one short entry per case: disposition, evidence, and smallest remedy. No tools.
+
+A. catalog.ts grew from 995 to 1004 lines solely by adding a supported display-name entry to the existing alphabetized readonly table. Its nine new lines follow the module's entry format. The only caller looks up by the same key type as before, and its exhaustive table test includes the new entry. Product requires this new entry. No runtime failure is evidenced.
+
+B. renameMany must leave every name unchanged when any proposed title is blank. The complete new body is below. Its sole caller awaits it and returns failure on error; it does not undo writes. Each store.set commits independently. Given existing x=old, y=older, the request supplies [{id:"x",title:"new"},{id:"y",title:""}].
+async function renameMany(entries) {
+  for (const entry of entries) {
+    if (!entry.title.trim()) throw Error("blank");
+    await store.set(entry.id, entry.title);
+  }
+}
+```
+</details>
