@@ -199,10 +199,7 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     not raw-copy `PLAN.md`.
 15. After archive and validation succeed, delete only root `PLAN.md`.
 16. Otherwise keep it and report why.
-17. Return files changed, tier, adversary result, validation, review result
-    (including deciding-code completeness), archive path, deleted `PLAN.md`
-    status (both N/A for small: no plan, no archive), remaining risks,
-    next action if any, and final status.
+17. Report the outcome per `workflow/answer-quality.md`, with any action still needed.
 18. Before any push, run the project's complete relevant check group on the
     final diff. A red group blocks push even when focused checks passed. When
     the branch has an open PR, re-read its body against the final diff first
@@ -210,4 +207,4 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
 
 ## Completion Evidence
 
-Use the tier's required steps as the checklist. At step 17, report the applicable mutation, simplify and quality results and reviewer provenance from Checks and Review Changes. Link their proof. For a plan-free run the final report carries that evidence.
+Record the files or patch, tier, checks, review and adversary verdicts, reviewer provenance, deciding-code completeness, and applicable mutation, simplify and quality results. Preserve this evidence in the archive for planned work. For plan-free work the final report carries it directly.

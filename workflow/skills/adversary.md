@@ -27,8 +27,7 @@ checks, edge cases, plan drift, and simpler or safer routes.
    - simpler or safer approaches;
    - named files/areas for risky changes — block `READY` when a risky
      change names none (this checklist owns the check; no fuzzy gate);
-   - plan mode: the four plan-loop step 6 inventories (sibling surfaces,
-     deploy state, lifecycle states, per-behavior test mutations) — a
+   - plan mode: the four inventories in `workflow/skills/plan-loop.md` — a
      missing or incomplete one is a finding;
    - plan mode: re-open each cited Observed Fact — a contradicted fact, or a
      fact an AC, step or check depends on with no `path:line` or command

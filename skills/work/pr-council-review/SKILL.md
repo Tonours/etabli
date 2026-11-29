@@ -17,7 +17,7 @@ Preserve stdout and stderr unchanged in a private run log and capture the counci
 bash -c '. ~/.claude/scripts/pr-council-review/lib.sh && phase_b_output "$1"' _ "<log-file>"
 ```
 
-If output stays inline, read phase B in that stream. A failed extraction means incomplete evidence. Process exit zero is not approval: check the validator verdict, findings, denials and run marker. Consult the relevant phase A report for disputed or missing evidence. Report the PR, findings per phase, number surviving validation, posting status and kept-report paths.
+If output stays inline, read phase B in that stream. A nonzero exit or failed extraction means the run is incomplete. Report retained findings separately from confirmed posts. Process exit zero is not approval. Check the validator verdict, denials and run marker. Open phase A for disputed or missing evidence. Report the PR, findings per phase, surviving count, posting status and report paths.
 
 ## Branches
 

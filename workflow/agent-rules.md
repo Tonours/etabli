@@ -16,7 +16,7 @@ Ask user questions through AskUserQuestion or the harness equivalent, including 
 ## Execution
 
 - Implement planned work only from the covering READY plan. Pi keeps writes in the parent and runs skill scripts via Bash after reading `SKILL.md`. Never invent skill-named tools or claim Bash is unavailable. Read-only Pi hunters are separate. Claude may delegate one READY step to a worker per `workflow/skills/implementation-loop.md`.
-- Assessment, review or diagnosis ends with findings. Otherwise act once evidence suffices. Apply `workflow/answer-quality.md` at handoff. Record current state, decisions and next action in the plan handoff or, without a plan, a distilled vault note. Never hand off a transcript, raw plan or ad hoc `/tmp` file. At a task boundary over ~150k context, write the handoff and propose `/clear`. Keep the session's model.
+- End assessments, reviews and diagnoses with findings. Otherwise act on sufficient evidence. Follow `workflow/answer-quality.md`. For work to resume, hand off state, decisions and next action in the plan or, without a plan, a distilled vault note. Finished one-off answers need no note. Never hand off a transcript, raw plan or ad hoc `/tmp` file. At a task boundary over ~150k context, hand off and propose `/clear`. Keep the session's model.
 - For long background steps use `workflow/skills/orchestration.md`. No approval pauses. Stop only for host gates or user-only input. Never expose or commit secrets.
 
 ## Code and publication

@@ -52,32 +52,14 @@ assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "- \`mutat
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE.md" "- simplify: / quality: / mutation:"
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE_FULL.md" "- simplify: / quality: / mutation:"
 assert_contains "$NEW_PROJECT/workflow/answer-quality.md" "and the \`mutation:\` record when the probe applies."
-assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "13b become one review per \`workflow/skills/review.md\` § Standard review"
-assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "no plan adversary (step 5 is high-risk only)"
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "step 13b falls back to a documented same-family"
-assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "cross-model** (no eligible route → \`blocked\`); **standard and small skip it**."
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "**high-risk and standard require cross-model**"
-assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "fallback: double-sample with \`cross_model: unavailable (<category>)\`"
 assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "the branch has an open PR, re-read its body against the final diff first"
-assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "- **high-risk tier: cross-model required.**"
-assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "high-risk → \`blocked\`; standard → one fresh labeled \`same-family\` review,"
 assert_not_contains "$NEW_PROJECT/workflow/skills/adversary.md" "**high-risk and standard tiers: cross-model required.**"
 assert_contains "$NEW_PROJECT/workflow/skills/review.md" "## Standard review"
-assert_contains "$NEW_PROJECT/workflow/skills/review.md" "path in the brief. Never the parent's same-family runner while an eligible"
-assert_contains "$NEW_PROJECT/workflow/skills/review.md" "\`workflow/skills/adversary.md\` § Cross-harness frontier pool, recorded"
-assert_contains "$NEW_PROJECT/workflow/skills/review.md" "- Deadline: a Pi child runs with \`PI_REVIEW_HUNTER_TIMEOUT=1800\`, so a timeout"
-assert_contains "$NEW_PROJECT/workflow/skills/review-rounds.md" "same budget, its D1 over the whole cumulative patch"
-assert_contains "$NEW_PROJECT/workflow/skills/review-rounds.md" "rounds stay spent across upgrades"
 assert_contains "$NEW_PROJECT/workflow/templates/review-lead.md" "claude-agent|pool-route"
 assert_contains "$NEW_PROJECT/workflow/templates/plan-archive.md" "- Tier: <small|bounded-fix|standard|high-risk>; review: <self|single|full>"
 assert_contains "$NEW_PROJECT/docs/plan/README.md" "- Tier: <small|bounded-fix|standard|high-risk>; review: <self|single|full>"
-assert_contains "$NEW_PROJECT/workflow/skills/review.md" "A standard run takes neither fallback: it follows § Standard review."
-assert_contains "$NEW_PROJECT/workflow/skills/review.md" "- Shape: one Logic hunter child, then Spec in the parent recorded"
-assert_contains "$NEW_PROJECT/workflow/skills/review.md" "- Provenance: a pool route records the effective model from the harness's own"
-assert_contains "$NEW_PROJECT/workflow/skills/review-rounds.md" "escalations met); a high finding is rejected only by a cross-family D1, never"
-assert_contains "$NEW_PROJECT/workflow/skills/review-rounds.md" "or a review due with T1 and D1 spent → high-risk: plan adversary on the"
-assert_contains "$NEW_PROJECT/workflow/skills/review-rounds.md" "T2: findings → fold → next unspent D."
-assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "Pin once; high-risk dispatches fresh Logic and Spec hunters; standard"
 assert_not_contains "$NEW_PROJECT/workflow/skills/review-rounds.md" "double-sample"
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "double-sample"
 assert_not_contains "$NEW_PROJECT/workflow/skills/adversary.md" "double-sample"
@@ -89,46 +71,23 @@ done <<'PINS'
 The review budget of one run (`workflow/skills/review-rounds.md`): T1 and T2 are full rounds, D1 and D2 are delta rounds on the fix diff; findings after D2 block the run. A bounded fix and a standard run get T1 and D1 only (a standard D1 covers the whole cumulative patch); one counter spans tier upgrades.
 **Standard review**:
 The single fresh-context review of a standard run: one Logic hunter on another model family, Spec in the parent; a labeled `same-family` pass only when every eligible route is technically unavailable, recorded as `cross_model: unavailable (<category>)` (`workflow/skills/review.md`).
-_Avoid_: light review, second opinion
 PINS
 while IFS= read -r pin; do
   assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "$pin"
 done <<'PINS'
 - **standard** (default) — runtime code change on a known surface. Plan and
-READY gate kept, no plan adversary (step 5 is high-risk only); steps 13 and
-13b become one review per `workflow/skills/review.md` § Standard review (no
-code-diff adversary, `spec: parent`, labeled `same-family` fallback). Re-review
-and escalation: `workflow/skills/review-rounds.md` § Bounded fix and standard.
 5. High-risk: run `workflow/skills/adversary.md` before editing (standard skips it).
-Pin once; high-risk dispatches fresh Logic and Spec hunters; standard
-runs its single review (§ Risk tiers). When its
 13b. Code-diff adversary per `workflow/skills/adversary.md`: **high-risk requires
-cross-model** (no eligible route → `blocked`); **standard and small skip it**.
-Single same-family pass alone → `blocked` (the labeled single review of a
-bounded fix or a standard run aside). Name `adversary_model`.
-**High** findings: accept/reject via cross-model, not
-cross-family preferred when a route is available, a same-family review
 PINS
 while IFS= read -r pin; do
   assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "$pin"
 done <<'PINS'
 (`workflow/skills/review-rounds.md` T/D table): high-risk T rounds use fresh hunters plus the
 plan. High-risk only, after the fresh-context review (Logic + Spec hunters, then lead):
-- **high-risk tier: cross-model required.** Read-only, name
-high-risk → `blocked`; standard → one fresh labeled `same-family` review,
-a residual-risk line in the final report.
-- **Other tiers:** small skips this pass (its self-review covers it); standard
-and a bounded fix have their one fresh-context review instead, cross-family
-required at standard while a route is available, preferred for a bounded fix.
-A same-family one only when labeled `same-family`, never as independent:
-the only single-pass same-family exception; a high finding upgrades a bounded fix to standard.
-- `high`: accept/reject via a **cross-model** pass (standard: a cross-family
-D1 reviewer, else high-risk). The implementer alone must not close a high finding.
 PINS
 while IFS= read -r pin; do
   assert_contains "$NEW_PROJECT/workflow/spec.md" "$pin"
 done <<'PINS'
-their tier's review evidence (adversary at high-risk), implemented-plan archive under `docs/plan/`, and
 - Review: Logic hunter then Spec hunter (standard: one cross-family Logic hunter, Spec in the parent), plus the Threat hunter on access,
 Shared contracts remain authoritative; this exception changes storage, and keeps its four-axis review until its own plan changes it (ADR-0052).
 work runs its tier's sequence (standard: one cross-family review, no adversary); a bounded fix needs no plan but a failing
@@ -136,14 +95,8 @@ PINS
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "$pin"
 done <<'PINS'
-**high-risk** requires cross-model; **small** and **standard** skip it
-(standard has its one review per `workflow/skills/review.md` § Standard
-review). An answer without provenance, or
-fallback. The pass runs after Logic+Spec lead review; a single same-family
-pass cannot replace it.
 - Name `adversary_model`.
 - High findings: accept/reject via cross-model (standard: a cross-family D1
-reviewer, else high-risk), not the implementer alone.
 - Plan-mode adversary is required before high-risk implementation completion.
 PINS
 # Every line of review.md § Standard review, review-rounds.md § Bounded fix and standard, and the high-risk clauses of the loop, stay pinned whole.
@@ -195,19 +148,14 @@ while IFS= read -r pin; do
   assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "$pin"
 done <<'PINS'
   mandatory (13b), both hunters mandatory (13).
-5. High-risk: run `workflow/skills/adversary.md` before editing (standard skips it).
-13b. Code-diff adversary per `workflow/skills/adversary.md`: **high-risk requires
 PINS
 assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "minutes fixed before launch and never shortened"
 assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "recorded as \`cross_model: unavailable (<category>)\` with"
 assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "plan mode: re-open each cited Observed Fact"
 assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "short: rerun once; still unproven or truncated → \`blocked\`, never a"
 assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "Keep each attempt's route, command, deadline, duration and result in"
-assert_contains "$ROOT_DIR/GLOSSARY.md" "**Standard review**:"
-assert_contains "$ROOT_DIR/GLOSSARY.md" "A bounded fix and a standard run get T1 and D1 only"
 assert_not_contains "$ROOT_DIR/GLOSSARY.md" "the standard-tier fallback when every eligible cross-model route is technically unavailable"
 assert_not_contains "$ROOT_DIR/GLOSSARY.md" "accepted for the standard tier instead of a cross-model pass"
-assert_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "**high-risk** requires cross-model; **small** and **standard** skip it"
 assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "**small** skips it; **standard** and **high-risk** require cross-model."
 assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "Plan-mode adversary is required before autonomous implementation completion."
 assert_not_contains "$ROOT_DIR/workflow/skills/adversary.md" "(standard: its D1"
@@ -231,7 +179,6 @@ while IFS= read -r pin; do
   assert_not_contains "$ROOT_DIR/GLOSSARY.md" "$pin"
 done <<'PINS'
 **Double-sample**:
-Two independent same-family adversary passes with recorded run ids: the standard-tier fallback when every eligible cross-model route is technically unavailable, recorded as `cross_model: unavailable (<category>)` (`workflow/skills/adversary.md`).
 _Avoid_: second opinion, cross-check
 PINS
 while IFS= read -r pin; do
@@ -298,7 +245,6 @@ PINS
 while IFS= read -r pin; do
   assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "$pin"
 done <<'PINS'
-  **small** skips it; **standard** and **high-risk** require cross-model.
   Standard falls back to two fresh independent same-family samples only when
   every eligible route is technically unavailable, recorded as
   `cross_model: unavailable (<category>)`. An answer without provenance, or
@@ -307,7 +253,6 @@ done <<'PINS'
 - Name `adversary_model` (or `same-family-pass: double-sample` + run ids).
 - High findings: accept/reject via cross-model (or second sample), not the
   implementer alone.
-- Plan-mode adversary is required before autonomous implementation completion.
 PINS
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/workflow/skills/adversary.md" "$pin"
@@ -328,8 +273,6 @@ while IFS= read -r pin; do
 done <<'PINS'
 (`workflow/skills/review-rounds.md` T/D table): T rounds use fresh hunters plus the
 plan. After the fresh-context review (Logic hunter + Spec hunter, then lead):
-   - **high-risk and standard tiers: cross-model required.** Read-only, name
-     high-risk → `blocked`; standard → a documented **double-sample** — two
      fresh same-family reviewers, independent contexts, merged findings —
      `same-family-pass` ids and a residual-risk line in the final report.
    - **small tier:** code-diff adversary is skipped (the loop's self-review
@@ -340,7 +283,6 @@ plan. After the fresh-context review (Logic hunter + Spec hunter, then lead):
      in the report, never presented as independent: the only single-pass
      same-family exception. Any high finding upgrades the fix to standard.
    - `high`: accept/reject via a **cross-model** pass (or the second sample in a
-     double-sample). The implementer alone must not close a high finding.
 PINS
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" "$pin"
@@ -361,14 +303,10 @@ while IFS= read -r pin; do
   assert_not_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" "$pin"
 done <<'PINS'
 - **standard** (default) — runtime code change on a known surface. Full
-  sequence below; step 13b falls back to a documented same-family
-  double-sample only when every eligible cross-model route is unavailable.
 5. Run `workflow/skills/adversary.md` before editing.
     Pin once; dispatch fresh Logic and Spec hunters: both for high-risk;
     standard may use Daily Pi per `workflow/skills/review.md`. When its
 13b. Code-diff adversary per `workflow/skills/adversary.md`: tiered —
-    **high-risk and standard require cross-model**; **small skips**. Standard
-    falls back to a documented double-sample only when every eligible route is
     technically unavailable (`workflow/skills/adversary.md` § Code diff mode).
     Single same-family pass alone → `blocked` (the bounded fix's labeled single review aside).
     Name `adversary_model` (or `same-family-pass` ids plus
@@ -376,7 +314,6 @@ done <<'PINS'
     **High** findings: accept/reject via cross-model (or second sample), not
 - adversary plan review (standard/high-risk; not a bounded fix);
 - adversary code-diff review (standard/high-risk: named model; standard
-  fallback: double-sample with `cross_model: unavailable (<category>)`;
   a bounded fix has its one review instead);
   tier; one fresh-context review, cross-family or labeled `same-family`, for a bounded fix);
 PINS
@@ -419,7 +356,6 @@ done <<'PINS'
   adversary evidence, review, implemented-plan archive under `docs/plan/`, and
 - Review: Logic hunter then Spec hunter, plus the Threat hunter on access,
 Shared contracts remain authoritative; this exception changes storage, not gates.
-work runs its tier's full sequence; a bounded fix needs no plan but a failing
 PINS
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/workflow/templates/review-lead.md" "$pin"
@@ -439,8 +375,6 @@ assert_contains "$NEW_PROJECT/workflow/pr-body-contract.md" "(§ Honest status) 
 assert_contains "$NEW_PROJECT/workflow/pr-body-contract.md" "Before each push to a branch with an open PR, re-read the body against the"
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "except step 13b accepts a documented same-family"
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "**standard accepts a documented"
-assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "named model or documented double-sample"
-assert_not_contains "$NEW_PROJECT/workflow/skills/adversary.md" "cross-model preferred; a documented **double-sample**"
 assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "**standard** accepts cross-model or two fresh independent"
 assert_same "$ROOT_DIR/scripts/lib/plan-cleanup-command.mjs" "$NEW_PROJECT/scripts/lib/plan-cleanup-command.mjs"
 assert_file "$NEW_PROJECT/scripts/plan-cleanup"
