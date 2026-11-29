@@ -368,7 +368,7 @@ assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "still unp
 assert_not_contains "$NEW_PROJECT/workflow/pr-body-contract.md" "It also applies before each"
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "then \`blocked\`; it never triggers the fallback."
 assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "truncated, is rerun once, then \`blocked\`; never a fallback."
-assert_contains "$NEW_PROJECT/workflow/skills/plan-loop.md" "## Compact plan"
+assert_contains "$NEW_PROJECT/workflow/skills/plan-loop.md" "Cite each fact used by a requirement, step or check with path:line"
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE.md" "- path:line or command → observed:"
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE_FULL.md" "- path:line or command → observed:"
 assert_contains "$NEW_PROJECT/workflow/pr-body-contract.md" "(§ Honest status) also applies before each push to a branch with an open PR."

@@ -20,9 +20,9 @@ Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Le
 | Supplément Claude / Codex / Pi | 499 / 415 / 0 | 160 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
 | Question | 5 204 | 3 470 | E et contrat de réponse |
 | Correctif borné | 8 036 | 6 335 | E et contrat d’implémentation, avant la revue |
-| Plan seul, standard | 5 912 | 3 715 | E, skill et contrat de planification. L’ancienne route ouvrait aussi son gabarit |
-| Plan standard jusqu’à l’implémentation | 10 443 | 7 222 | E, skill de bout en bout et deux contrats. L’ancienne route ouvrait aussi son gabarit |
-| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 358 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
+| Plan seul, standard | 5 912 | 3 745 | E, skill et contrat de planification. L’ancienne route ouvrait aussi son gabarit |
+| Plan standard jusqu’à l’implémentation | 10 443 | 7 252 | E, skill de bout en bout et deux contrats. L’ancienne route ouvrait aussi son gabarit |
+| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 388 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
 | Conseil normal, publié, simulation ou échec | 2 270 | 625 | Instructions de l’appelant pour lancer, lire le verdict ou traiter un échec |
 | Phase A du conseil | 2 396 | 452 | Skill injecté dans le relecteur de maintenabilité, également utilisable seul |
 | Enregistrer une revue réutilisable | 1 041 | 814 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
@@ -41,7 +41,7 @@ Pour Durable, E et le contrat d’implémentation ont le même volume documentai
 | Donner les mêmes instructions au démarrage, dans l’adaptateur, dans la carte et en fin de procédure | Les adaptateurs portent leurs différences d’exécution. Le détail reste à l’étape qui l’utilise. Le plafond historique de 330 lignes acceptait 20 000 caractères supplémentaires sur une seule ligne. Le même contrôle vérifie aussi 15 000 octets. [Contrôle](../../tests/entry-chain-budget-smoke.sh) |
 | Demander la mémoire et des documents avant d’avoir identifié l’information manquante | La mémoire s’ouvre pour une décision passée, un incident récurrent, une convention ou une recherche coûteuse. Un fait local courant se vérifie à la source. Ce changement réduit volontairement les consultations automatiques lors d’une enquête. Le contrat mémoire exemptait déjà les faits locaux peu coûteux à obtenir. [Règles communes](../../workflow/agent-rules.md) |
 | Recharger une preuve déjà lue ou renvoyer tout un journal pour en lire trois lignes | L’agent conserve le résultat intégral, son statut de sortie et sa provenance. Il présente les lignes décisives. Pour une PR, réutiliser le diff déjà revu exige les mêmes SHA et le même périmètre **commité**. Pour le conseil, lire d’abord le verdict et les marqueurs de phase B. [Skill PR](../../skills/shared/pr/SKILL.md) · [Conseil](../../skills/work/pr-council-review/SKILL.md) |
-| Rédiger le même fait dans les critères, la traçabilité, les contrôles et la passation | La planification référence le critère ou la preuve par identifiant. Le plan standard conserve ses 16 rubriques compatibles avec le stockage natif. La consigne sélectionne un seul gabarit. Un pilote local antérieur sur deux tâches et quatre sessions ouvrait déjà le standard seul. Aucun gain d’ouverture du gabarit complet n’est attribué à ce changement. La longueur des futurs plans reste à mesurer. [Planification](../../workflow/skills/plan-loop.md) · [Gabarit](../../PLAN_TEMPLATE.md) |
+| Rédiger le même fait dans les critères, la traçabilité, les contrôles et la passation | Le plan interactif associe chaque critère à sa preuve. Le formulaire natif conserve ses 16 champs. Dans le pilote antérieur à ce changement, les quatre sessions avaient ouvert le gabarit standard seul. La longueur des plans produits avec la nouvelle règle reste à mesurer. [Planification](../../workflow/skills/plan-loop.md) · [Gabarit](../../PLAN_TEMPLATE.md) |
 | Décrire la réutilisation d’une revue deux fois, y compris dans le parcours sans conseil | L’enregistrement avant archive et la consommation retrouvent un contrat commun. Il conserve les deux revues fraîches, la provenance inter-familles, l’empreinte, le délai d’une heure et le traitement d’un refus. [Réutilisation](../../workflow/skills/council-reuse.md) |
 | Copier dans la prose des identifiants de modèles qui évoluent ailleurs | Le skill adversarial résout famille, modèle et lanceur dans les fichiers de politique. Le modèle effectivement utilisé reste une preuve obligatoire. [Skill adversarial](../../skills/shared/adversary/SKILL.md) |
 | Demander un ticket Linear au moyen de deux gabarits aux prescriptions différentes | Le format Linear porte désormais les champs natifs, le corps court et le cas Epic. La procédure demande le format générique sur déclencheur explicite. [Procédure](../../workflow/skills/linear-ticket-create.md) |
@@ -114,7 +114,7 @@ Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `wor
 | [workflow/skills/linear-ticket-create.md](../../workflow/skills/linear-ticket-create.md) | 986 | 362 |
 | [workflow/skills/obvault-memory.md](../../workflow/skills/obvault-memory.md) | 1 353 | 1 353 |
 | [workflow/skills/orchestration.md](../../workflow/skills/orchestration.md) | 1 421 | 1 421 |
-| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 486 |
+| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 516 |
 | [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 452 |
 | [workflow/skills/review.md](../../workflow/skills/review.md) | 2 838 | 2 838 |
 | [workflow/skills/worktree-isolation.md](../../workflow/skills/worktree-isolation.md) | 391 | 391 |

@@ -25,11 +25,11 @@ Resolve a missing full template at the same relative path in the active harness 
     ## Risks and decisions
     Assumptions, risks and decisions with evidence where applicable. Record none if empty.
 
-Record decisions and review evidence under named subheadings in Risks and decisions. When work must resume, use Notes / Handoff there with the fields and limits in workflow/skills/implementation-loop.md § Standing rules.
+When recorded, put decisions and review evidence under named subheadings in Risks and decisions. When work must resume, use Notes / Handoff there with the fields and limits in workflow/skills/implementation-loop.md § Standing rules.
 
 ## Required Sequence
 
-1. Inspect Git state and decisive sources. Separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output.
+1. Inspect Git state and decisive sources. Separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
 2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
 3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks.
 4. Verify the smallest end-to-end slice and its environment. Apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
