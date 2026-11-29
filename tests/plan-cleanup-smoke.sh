@@ -65,6 +65,9 @@ case_archive_valid() {
   for pair in 'small; review: self' 'bounded-fix; review: single' 'standard; review: single' 'standard; review: full' 'high-risk; review: full'; do
     write_plan
     write_archive "- Note: - - - is a Markdown divider
+ continued in the same paragraph
+
+  ---
 - Tier: $pair
 
 - - -"
@@ -87,6 +90,12 @@ case_archive_tier_rejections() {
     $'- - -\n- Tier: standard; review: single' \
     $' *\t* *\n- Tier: standard; review: single' \
     $' ___\n- Tier: standard; review: single' \
+    $'-   Note: wider marker padding\n\n  ---\n- Tier: standard; review: single' \
+    $'## Metadata\n\n  ---\n- Tier: standard; review: single' \
+    $'- Note: details\n\n body paragraph\n\n  ---\n- Tier: standard; review: single' \
+    $'- Note: details\n * different list\n\n  ---\n- Tier: standard; review: single' \
+    $'- Note: details\n\n  ---\n body paragraph\n- Tier: standard; review: single' \
+    $'- Note: details\n\n  ---\n\n      example\n body paragraph\n- Tier: standard; review: single' \
     $'  ## Outcome\n- Tier: standard; review: single' $'  ~~~md\n- Tier: standard; review: single\n  ~~~' \
     $'## Outcome\n- Tier: standard; review: single' $'```md\n- Tier: standard; review: single\n```'; do
     write_archive "$field"
