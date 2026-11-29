@@ -2,78 +2,42 @@
 
 ## Meta
 - Subject:
-- Status: DRAFT | CHALLENGED | READY
+- Status: DRAFT
 - Branch:
 - Last revised:
-- Archive: pending until implemented and validated
 
 ## Goal
+What will the user be able to do?
 
 ## Workflow Contract
 - Route:
 - Role:
-- Tier: small | standard | high-risk
-- Budget (iterations/time/tools; token totals are telemetry, never a stop condition):
-- Stop condition:
+- Tier:
+- Stop condition and iteration or time cap:
 - Required evidence:
 
-## Acceptance Criteria
-One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `Proof: action, result[, side effect]`.
-- AC-1:
-
-## Repos
-- Owner: this repo
-- Satellite: none / `<repo-name>` — <what changes there>
-
 ## Scope
-### In
--
-
-(Risky? Name files/areas; required for READY.)
-
-### Out
--
-
-## Facts And Assumptions
-### Observed Facts
+- In / out:
 - path:line or command → observed:
+- Material gaps or assumptions → decision, how to verify:
+- Risks: none / …
 
-### Assumptions
-- None / ...
-
-## Requirement Trace
-| Requirement / source | Observed state | Gap / ambiguity | Decision | Step / expected evidence |
-| --- | --- | --- | --- | --- |
-| | | | | |
-
-## Approach
-- Input domain / bounds:
-- Regression family; failing, valid and invalid neighbors:
+## Acceptance Criteria
+- AC-1 [product|process|judgment]: outcome. Proof: action at the real entry point → expected result and side effect.
+For changed behavior, pair the success case with a failure the check should catch. For persistent state, consider what happens when a saved identity or its name changes.
 
 ## Steps
 1.
 
 ## Checks
-- command:
-  - expected:
-  - last run:
-
-## Risks
-- None / ...
-
-## Decision Log
-- YYYY-MM-DD:
+Record each run once against its criterion, with the command, observed result and any remaining gap.
 
 ## Review Changes
-- Plan adversary, high-risk only (model, `shasum -a 256 PLAN.md` at dispatch, verdict, deltas):
-- Code review and, at high-risk, code-diff adversary (reviewers, rounds, verdicts):
+- Reviewer, patch, round and verdict:
 - simplify: / quality: / mutation:
 
-## Open Questions
-- None / ...
-
 ## Notes / Handoff
-Keep this current-state packet within 400 words; link detailed evidence. Preserve indispensable state and explain any necessary overrun; never silently truncate it.
+Keep the handoff within 400 words; link detailed evidence. Explain any necessary overrun. Refer to criteria and checks by ID.
 - Current goal / phase:
 - Owner decisions / constraints:
 - Branch / SHA:
