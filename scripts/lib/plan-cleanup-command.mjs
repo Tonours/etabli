@@ -14,10 +14,12 @@ export function implementedArchiveError(archive, planHash) {
   const visible = archive.replace(/<!--[\s\S]*?(?:-->|$)/g, "").trimStart().split(/\r?\n/);
   const [title, ...fields] = visible.map((line) => line.trimEnd());
   const tier = fields.indexOf(tierFields[0]);
-  const inMetadata = title.startsWith("# Implemented:") && tier >= 0 && fields.slice(0, tier).every((line) =>
-    !line || line === "## Metadata" || line.startsWith("- ") ||
-    (/^[ \t]/.test(line) && !/^\s*(?:#|`{3,}|~{3,})/.test(line)),
-  );
+  const thematicBreak = /^ {0,3}([-*_])(?:[ \t]*\1){2,}$/;
+  const inMetadata = title.startsWith("# Implemented:") && tier >= 0 && fields.slice(0, tier).every((line) => {
+    if (thematicBreak.test(line)) return false;
+    return !line || line === "## Metadata" || line.startsWith("- ") ||
+      (/^[ \t]/.test(line) && !/^\s*(?:#|`{3,}|~{3,})/.test(line));
+  });
   if (!inMetadata) return "put the - Tier: field in the opening metadata list, before the archive body";
   return null;
 }

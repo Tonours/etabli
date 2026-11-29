@@ -64,7 +64,10 @@ case_archive_valid() {
   local pair output
   for pair in 'small; review: self' 'bounded-fix; review: single' 'standard; review: single' 'standard; review: full' 'high-risk; review: full'; do
     write_plan
-    write_archive "- Tier: $pair"
+    write_archive "- Note: - - - is a Markdown divider
+- Tier: $pair
+
+- - -"
     output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md)"
     printf '%s\n' "$output" | jq -e '.removed == "PLAN.md" and .archive == "docs/plan/implemented.md"' >/dev/null ||
       fail "valid cleanup did not report its archive for $pair"
@@ -81,6 +84,9 @@ case_archive_tier_rejections() {
     $'- Tier: standard; review: single\n- Tier: standard; review: single' \
     $'- Tier: standard; review: single\n- Tier: high-risk; review: full' \
     $'- Note: <!--\n- Tier: standard; review: single\n-->' \
+    $'- - -\n- Tier: standard; review: single' \
+    $' *\t* *\n- Tier: standard; review: single' \
+    $' ___\n- Tier: standard; review: single' \
     $'  ## Outcome\n- Tier: standard; review: single' $'  ~~~md\n- Tier: standard; review: single\n  ~~~' \
     $'## Outcome\n- Tier: standard; review: single' $'```md\n- Tier: standard; review: single\n```'; do
     write_archive "$field"
