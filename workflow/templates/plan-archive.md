@@ -3,6 +3,7 @@ Implemented-plan archive skeleton. Convention: workflow/plan-archive.md.
 scripts/plan-cleanup --archive enforces the `# Implemented:` title, the
 `- Source plan: \`PLAN.md\`` line, `- Status: IMPLEMENTED`, and a
 `- Source plan SHA-256:` line equal to `shasum -a 256 PLAN.md` at archive time.
+Fill the Tier/review field with one allowed pair from workflow/plan-archive.md.
 One owner repo holds root PLAN.md and the single archive; satellites never
 hold either. Distill: outcome, facts that mattered, decisions, accepted drift,
 validation evidence, follow-up. Omit planning scaffolding and progress logs.

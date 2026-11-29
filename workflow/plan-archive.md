@@ -101,13 +101,23 @@ Staleness is surfaced, not enforced: nothing blocks on it today.
 
 Do not raw-copy `PLAN.md` by default. Distill it into a memory-first implementation record.
 
-Three lines are enforced by `scripts/plan-cleanup --archive`, not just conventional:
-the `# Implemented:` title, `- Source plan: \`PLAN.md\``, and `- Status: IMPLEMENTED`,
-plus a `- Source plan SHA-256: \`<hash>\`` line matching the exact bytes of the root
-plan being archived. Get the hash with `shasum -a 256 PLAN.md`. A mismatch is
-refused, which is the point: an archive cannot silently describe a different plan.
+`scripts/plan-cleanup --archive` checks the `# Implemented:` title, root
+`PLAN.md` source, `- Status: IMPLEMENTED` and `- Source plan SHA-256:`
+against the hash from `shasum -a 256 PLAN.md` before it checks Tier.
+In the opening metadata list, write one line such as
+`- Tier: standard; review: single`. Keep the capitalization and spacing so the
+review count in ADR-0052 can read it.
 
-Skeleton: `workflow/templates/plan-archive.md`.
+| Tier | Review actually performed |
+| --- | --- |
+| small | self |
+| bounded-fix | single |
+| standard | single or full |
+| high-risk | full |
+
+If cleanup refuses the record, correct the archive and retry with the same
+root plan. Existing archives keep their recorded wording and exposure.
+See `workflow/templates/plan-archive.md` for the complete skeleton.
 
 ## What To Omit
 

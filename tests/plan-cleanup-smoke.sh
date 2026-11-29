@@ -44,22 +44,52 @@ status_json() {
   (cd "$CASE_DIR" && "$CLEANUP" --status "$@")
 }
 
-case_archive_valid() {
-  write_plan
+write_archive() {
+  local hash
   mkdir -p "$CASE_DIR/docs/plan"
   hash="$(hash256 "$CASE_DIR/PLAN.md" | awk '{print $1}')"
   cat >"$CASE_DIR/docs/plan/implemented.md" <<EOF
 # Implemented: bounded implementation
 
 - Source plan: \`PLAN.md\` — bounded implementation
+  continued from the subject line
+  - additional context
 - Source plan SHA-256: \`$hash\`
 - Status: IMPLEMENTED
+$1
 EOF
+}
 
-  output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md)"
-  printf '%s\n' "$output" | jq -e '.removed == "PLAN.md" and .archive == "docs/plan/implemented.md"' >/dev/null ||
-    fail "valid cleanup did not report its archive"
-  [ ! -e "$CASE_DIR/PLAN.md" ] || fail "valid cleanup did not remove root PLAN.md"
+case_archive_valid() {
+  local pair output
+  for pair in 'small; review: self' 'bounded-fix; review: single' 'standard; review: single' 'standard; review: full' 'high-risk; review: full'; do
+    write_plan
+    write_archive "- Tier: $pair"
+    output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md)"
+    printf '%s\n' "$output" | jq -e '.removed == "PLAN.md" and .archive == "docs/plan/implemented.md"' >/dev/null ||
+      fail "valid cleanup did not report its archive for $pair"
+    [ ! -e "$CASE_DIR/PLAN.md" ] || fail "valid cleanup did not remove root PLAN.md"
+  done
+}
+
+case_archive_tier_rejections() {
+  local field message
+  write_plan
+  cp "$CASE_DIR/PLAN.md" "$CASE_DIR/original"
+  for field in '' '- Tier: standard; review: one fresh review' '- Tier: high-risk; review: single' \
+    '- Tier: <small|bounded-fix|standard|high-risk>; review: <self|single|full>' \
+    $'- Tier: standard; review: single\n- Tier: standard; review: single' \
+    $'- Tier: standard; review: single\n- Tier: high-risk; review: full' \
+    $'- Note: <!--\n- Tier: standard; review: single\n-->' \
+    $'  ## Outcome\n- Tier: standard; review: single' $'  ~~~md\n- Tier: standard; review: single\n  ~~~' \
+    $'## Outcome\n- Tier: standard; review: single' $'```md\n- Tier: standard; review: single\n```'; do
+    write_archive "$field"
+    if message="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md 2>&1)"; then
+      fail "cleanup accepted invalid Tier metadata: $field"
+    fi
+    [[ "$message" == *"Tier:"* ]] || fail "archive error should explain the Tier field"
+    cmp -s "$CASE_DIR/original" "$CASE_DIR/PLAN.md" || fail "rejected archive changed root PLAN.md"
+  done
 }
 
 case_archive_from_template() {
@@ -69,7 +99,9 @@ case_archive_from_template() {
   sed -e 's/<outcome>/templated archive/' \
       -e 's/<subject>/template archive case/' \
       -e "s|<sha256 of the exact root PLAN.md bytes>|$hash|" \
+      -e 's/^- Tier:.*/- Tier: standard; review: single/' \
       "$ROOT_DIR/workflow/templates/plan-archive.md" \
+      | awk '{printf "%s\r\n", $0}' \
       >"$CASE_DIR/docs/plan/20260913-tpl.md"
 
   output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/20260913-tpl.md)"
@@ -223,6 +255,7 @@ case_extra_arguments() {
 
 LANES=(
   case_archive_valid
+  case_archive_tier_rejections
   case_archive_from_template
   case_archive_rejections
   case_discard_valid
