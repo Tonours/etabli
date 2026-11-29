@@ -77,16 +77,23 @@ case_archive_valid() {
       fail "valid cleanup did not report its archive for $pair"
     [ ! -e "$CASE_DIR/PLAN.md" ] || fail "valid cleanup did not remove root PLAN.md"
   done
+
+  write_plan
+  write_archive $'- Note: first\r- Note: second\n- Tier: standard; review: single'
+  (cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md >/dev/null) ||
+    fail "a bare CR between other fields hid a valid LF-prefixed Tier"
 }
 
 case_archive_tier_rejections() {
   local field message
+  local cr_duplicate=$'- Tier: standard; review: single\n- Note: details\r- Tier: high-risk; review: full'
   write_plan
   cp "$CASE_DIR/PLAN.md" "$CASE_DIR/original"
   for field in '' '- Tier: standard; review: one fresh review' '- Tier: high-risk; review: single' \
     '- Tier: <small|bounded-fix|standard|high-risk>; review: <self|single|full>' \
     $'- Tier: standard; review: single\n- Tier: standard; review: single' \
     $'- Tier: standard; review: single\n- Tier: high-risk; review: full' \
+    "$cr_duplicate" $'- Note: details\r- Tier: standard; review: single' \
     $'- Note: <!--\n- Tier: standard; review: single\n-->' \
     $'\n <pre>\n- Tier: standard; review: single\n </pre>' \
     $' <PRE class="example">\n- Tier: standard; review: single\n </PRE>' \
@@ -110,6 +117,9 @@ case_archive_tier_rejections() {
       fail "cleanup accepted invalid Tier metadata: $field"
     fi
     [[ "$message" == *"Tier:"* ]] || fail "archive error should explain the Tier field"
+    if [[ "$field" == "$cr_duplicate" && "$message" != *"found 2"* ]]; then
+      fail "cleanup should count both Tier fields across LF and bare CR"
+    fi
     cmp -s "$CASE_DIR/original" "$CASE_DIR/PLAN.md" || fail "rejected archive changed root PLAN.md"
   done
 }

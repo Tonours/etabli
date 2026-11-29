@@ -105,8 +105,8 @@ Do not raw-copy `PLAN.md` by default. Distill it into a memory-first implementat
 `PLAN.md` source, `- Status: IMPLEMENTED` and `- Source plan SHA-256:`
 against the hash from `shasum -a 256 PLAN.md` before it checks Tier.
 In the opening metadata list, write one line such as
-`- Tier: standard; review: single`. Keep the capitalization and spacing so the
-review count in ADR-0052 can read it.
+`- Tier: standard; review: single`. Start the field after an LF or CRLF line
+ending and keep the capitalization and spacing so ADR-0052's grep can count it.
 
 | Tier | Review actually performed |
 | --- | --- |

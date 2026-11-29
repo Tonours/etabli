@@ -10,13 +10,11 @@ function skipComments(block) {
   return block;
 }
 
-function openingListHasTier(prefixLines) {
-  const prefix = prefixLines.join("\n").trimEnd();
+function openingListHasTier(rows) {
+  const prefix = rows.join("\n");
   if (prefix.replace(htmlComment, "").includes("<!--")) return false;
 
   const { Parser } = require("../vendor/commonmark/commonmark.cjs");
-  // CommonMark source positions count a bare carriage return as a line ending.
-  const rows = prefix.split(/\r\n?|\n/);
   const title = skipComments(new Parser().parse(prefix).firstChild);
   const sourceLine = (node) => rows[node.sourcepos[0][0] - 1].trimEnd();
   if (title?.type !== "heading" || title.level !== 1 || !sourceLine(title).startsWith("# Implemented:")) return false;
@@ -38,7 +36,7 @@ function openingListHasTier(prefixLines) {
 }
 
 export function implementedArchiveError(archive, planHash) {
-  const lines = archive.split(/\r?\n/);
+  const lines = archive.split(/\r\n?|\n/);
   if (!/^# Implemented:/m.test(archive)) return "archive must start with an Implemented title";
   if (!/^- Source plan: `PLAN\.md`/m.test(archive)) return "archive must name root PLAN.md as source";
   if (!/^- Status: IMPLEMENTED\s*$/m.test(archive)) return "archive must declare Status: IMPLEMENTED";
@@ -49,6 +47,8 @@ export function implementedArchiveError(archive, planHash) {
   const validTier = /^- Tier: (small; review: self|bounded-fix; review: single|standard; review: (single|full)|high-risk; review: full)$/;
   if (tierFields.length !== 1) return `declare exactly one - Tier: field in the archive (found ${tierFields.length})`;
   if (!validTier.test(tierFields[0].trimEnd())) return "choose a supported - Tier: and review pair, e.g. '- Tier: standard; review: single' (see workflow/plan-archive.md)";
+  // ADR-0052 counts column-zero Tier fields with line-oriented grep.
+  if (!/(?:^|\n)- Tier:/.test(archive)) return "put the - Tier: field at the start of an LF or CRLF line so the review cohort can count it";
 
   if (!openingListHasTier(lines.slice(0, lines.indexOf(tierFields[0]) + 1))) {
     return "put the - Tier: field in the opening metadata list, before the archive body";
