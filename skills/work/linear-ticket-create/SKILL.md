@@ -1,6 +1,6 @@
 ---
 name: linear-ticket-create
-description: Creates or splits Linear tickets from rough requests. Use when new Linear tickets are needed; not for working tickets or Linear project setup.
+description: Drafts, creates or splits Linear tickets. Use for new issues, not project setup or implementation.
 argument-hint: [ticket context]
 allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 ---
@@ -10,7 +10,7 @@ allowed-tools: [Read, Glob, Grep, Bash, AskUserQuestion]
 Read and follow the shared contract in
 `workflow/skills/linear-ticket-create.md`.
 
-If the contract is missing in the workspace, try `~/.pi/agent/` then `~/.claude/` copies of the same relative path. If still missing, stop with `SHARED_CONTRACT_MISSING`.
+Resolve the same path in the workspace, then the active harness home (Codex: `~/.codex/`), then remaining `~/.pi/agent/` and `~/.claude/` copies. If absent, stop with `SHARED_CONTRACT_MISSING`.
 
 Rules:
 - Use Linear MCP as the Linear integration.

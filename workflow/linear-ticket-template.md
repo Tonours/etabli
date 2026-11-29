@@ -1,37 +1,40 @@
 # Linear Ticket Template
 
-Use this as the Linear-specific wrapper around `workflow/ticket-template.md`.
-One Linear issue should still represent one behavior and one PR.
+One behavior per issue and PR. Title it `<verb> <single behavior>`.
 
 ## Linear Fields
 
-- Team:
-- Project:
-- Cycle:
-- Parent issue:
-- Labels:
-- Assignee:
-- Priority:
-- Estimate:
-
-Only fill fields that were provided by the user or resolved through Linear MCP.
-
-## Title
-
-`<verb> <single behavior>`
+Resolve team, project, cycle, parent, labels, assignee, priority and estimate from the brief or Linear MCP. Leave unknowns unset. Set an Epic's priority deliberately and surface the choice.
 
 ## Description
 
-Use the body from `workflow/ticket-template.md`.
+For an implementation issue, use the applicable sections below. Linear carries priority, dependencies and project. Verification belongs in acceptance criteria and validation.
+
+```md
+## Outcome
+What becomes true for the user.
+
+## Context
+Relevant files, patterns, dependencies or constraints.
+
+## Scope
+The behavior this PR delivers.
+
+## Non-goals
+Work left to another issue.
+
+## Acceptance criteria
+- [ ] Given ..., when ..., then ...
+
+## Validation
+- [ ] Command, manual check or fixture and expected result.
+
+## Stop conditions
+Scope decision that requires a split or conflicts with the project's source of truth.
+```
+
+For bugs include reproduction, expected and actual behavior, and a regression check. For agent-executed tasks add User story, Start here or Implementation checklist where useful. An Epic uses a short Context, Goal, Acceptance criteria and spec link.
 
 ## Creation Rules
 
-- Resolve team/project/labels through Linear MCP before creating the issue.
-- Ask one blocking question if the target team cannot be inferred.
-- Do not invent priority, estimate, cycle, or assignee.
-- Put uncertainty in assumptions or open questions.
-- Split multi-behavior requests before creating issues.
-- For bugs, include reproduction, expected behavior, actual behavior, and the
-  regression check.
-- For features, include user-visible outcome, non-goals, acceptance criteria,
-  and validation.
+Split multiple behaviors first. Resolve team, project, labels and any named parent through Linear MCP. Ask one blocking question when team/project cannot be inferred. Keep uncertain product facts in assumptions or open questions.

@@ -1,80 +1,18 @@
 # Plan Loop Contract
 
-Adapters add syntax; source resolution, READY and no-implement rules stay shared.
-
-Shape root `PLAN.md`. Stop at `READY` or `CHALLENGED`.
-
 ## Source resolution
 
-Read the workspace `workflow/spec.md`, `PLAN_TEMPLATE.md` and
-`PLAN_TEMPLATE_FULL.md`; for a missing one, try the same relative path under
-`~/.pi/agent/` then `~/.claude/`. Only when every copy is
-missing, create `PLAN.md` with the sections Meta, Goal, Workflow Contract,
-Acceptance Criteria, Scope (In / Out), Facts And Assumptions, Requirement
-Trace, Steps, Checks, Risks, Decision Log, Open Questions and Notes / Handoff,
-and report the missing paths as a warning, not a blocker.
+Use the workspace `workflow/spec.md` and one template: `PLAN_TEMPLATE.md` by default, `PLAN_TEMPLATE_FULL.md` for broad or risky work. If scope expands, switch to the full template. For missing files resolve the same relative path in the runtime home (Pi: `~/.pi/agent/`, Claude: `~/.claude/`, Codex: `~/.codex/`), then any remaining Pi and Claude copies. Use an available template if the preferred one is missing. If no copy exists, report missing paths and build the plan with the fields below.
 
 ## Required Sequence
 
-1. Inspect `git status --short` and relevant request/spec, tickets, decisions,
-   code, launch/tests and recipe. Record precedence, freshness and conflicts;
-   derive provisional criteria from the request/confirmed decisions if no spec
-   exists. Classify ACs; include missing verification setup in scope.
-   Every Observed Fact an AC, step or check depends on cites `path:line`, or
-   a command with its observed output; a private source cites the command
-   and a redacted result.
-   Load domain skills only on a clear
-   match; name them or `none` in `Notes / Handoff`.
-2. Create or refresh `PLAN.md` from `PLAN_TEMPLATE.md`; set the `Branch`
-   meta to the current `git branch --show-current`.
-3. Use `PLAN_TEMPLATE_FULL.md` only for broad or risky work.
-4. Set `Status: DRAFT` first.
-5. Fill `Workflow Contract` (every plan):
-   - `Route`: the workflow route from `workflow/spec.md`.
-   - `Role`: planner, challenger, reviewer, verifier, implementer, reporter,
-     or a bounded combination.
-   - `Stop condition`: exact condition that ends the current workflow.
-   - `Required evidence`: command, artifact, source, or manual check needed
-     before completion.
-6. Critique the contract, assumptions, risks and project spec. Name the input
-   domain, bounds, and valid/invalid neighbors of each behavior changed. For each material
-   requirement, compare its source with observed code/tests; identify missing
-   actors/permissions, preconditions, nominal/error/recovery flows, boundary
-   states, persistence, dependencies, and observable success as applicable.
-   Record four inventories in the Requirement Trace or Risks: the sibling
-   surfaces the change must cover (route family, sibling handlers, inverse
-   operations); deploy state (existing rows, caches, tokens, sessions, old
-   clients, CI required checks); the lifecycle states of each stateful
-   component; and the test plan, naming per behavior the mutation its test
-   must catch.
-   Classify every material gap as in-scope correction, verifiable assumption,
-   bounded experiment, blocking question, or justified non-goal. Keep this
-   trace in `PLAN.md`; do not create a second active artifact.
-7. Do not mark `READY` if route, role, stop condition, required evidence,
-   checks, or a disposition for any material spec/code gap is missing for
-   implementation-bound work. Name the smallest executable
-   end-to-end slice and verify its environment and validation surface are
-   available before depending on them.
-8. Reconcile criteria, Decision Log and approach; set `CHALLENGED` or `READY`.
-9. Ask only narrow blocking questions.
-10. Return final status, blockers, and next action.
-
-## READY Gate
-
-A plan is `READY` only when `workflow/spec.md` § Minimal READY gate holds.
-
-## Rules
-
-- Do not implement.
-- Do not create or update `docs/plan/` archives during planning.
-- Do not create `REVIEW.md`.
-- Do not ask whether to implement next.
-- For autonomous plan-loop completion this contract is only the planning
-  phase; the route must be `plan-implement`, which continues after the
-  actual root `PLAN.md` is `READY`.
+1. Inspect `git status --short`, the request, relevant spec/decisions, implementation and validation surface. Record precedence, freshness and conflicts. Without a spec derive criteria from the request and confirmed decisions. Classify ACs and include missing verification setup. Every Observed Fact an AC, step or check depends on cites `path:line`, or
+   a command and observed output (redacted for private sources). In Notes / Handoff name any matching domain skill or `none`.
+2. Start root `PLAN.md` at `Status: DRAFT` with the current `git branch --show-current`. Fill Meta, Goal, Workflow Contract (route, role, exact stop, required evidence), Acceptance Criteria, Scope, Facts And Assumptions, Requirement Trace, Steps, Checks, Risks, Decision Log, Open Questions and Notes / Handoff. State each fact, criterion and check once; refer to its ID or section elsewhere.
+3. Compare each material requirement with current code and tests. Cover actors, permissions, preconditions, dependencies, bounds, valid/invalid neighbors and observable success/error/recovery as applicable.
+   Record four inventories in the trace or Risks: sibling surfaces and inverse operations; deploy state (rows, clients, caches, sessions and checks); lifecycle states per stateful component; test and defeating mutation per changed behavior. Give each gap a disposition: correction, verifiable assumption, bounded experiment, blocking question or justified non-goal.
+4. Name the smallest end-to-end slice and verify its environment and checks. Reconcile criteria, decisions and approach. Apply `workflow/spec.md` § Minimal READY gate; ask only narrow blocking questions. Mark the actual plan `READY` or `CHALLENGED`.
 
 ## Completion Evidence
 
-A plan-loop pass is complete only when the handoff names the final
-`PLAN.md` status (`READY` or `CHALLENGED`), any blockers, and the next
-action.
+Return status, blockers and next action. Planning writes only the active plan. A plan-only request stops here. An autonomous `plan-implement` run continues from the covering READY plan.

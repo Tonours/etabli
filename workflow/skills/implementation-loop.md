@@ -1,11 +1,6 @@
 # Implementation Loop Contract
 
-Shared implementation contract; adapters supply harness syntax. Select the route
-in `workflow/spec.md` before the risk tier. Plan routes and high-risk work use
-the full sequence. A bounded runtime fix follows the bounded-fix variant below
-unless a plan is requested; an existing DRAFT/CHALLENGED plan blocks implementation.
-Review-only requests and host-restricted effects follow `workflow/spec.md`
-(routing obligations, § Human checkpoints).
+Select the route in `workflow/spec.md` first, then the tier below. Apply only that tier's journey. An existing DRAFT or CHALLENGED plan blocks implementation.
 
 ## Risk tiers
 
@@ -51,8 +46,6 @@ never downgrade mid-run.
 
 `workflow/spec.md` § Rules governs every step and wins on conflict.
 
-- Before a mutable local-device or server action, name the exact target, the
-  control path, and the post-check.
 - Phase changes load the active route; prior procedures, decisions and tasks are
   evidence, not active work. User authority, safety gates and open findings persist.
   Keep review context isolation (`workflow/skills/review.md`).
@@ -72,20 +65,11 @@ never downgrade mid-run.
 Steps 1–7 apply to plan routes only; the **small** tier and the **bounded fix**
 follow their journey in Risk tiers instead (no plan file, no plan adversary, no READY gate).
 
-0. Understand before planning: run a scoped local recon of the affected area
-   and carry file:line findings into the plan (the task, for small).
-   Recon is parent-only unless the user opts into a scout. Small tasks need a quick read.
-1. Choose the route before entering the plan loop: ordinary reproducible,
-   single-surface bugfixes may use the **bounded fix** journey above. Explicit
-   plan requests (including `/plan-implement`) and existing plans keep their
-   plan gates; do not silently reroute those invocations.
-   Uncovered task: run `workflow/skills/plan-loop.md`; another task's READY
-   plan does not cover it.
-2. Otherwise read root `PLAN.md` and verify task coverage.
-3. Continue only when the actual root `PLAN.md` has `Status: READY`; prompt
-   wording such as "PLAN.md ready" is not proof.
-4. Stop from `DRAFT`, `CHALLENGED`, missing `PLAN.md`, or missing concrete
-   checks/required evidence.
+0. Scope recon to the affected code. Cite file:line in the plan or task. Recon is parent-only unless the user opts into a scout.
+1. A bounded fix may follow the plan-free journey above. An explicit plan request, including `/plan-implement`, keeps its plan gate. For an uncovered task run `workflow/skills/plan-loop.md`.
+2. Verify the actual root plan covers this task.
+3. Proceed only from `Status: READY` with concrete checks and required evidence.
+4. A missing plan, DRAFT, CHALLENGED or incomplete evidence blocks a planned implementation.
 5. High-risk: run `workflow/skills/adversary.md` before editing (standard skips it).
 6. Fold accepted findings; reconcile criteria and Decision Log.
 7. Re-review material deltas; implement only the approved current contract.
@@ -226,22 +210,4 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
 
 ## Completion Evidence
 
-Autonomous completion requires:
-
-- recorded risk tier;
-- adversary plan review (high-risk only);
-- adversary code-diff review (high-risk: named model; standard and a bounded fix: their one review);
-- focused validation;
-- product-flow evidence when required by the plan;
-- mutation probe result (`mutation: …`) on standard (bounded fix included) and high-risk diffs
-  touching executable sources;
-- simplification pass result (`simplify: clean` or `simplify: removed N`);
-- quality pass result (or explicit skip for docs/plan-only);
-- Logic+Spec lead review on the cumulative shippable workspace patch with a
-  complete deciding-code table for runtime diffs (self-review only for small
-  tier; one fresh-context review, cross-family or labeled `same-family`, for a bounded fix or standard);
-- review and adversary provenance in `PLAN.md` § Review Changes;
-- implemented-plan archive under `docs/plan/` and root `PLAN.md` cleanup
-  after successful archive and validation (when a plan existed; small tier
-  has none).
-
+Use the tier's required steps as the checklist. Step 17 reports their results; link the proof already recorded in Checks and Review Changes. For a plan-free run the final report carries that evidence.

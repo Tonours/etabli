@@ -1,6 +1,6 @@
 ---
 name: employer-backend-suite
-description: Routes employer server, agent-nodejs, BFF, MCP, OAuth/JWT, permissions v4, workflow execution and Zendesk work to existing KB notes. Use before investigating or changing those backend areas; not for frontend Ember work.
+description: Routes employer server, agent-nodejs, BFF, MCP, OAuth/JWT, permissions v4, workflows and Zendesk to KB notes. Excludes Ember.
 version: 0.1.0
 author: Anthony Guimard
 license: Proprietary
@@ -8,16 +8,7 @@ license: Proprietary
 
 # employer backend suite
 
-Router for backend and integration work on the employer stack. Frontend Ember work
-is out of scope.
-
-**Read the note before opening the repos.** Every entry below is a sourced
-finding that already cost an investigation. Re-deriving it across repos is waste.
-Notes live in `~/work/brain/kb/<name>.md`; the index is
-`~/work/brain/kb/_index.md`.
-
-Repo paths, URLs, secret pointers, and the Node version are in
-`~/work/brain/ref/employer-constants.md`. Read it instead of asking.
+Read the matched note under `~/work/brain/kb/` before investigating its code. Use `~/work/brain/ref/employer-constants.md` for repo paths, URLs, secret pointers or the Node version when needed.
 
 ## Route by subject
 
@@ -49,30 +40,6 @@ assumes.
 | Server env vars, private-api deps | `employer-service-env-vars`, `private-api-joi-15` | — |
 | Why the permissions evaluator fork keeps upstream bugs | `bff-fork-fidelity-over-robustness` | — |
 
-## Before concluding
+## Verify and report
 
-1. **Check the note's `status`.** `verified` is trustworthy; `stale` means the
-   note records the state *before* a fix and the current code wins.
-2. **Re-verify `file:line` on the current HEAD.** Notes are dated; code moves.
-   The note tells you where to look and what the mechanism is, not what today's
-   line number is.
-3. **A note is evidence, not authority.** When it contradicts the code you just
-   read, the code wins — and the note needs updating.
-4. `~/work/brain/ref/current-work.md` holds the active initiatives and the
-   explicit next action. Read it when the task is open-ended.
-
-## Non-negotiables
-
-- Do not re-investigate a mechanic that has a note until you have read the note.
-- Do not copy note content into code comments or plans; cite the note name.
-- Do not write into the vault from here. Writing goes through
-  `~/work/brain/CLAUDE.md` (strict frontmatter, `sources:` with `file:line`,
-  `_meta/validate-kb.sh` must exit 0).
-- Do not treat a `stale` note as current state.
-
-## Definition of done
-
-- The relevant note was read before the repos were opened.
-- Claims taken from a note were re-checked against current HEAD.
-- Any contradiction found between note and code is reported, so the note can be
-  corrected later.
+Read the note's status and recheck decisive file:line at the current HEAD. Cite the note by name, report contradictions and use current code for live behavior. For open-ended work read `~/work/brain/ref/current-work.md`. Keep note content out of comments and plans. Vault writes follow the separate `~/work/brain/CLAUDE.md` process.

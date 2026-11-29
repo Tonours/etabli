@@ -97,8 +97,10 @@ assert_contains "$ROOT_DIR/workflow/spec.md" "work runs its tier's sequence (sta
 assert_contains "$ROOT_DIR/workflow/spec.md" "returns findings and stops; host-restricted effects follow § Human checkpoints."
 assert_contains "$ROOT_DIR/workflow/skills/adversary.md" "the only single-pass"
 assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" "## Bounded fix"
-assert_contains "$ROOT_DIR/skills/shared/plan-implement/SKILL.md" "--record-review origin/<base>"
-assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" "\`reuse refused\` and runs phase A in full."
+for skill in shared/plan-implement work/pr-council-review; do
+  assert_contains "$ROOT_DIR/skills/$skill/SKILL.md" 'workflow/skills/council-reuse.md'
+done
+assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" "run full phase A"
 assert_contains "$ROOT_DIR/claude/README.md" "## Failure ownership"
 
 # Thin wrappers rely on these canonical gates; removing duplication must not
@@ -152,13 +154,14 @@ assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'No automatic
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'code before summarizing counts, failures and the artifact path.'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'streams and required review tables; summaries never replace decisive evidence'
 assert_contains "$ROOT_DIR/workflow/skills/investigation.md" 'results in private artifacts; surface the command, exit code, decisive excerpts'
-assert_contains "$ROOT_DIR/skills/shared/plan-implement/SKILL.md" '--record-review origin/<base> <complete-round-report> <reuse-file>'
-assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" 'Packaging certifies no review: verify eligibility/provenance before passing it.'
+assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" '--record-review origin/<base> <complete-round-report> <reuse-file>'
+assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" 'two fresh-context reviews plus a cross-family pass with effective-model provenance'
+assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" 'same acceptance criteria'
 
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Delegation stays optional.'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Pi keeps execution parent-only.'
 assert_contains "$ROOT_DIR/skills/shared/plan-implement/SKILL.md" 'keeps the plan gate.'
-assert_contains "$ROOT_DIR/skills/shared/plan-implement/SKILL.md" '--eligible-review'
+assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" '--eligible-review'
 assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" '--no-reuse'
 
 printf 'workflow contract coverage smoke test: ok\n'

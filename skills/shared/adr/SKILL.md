@@ -1,10 +1,6 @@
 ---
 name: adr
-description: >-
-  Records a lightweight Architecture Decision Record for a decision made in this
-  session. Use when the user invokes /adr or asks to capture an architectural
-  decision, trade-off, supersession, or why a non-obvious technical choice was
-  made.
+description: Records a session decision, trade-off or supersession. Use on /adr or a request to document the rationale.
 argument-hint: "[optional: the decision to record]"
 ---
 

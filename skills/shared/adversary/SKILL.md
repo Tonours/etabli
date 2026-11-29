@@ -1,6 +1,6 @@
 ---
 name: adversary
-description: Red-teams a PLAN.md, diff or design as a hostile challenger. Use when work must survive deliberate attack (stress-test, devil's advocate); not for draft reviews (plan-loop) or final verdicts.
+description: Challenges a plan, design or diff. Use for adversarial review, not routine review or drafting.
 argument-hint: "[optional: path to the plan file, defaults to ./PLAN.md; or --code-diff for post-implementation]"
 allowed-tools: [Read, Edit, Glob, Bash]
 ---
@@ -11,13 +11,10 @@ Follow the shared contract in `workflow/skills/adversary.md`. The routing map
 `workflow/spec.md` wins on conflict; open it only when the route or a gate is
 in doubt.
 
-If the contract is missing in the workspace, try `~/.pi/agent/` then `~/.claude/` copies of the same relative path. If still missing, stop with `SHARED_CONTRACT_MISSING`.
+Resolve the same path in the workspace, then the active harness home (Codex: `~/.codex/`), then remaining `~/.pi/agent/` and `~/.claude/` copies. If absent, stop with `SHARED_CONTRACT_MISSING`.
 
-## Contract
+## Gates
 
-Read and follow `workflow/skills/adversary.md` (plan mode **and** code-diff mode).
-
-Rules:
 - `PLAN.md` remains the only active execution artifact in plan mode.
 - Code-diff mode follows `workflow/skills/adversary.md` runner independence:
   **high-risk** requires cross-model; **small** and **standard** skip it
@@ -27,16 +24,7 @@ Rules:
   fallback. The pass runs after Logic+Spec lead review; a single same-family
   pass cannot replace it.
 - Name `adversary_model`.
-- Resolve frontier candidates through
-  `workflow/runtime/adversary-model-policy.json`; exclude the author's
-  effective model family regardless of which harness owns the route.
-- A configured route without observed effective-model provenance is not a
-  completed cross-model pass.
-- Plan mode: the counting pass must be cross-family; a same-family pass is
-  a labeled supplement only and never satisfies independence. Record
-  the model provenance, the hash captured before dispatch
-  (`shasum -a 256 PLAN.md`) and the verdict, with deltas, in
-  `## Review Changes` before fresh approval.
+- Record the pre-dispatch plan SHA-256, effective model family, verdict and deltas in Review Changes.
 - High findings: accept/reject via cross-model (standard: a cross-family D1
   reviewer, else high-risk), not the implementer alone.
 - Plan-mode adversary is required before high-risk implementation completion.
@@ -47,28 +35,13 @@ Rules:
 
 ## Runners
 
-Follow the author-family order in `workflow/runtime/model-routing.json`. For a
-non-OpenAI author, the preferred eligible route is Codex, read-only:
-
-```bash
-codex exec --cd "$PWD" --sandbox read-only --model gpt-6.1-sol \
-  "Review PLAN.md as an adversarial reviewer from a different model family. Do not edit. Hunt blockers, weak assumptions, missing edge cases, validation gaps, plan drift, and simpler or safer routes. Cite sections and end with READY or CHALLENGED."
-```
-
-Escalate or replace an unavailable Sol route with `gpt-6-astra`. Eligible
-Z.ai fallback, when zai wrote none of the work:
-`pi -p --model zai/glm-5.3 --tools read`. For an OpenAI author, skip
-both Codex routes and select Claude `claude-opus-5-5` first, then GLM under
-the same zai condition. Never
-send an Opus model ID to Pi. Record which requested route ran and which
-effective model the transcript or runtime proved; requested-model success
-alone is insufficient.
+Select the eligible family, harness and effective model per `workflow/skills/adversary.md` § Cross-harness frontier pool. Resolve the model IDs from `workflow/runtime/model-routing.json` and the pool from `workflow/runtime/adversary-model-policy.json`. Bind the read-only command to the chosen harness, e.g. `codex exec --sandbox read-only --model <model>` or `pi -p --no-session --tools read --model <provider/model>`. Requested IDs alone are insufficient evidence.
 
 ## Procedure
 
 1. Plan mode: freeze the plan (argument path, else `./PLAN.md`; absent → run
    `plan-loop` first), capture the hash, dispatch the reviewer.
-   Code-diff mode: skip for small changes; otherwise review the cumulative
+   Code-diff mode: apply the tier gate above, then review the cumulative
    `git diff <base>...HEAD` (+ archived acceptance criteria when `PLAN.md` is
    gone).
 2. Relay the reviewer's findings verbatim, attributed to the effective model.
@@ -78,4 +51,3 @@ alone is insufficient.
    `## Review Changes`, keep `READY` only if no blocker or high finding
    survives; material deltas need a fresh pass. Never stamp a new hash onto an
    old verdict.
-

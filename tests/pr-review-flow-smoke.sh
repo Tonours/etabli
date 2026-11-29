@@ -23,7 +23,8 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export PR_COUNCIL_CLAUDE="$HOME/.local/bin/claude" PR_COUNCIL_CODEX="$HOME/.local/bin/codex"
 export PR_REVIEW_USAGE_LOG="$TMP_DIR/usage.log"
 mkdir -p "$TMPDIR" "$HOME/.local/bin" "$HOME/.claude/skills/thermo-nuclear-code-quality-review" "$FAKE_DIR" "$GH_CONFIG_DIR"
-echo "thermo stub" >"$HOME/.claude/skills/thermo-nuclear-code-quality-review/SKILL.md"
+thermo_skill="$ROOT_DIR/skills/shared/thermo-nuclear-code-quality-review/SKILL.md"
+cp "$thermo_skill" "$HOME/.claude/skills/thermo-nuclear-code-quality-review/SKILL.md"
 
 cat >"$HOME/.local/bin/gh" <<'GH'
 #!/bin/bash
@@ -263,6 +264,9 @@ case_linked_prs() {
   export FAKE_GH_SEARCH='[{"repository":{"nameWithOwner":"o/api"},"number":14},{"repository":{"nameWithOwner":"o/front"},"number":11}]'
   set_head "$HEAD1"
   FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
+  # The runner embeds the installed skill as the prompt suffix (shell strips the trailing newline).
+  awk '/^---$/ { skill = 1 } skill { print }' "$FAKE_DIR/thermo-prompt.txt" >"$TMP_DIR/embedded-skill"
+  check "thermo: embeds the shipped standalone skill" cmp "$thermo_skill" "$TMP_DIR/embedded-skill"
   check "linked: validator ran" called "claude VALIDATOR"
   check "linked: section in the gate prompt" grep -q '^## Linked pull requests' "$prompt"
   check "linked: timeline, body and ticket PRs kept, pinned" linked_pinned "$prompt" o/front#11 o/back#12 o/api#14

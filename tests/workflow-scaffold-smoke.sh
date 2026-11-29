@@ -107,9 +107,7 @@ cross-model** (no eligible route → `blocked`); **standard and small skip it**.
 Single same-family pass alone → `blocked` (the labeled single review of a
 bounded fix or a standard run aside). Name `adversary_model`.
 **High** findings: accept/reject via cross-model, not
-- adversary plan review (high-risk only);
-- adversary code-diff review (high-risk: named model; standard and a bounded fix: their one review);
-tier; one fresh-context review, cross-family or labeled `same-family`, for a bounded fix or standard);
+cross-family preferred when a route is available, a same-family review
 PINS
 while IFS= read -r pin; do
   assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "$pin"
@@ -198,8 +196,7 @@ while IFS= read -r pin; do
 done <<'PINS'
   mandatory (13b), both hunters mandatory (13).
 5. High-risk: run `workflow/skills/adversary.md` before editing (standard skips it).
-- adversary plan review (high-risk only);
-- adversary code-diff review (high-risk: named model; standard and a bounded fix: their one review);
+13b. Code-diff adversary per `workflow/skills/adversary.md`: **high-risk requires
 PINS
 assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "minutes fixed before launch and never shortened"
 assert_contains "$NEW_PROJECT/workflow/skills/adversary.md" "recorded as \`cross_model: unavailable (<category>)\` with"
@@ -358,7 +355,7 @@ done <<'PINS'
     Single same-family pass alone → `blocked` (the labeled single review of a
     bounded fix or a standard run aside). Name `adversary_model`.
     **High** findings: accept/reject via cross-model, not
-  tier; one fresh-context review, cross-family or labeled `same-family`, for a bounded fix or standard);
+  cross-family preferred when a route is available, a same-family review
 PINS
 while IFS= read -r pin; do
   assert_not_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" "$pin"
@@ -520,7 +517,7 @@ assert_contains "$NEW_PROJECT/docs/claude-code-workflow.md" "workflow/skills/orc
 assert_contains "$NEW_PROJECT/docs/project-context.md" "Smallest useful check"
 assert_contains "$NEW_PROJECT/workflow/ticket-template.md" "## Outcome"
 assert_contains "$NEW_PROJECT/workflow/linear-ticket-template.md" "Linear Fields"
-assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "Autonomous completion requires:"
+assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "After archive and validation succeed, delete only root \`PLAN.md\`."
 assert_contains "$NEW_PROJECT/workflow/skills/orchestration.md" "Capability Labels"
 assert_contains "$NEW_PROJECT/workflow/ticket-template.md" "## Stop conditions"
 assert_contains "$NEW_PROJECT/workflow/ticket-template.md" "Keep project-specific scope"

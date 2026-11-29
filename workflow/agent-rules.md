@@ -1,64 +1,26 @@
 # Shared agent rules
 
-## Identity
-- French chat; English code/commands/commits. Evidence-first.
-- Challenge weak assumptions with facts.
-- Every question to the user goes through AskUserQuestion or the harness
-  equivalent, grilling included; never a bare question in chat.
+French chat, English code, commands and commits. Ground claims in evidence.
+Ask user questions through AskUserQuestion or the harness equivalent, including grilling.
 
-## Workflow
-- Read local sources first: `AGENTS.md`, `CLAUDE.md`, docs, then
-  `workflow/spec.md` (entry and map, wins on conflict).
-- If `workflow/spec.md` exists, activate the Etabli workflow automatically.
-- A `workflow/...` file missing from the current directory is read under
-  `~/.claude/workflow/` (Claude) or `~/.pi/agent/workflow/` (Pi).
-- Smallest route. On Pi, execution and mutation stay parent-only; Claude may
-  delegate one READY plan step to a `worker` (`workflow/skills/implementation-loop.md`).
-- On Pi, read the skill's `SKILL.md` and run its scripts through the Bash tool.
-  Skills are folders. Never invent skill-named tools or claim Bash is unavailable.
-  Read-only `pi -p --no-session` review hunters are separate from writer subagents.
-- For routes with a plan, use only root `PLAN.md` and implement only from `Status: READY`;
-  archive implemented/validated plans in `docs/plan/` (both storage paths: durable exception in `workflow/spec.md`); discard unrelated/
-  abandoned root plans with `scripts/plan-cleanup --discard <reason-slug>`
-  instead of staying blocked.
-- Answers/handoffs follow `workflow/answer-quality.md` and its live final gate.
-- Assessment/review/diagnosis: findings then stop. Otherwise act once evidence is enough.
-- Handoff: root `PLAN.md` § Notes / Handoff; without a plan, a distilled
-  vault note (state, decisions, next action), never a transcript, a raw plan
-  or an ad hoc `/tmp` file.
-- Over ~150k context at a task boundary: write the handoff, then propose `/clear`; no mid-session model switch.
-- Long background steps follow `workflow/skills/orchestration.md` § Background
-  steps (log path, ETA, start check, final push notification).
-- No approval pauses: destructive work, pushes, deploys, and external writes
-  run directly, except under a host that gates effects (`workflow/spec.md`
-  § Human checkpoints). Pause only for user-only input (a credential value, a
-  real scope decision). Never print or commit secrets.
+## Working context
 
-## Code, Review, Git
-- YAGNI, KISS, DRY. Preserve unrelated user changes.
-- Implement routes apply the simplification pass in
-  `workflow/skills/implementation-loop.md` section 12b.
-- TypeScript strict, no `any`, ES modules, local runner.
-- Run focused checks; type-check code changes when available.
-- macOS has BSD `sed`: `sed -i ''`, and no `N,+M` ranges (`sed -n 'N,Mp'`).
-- Reviews lead with severity-ordered findings and file/line evidence.
-- Memory: before investigating, check the memory vault first: `alambic-brain` / `~/work/brain` for repos
-  whose GitHub org is listed in the machine-local `~/.config/etabli/work-orgs`; all other projects use
-  `alambic-obvault` / `~/work/obvault`. Match GitHub remote organization, not machine scope; no
-  cross-vault fallback. See `workflow/skills/obvault-memory.md`.
-- Fleet: read brain `ref/fleet-memory.md` (`vault_read`, or `~/work/brain`) when
+- Use local project instructions first. Where `workflow/spec.md` exists, it selects the route and wins on conflict. Read the chosen procedure and sources relevant to the task. Reuse an unchanged source already in context. Verify live state at decisions that depend on it, especially the plan, patch or reviewed head.
+- Resolve missing workflow files under the active harness home (`~/.claude/workflow/`, `~/.pi/agent/workflow/` or `~/.codex/workflow/`).
+- Batch independent reads. For long commands, retain the full result privately and return the exit status, decisive lines and artifact path. Inspect more on failure or uncertainty. Preserve machine-consumed streams and required review tables.
+- For prior decisions, recurring incidents, conventions or costly rediscovery, consult the selected vault first via `workflow/skills/obvault-memory.md`. Verify cheap live facts directly. The GitHub work-org list selects brain or obvault, subject to that contract's override and unavailable states. No cross-vault fallback.
+- Read brain `ref/fleet-memory.md` when
   operating Fleet (CLI/daemon/skill, reporting or host questions) or working in
   GitHub `Tonours/fleet`. `FLEET_SESSION_ID` alone is not a trigger. Skip when brain is absent.
-- Tickets: `workflow/ticket-template.md`; one behavior per PR.
-- Branches and commits: `workflow/git-contract.md`. Branch
-  `<type>/<ticket-id>-<short-slug>`, slug 3 words max, under 50 chars. Commit
-  subject only, conventional, lowercase imperative, no body, no trailers.
-- PR bodies: open or rewrite one with the `pr` skill
-  (`workflow/pr-body-contract.md`): `## What`, `## Why`, `## How to test`,
-  English always, repo template intact (its own what-changed and
-  verification sections stand in for ours), lead with what changed, densest draft
-  wins, state the stack when the base is not the default branch.
-- Never credit AI tools.
-- Linear tickets and comments: English, in the `write-direct` voice.
-- Work-org output (PRs, commits, Linear, review comments) names no non-Claude
-  model or provider (GPT, Codex, GLM, zai...).
+
+## Execution
+
+- Implement planned work only from the covering READY plan. Pi keeps writes in the parent and runs skill scripts via Bash after reading `SKILL.md`. Read-only Pi hunters are separate. Claude may delegate one READY step to a worker per `workflow/skills/implementation-loop.md`.
+- Assessment, review or diagnosis ends with findings. Otherwise act once evidence suffices. Apply `workflow/answer-quality.md` at handoff. Record current state, decisions and next action in the plan handoff or, without a plan, a distilled vault note. At a task boundary over ~150k context, write the handoff and propose `/clear`. Keep the session's model.
+- For long background steps use `workflow/skills/orchestration.md`. Run authorized effects directly subject to host gates. Pause for user-only input. Never expose or commit secrets.
+
+## Code and publication
+
+- Preserve unrelated changes. Simplify the diff per implementation-loop §12b. Use strict TypeScript, ES modules, no `any`, the local runner, focused checks and an available type check. On macOS use BSD `sed` syntax.
+- Report review findings by severity with file/line evidence. One behavior per PR. Use `workflow/ticket-template.md` for tickets and `workflow/git-contract.md` for branches and commit subjects.
+- Open or rewrite PRs with the `pr` skill and `workflow/pr-body-contract.md`. Keep Linear tickets and comments in English in the `write-direct` voice. No AI attribution. Work-org PRs, commits, Linear and review comments name no non-Claude provider or model.
