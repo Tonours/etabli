@@ -49,7 +49,7 @@ write_archive() {
   mkdir -p "$CASE_DIR/docs/plan"
   hash="$(hash256 "$CASE_DIR/PLAN.md" | awk '{print $1}')"
   cat >"$CASE_DIR/docs/plan/implemented.md" <<EOF
-# Implemented: bounded implementation
+# Implemented: ${2:-bounded implementation}
 
 - Source plan: \`PLAN.md\` — bounded implementation
   continued from the subject line
@@ -94,7 +94,11 @@ case_archive_tier_rejections() {
     $'- Tier: standard; review: single\n- Tier: standard; review: single' \
     $'- Tier: standard; review: single\n- Tier: high-risk; review: full' \
     "$cr_duplicate" $'- Note: details\r- Tier: standard; review: single' \
-    $'- Note: <!--\n- Tier: standard; review: single\n-->' \
+    $'- Note: commented example\n\n<!--\n- Tier: standard; review: single\n-->' \
+    $'\n<!-- open until the end of the archive\n- Tier: standard; review: single' \
+    $'- Note: hides the field\n\n  <!--\n- Tier: standard; review: single\n\n-->' \
+    $'- Note: hides the field\n\n  <div><!-- hidden\n- Tier: standard; review: single' \
+    $'- Note: real comment\n\n  <!-- open\n- More: `-->`\n- Tier: standard; review: single' \
     $'\n <pre>\n- Tier: standard; review: single\n </pre>' \
     $' <PRE class="example">\n- Tier: standard; review: single\n </PRE>' \
     $'\n <div>\n- Tier: standard; review: single\n </div>' \
@@ -122,6 +126,28 @@ case_archive_tier_rejections() {
     fi
     cmp -s "$CASE_DIR/original" "$CASE_DIR/PLAN.md" || fail "rejected archive changed root PLAN.md"
   done
+}
+
+case_archive_literal_comment() {
+  local title
+  for title in 'Escape `<!--` in previews' 'Escape \<!-- in previews'; do
+    write_plan
+    write_archive '- Tier: standard; review: single' "$title"
+    (cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md >/dev/null) ||
+      fail "a literal comment opener hid the real Tier field"
+    [ ! -e "$CASE_DIR/PLAN.md" ] || fail "valid archive with a literal opener did not remove the plan"
+  done
+  write_plan
+  write_archive '- Note: show `<!--` next to <span title="<!--">text</span>
+
+  <div title="<!--">example</div>
+
+  <textarea><!-- literal text</textarea>
+
+  <!-- closed note -->
+- Tier: standard; review: single'
+  (cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md >/dev/null) ||
+    fail "literal text or a completed comment in a note hid the real Tier field"
 }
 
 case_archive_from_template() {
@@ -287,6 +313,7 @@ case_extra_arguments() {
 
 LANES=(
   case_archive_valid
+  case_archive_literal_comment
   case_archive_tier_rejections
   case_archive_from_template
   case_archive_rejections

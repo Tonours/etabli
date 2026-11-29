@@ -1,7 +1,16 @@
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const htmlComment = /<!--[\s\S]*?-->/g;
+const htmlComment = /<!--(?:-?>|[\s\S]*?-->)/g;
+// Quoted attributes and raw-text elements can contain a literal opener.
+const tagEnd = /(?:[^<>"']|"[^"]*"|'[^']*')*>/.source;
+const rawText = String.raw`<(script|style|textarea|title|iframe|noembed|noframes|xmp)(?=[\s/>])${tagEnd}[\s\S]*?</\1\s*>`;
+const htmlMarkup = new RegExp([
+  htmlComment.source,
+  rawText,
+  String.raw`</?[a-z][\w:-]*(?=[\s/>])${tagEnd}`,
+  /<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>/.source,
+].join("|"), "gi");
 
 function skipComments(block) {
   while (block?.type === "html_block" && !block.literal.replace(htmlComment, "").trim()) {
@@ -11,11 +20,8 @@ function skipComments(block) {
 }
 
 function openingListHasTier(rows) {
-  const prefix = rows.join("\n");
-  if (prefix.replace(htmlComment, "").includes("<!--")) return false;
-
   const { Parser } = require("../vendor/commonmark/commonmark.cjs");
-  const title = skipComments(new Parser().parse(prefix).firstChild);
+  const title = skipComments(new Parser().parse(rows.join("\n")).firstChild);
   const sourceLine = (node) => rows[node.sourcepos[0][0] - 1].trimEnd();
   if (title?.type !== "heading" || title.level !== 1 || !sourceLine(title).startsWith("# Implemented:")) return false;
 
@@ -24,10 +30,15 @@ function openingListHasTier(rows) {
   if (list?.type !== "list") return false;
 
   const walker = list.walker();
+  // Only emitted HTML can open or close a comment across Markdown nodes.
+  const rawHtml = [];
   for (let event; (event = walker.next());) {
     if (!event.entering) continue;
     const { node } = event;
-    if (node.type === "item" && node.parent === list && node.sourcepos[0][0] === rows.length) return true;
+    if (node.type === "html_block" || node.type === "html_inline") rawHtml.push(node.literal);
+    if (node.type === "item" && node.parent === list && node.sourcepos[0][0] === rows.length) {
+      return !rawHtml.join("\n").replace(htmlMarkup, " ").includes("<!--");
+    }
     // A new section or fenced example before Tier ends the archive metadata.
     const sectionOrCode = node.type === "heading" || node.type === "code_block";
     if (sectionOrCode && /^[ \t]*(?:#|`{3,}|~{3,})/.test(sourceLine(node))) return false;
