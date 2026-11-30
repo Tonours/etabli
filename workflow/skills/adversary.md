@@ -27,9 +27,8 @@ checks, edge cases, plan drift, and simpler or safer routes.
    - simpler or safer approaches;
    - named files/areas for risky changes — block `READY` when a risky
      change names none (this checklist owns the check; no fuzzy gate);
-   - plan mode: the four plan-loop step 6 inventories (sibling surfaces,
-     deploy state, lifecycle states, per-behavior test mutations) — a
-     missing or incomplete one is a finding;
+   - full plans: missing or incomplete inventories of sibling surfaces, deploy state,
+     lifecycle states or per-behavior test mutations;
    - plan mode: re-open each cited Observed Fact — a contradicted fact, or a
      fact an AC, step or check depends on with no `path:line` or command
      source, is a finding.
@@ -39,7 +38,7 @@ checks, edge cases, plan drift, and simpler or safer routes.
 8. Fold accepted findings into `PLAN.md`.
 9. Keep `Status: READY` only if no blocker or high-severity issue remains.
 10. Otherwise set `Status: CHALLENGED`.
-11. Record accepted deltas under `## Review Changes` before fresh approval,
+11. Record accepted deltas under Review Changes before fresh approval (a subheading in a compact plan),
     with the pass's model, captured hash and verdict; never recalculate a
     changed snapshot to make an old verdict current.
 12. Return accepted findings, rejected findings, final plan status, and next
@@ -52,9 +51,9 @@ Plan-mode verdicts are `READY` or `CHALLENGED`; code-diff verdicts are `GO`,
 
 Adversary passes run inside the loop's BOUNDED review machine
 (`workflow/skills/review-rounds.md` T/D table): high-risk T rounds use fresh hunters plus the
-adversary, D rounds add the adversary after a findings round or for a
-contractual delta, and the bound never downgrades a pass to a lighter
-re-read — every shipped delta is reviewed by a fresh context. An implementation loop can
+adversary. Ordinary D rounds add the adversary after a findings round or for a
+contractual delta. Apply the narrow follow-up exception in that contract only
+after a clean cumulative review. An implementation loop can
 count the adversary pass as complete only when the final handoff names:
 
 - adversary result;

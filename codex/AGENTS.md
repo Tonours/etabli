@@ -1,31 +1,8 @@
-# AGENTS.md - etabli Codex
+# Etabli for Codex
 
-Codex adapter, linked as `~/.codex/AGENTS.md`. Codex has no import: read
-`~/.codex/workflow/agent-rules.md` at session start, the shared rules Claude
-and Pi load (ADR-0043).
+At session start read `~/.codex/workflow/agent-rules.md` once. Use the repository instructions and `workflow/spec.md` to route. Missing workflow files resolve under `~/.codex/workflow/`, plan templates under `~/.codex/`.
 
-## Sources
-- Repo: `AGENTS.md`; shared rules: `workflow/agent-rules.md`; workflow: `workflow/spec.md`
-  (entry and map, wins on conflict); review: `workflow/review-rubric.md`;
-  tickets: `workflow/ticket-template.md`; plans: `PLAN_TEMPLATE*.md`, root `PLAN.md`.
-- A `workflow/...` file missing from the current directory is read under
-  `~/.codex/workflow/`; the plan templates sit in `~/.codex/`.
-
-## Codex Workflow
-- Follow the Etabli workflow (spec, then the route contract); infer the route
-  yourself. The skill catalog is linked into `~/.codex/skills`.
-- Questions to the user go through `request_user_input`.
-- No hooks run here: the write guards Claude enforces (PR body, comments,
-  read-only reviewers) are rules you apply yourself. Open PRs with the `pr`
-  skill; commit subjects follow `workflow/git-contract.md`.
-- Codex's sandbox and approval policy are the host that gates effects
-  (`workflow/spec.md` § Human checkpoints): when it refuses an effect, report
-  it; do not work around it.
-- `/goal`: `workflow/skills/orchestration.md` (measurable condition plus a cap).
-- Recurring automations: read their `memory.md` first, work as a delta since
-  the last run, and update it before the final answer.
-- Local Codex audits: read only scoped Codex state, history and log files,
-  aggregate first, and never open auth files, keys or tokens.
-
-## Safety
-- Never expose or commit secrets.
+- Ask questions through `request_user_input`. Enforce PR-body, comment and read-only reviewer rules directly. Codex has no Etabli hooks. The host's sandbox and approval policy gate effects. Report a refusal.
+- For `/goal` follow `workflow/skills/orchestration.md` (measurable condition and cap).
+- For recurring automations read their `memory.md` first, process the delta and update it before handoff.
+- For local Codex audits read scoped state, history and logs only. Aggregate first. Never open auth files, keys or tokens.

@@ -1,12 +1,12 @@
 ---
 name: pr
-description: Writes and opens a PR in the What, Why, How to test body contract, in the owner's direct voice. Use when opening a PR or rewriting its description; not for PR review (review, pr-council-review).
+description: Opens a PR or rewrites its body. Use for publication, not PR review.
 ---
 
 # pr: open a pull request
 
-The contract is `workflow/pr-body-contract.md` (repo copy, else
-`~/.claude/workflow/` or `~/.pi/agent/workflow/`). It wins on conflict; this
+The contract is `workflow/pr-body-contract.md` (repo copy, else the active harness workflow directory, including
+`~/.codex/workflow/`, `~/.claude/workflow/` or `~/.pi/agent/workflow/`). It wins on conflict; this
 skill is the procedure. The `pr-body` guard refuses a `gh pr create` or
 `gh pr edit` body that misses the headings, carries AI attribution, has
 non-ASCII prose, or names a non-Claude model in a work-org repo; it refuses a
@@ -15,8 +15,10 @@ non-ASCII prose, or names a non-Claude model in a work-org repo; it refuses a
 ## 1. Read the change
 
 - Base: the default branch, or the parent branch of a stacked PR.
-- `git log --oneline <base>..HEAD` and `git diff <base>...HEAD`. Write from
-  the diff, not from the conversation.
+- Check the current base and head. Reuse a reviewed **committed** patch only
+  when both SHAs and the diff scope still match. Otherwise capture
+  `git diff <base>...HEAD`. Use `git log --oneline <base>..HEAD` for commit
+  context. Inspect relevant hunks from the patch when drafting.
 - Ticket: `fixes PRD-123` on its own line when the branch or commits name one.
 - Repo template: `pull_request_template.md` under `.github/`, the root or
   `docs/`, any case. Keep every section and checklist, leave checklists

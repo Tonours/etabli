@@ -1,27 +1,22 @@
 #!/usr/bin/env bash
-# Entry chain stays a map, not a manual: cap its total lines (ADR-0042).
+# ADR-0042. Lines catch sprawl; bytes also catch dense unwrapped text.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
-CAP=330
-FILES="AGENTS.md workflow/spec.md workflow/agent-rules.md"
-
-total_lines() {
-  local root="$1" total=0 f
-  for f in $FILES; do
-    total=$((total + $(wc -l <"$root/$f")))
-  done
-  printf '%s\n' "$total"
-}
+LINE_CAP=330
+BYTE_CAP=15000
+files=(AGENTS.md workflow/spec.md workflow/agent-rules.md)
 
 check_budget() {
-  local root="$1" total
-  total="$(total_lines "$root")"
-  if [ "$total" -gt "$CAP" ]; then
-    printf 'entry-chain budget: entry chain is %s lines, %s over the cap of %s (%s)\n' "$total" "$((total - CAP))" "$CAP" "$FILES" >&2
-    printf 'Remediation: shrink the chain (move detail to a cold contract), or raise CAP in tests/entry-chain-budget-smoke.sh in the same diff and say why in that run.\n' >&2
+  local root="$1" counts lines bytes
+  counts="$(cd "$root" && wc -lc "${files[@]}" | awk 'END { print $1, $2 }')" || return 1
+  read -r lines bytes <<<"$counts"
+  if ((lines > LINE_CAP || bytes > BYTE_CAP)); then
+    printf 'entry-chain budget: %s/%s lines, %s/%s bytes\n' "$lines" "$LINE_CAP" "$bytes" "$BYTE_CAP" >&2
+    printf 'Remediation: shorten the entry chain or move conditional detail to its owner. Explain any cap change in the same diff.\n' >&2
     return 1
   fi
+  printf 'PASS: entry-chain budget (%s/%s lines, %s/%s bytes)\n' "$lines" "$LINE_CAP" "$bytes" "$BYTE_CAP"
 }
 
 check_budget "$ROOT_DIR"
@@ -29,20 +24,16 @@ check_budget "$ROOT_DIR"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/workflow"
-for f in $FILES; do cp "$ROOT_DIR/$f" "$tmp_dir/$f"; done
-over=$((CAP - $(total_lines "$tmp_dir") + 1))
-i=0
-while [ "$i" -lt "$over" ]; do
-  printf 'padding\n' >>"$tmp_dir/workflow/spec.md"
-  i=$((i + 1))
-done
-if check_budget "$tmp_dir" 2>"$tmp_dir/err"; then
-  printf 'FAIL: entry-chain budget accepted an over-cap copy\n' >&2
-  exit 1
-fi
-grep -Fq 'Remediation:' "$tmp_dir/err" || {
-  printf 'FAIL: entry-chain budget failure lacks a remediation message\n' >&2
-  exit 1
+for file in "${files[@]}"; do : >"$tmp_dir/$file"; done
+
+expect_over_budget() {
+  if check_budget "$tmp_dir" >"$tmp_dir/out" 2>&1 || ! grep -Fq 'Remediation:' "$tmp_dir/out"; then
+    printf 'FAIL: the %s fixture must exceed its cap and name the remediation\n' "$1" >&2
+    exit 1
+  fi
 }
 
-printf 'PASS: entry-chain budget smoke (%s/%s lines)\n' "$(total_lines "$ROOT_DIR")" "$CAP"
+awk -v cap="$LINE_CAP" 'BEGIN { for (i = 0; i <= cap; i++) print "" }' >"$tmp_dir/AGENTS.md"
+expect_over_budget line
+awk -v cap="$BYTE_CAP" 'BEGIN { printf "%*s\n", cap, "" }' >"$tmp_dir/AGENTS.md"
+expect_over_budget byte

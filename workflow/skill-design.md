@@ -37,9 +37,10 @@ Claude Code skills docs (code.claude.com/docs/en/skills), Agent Skills spec
   to the directory name.
 - `description`: third person, what the skill does, then `Use when …`; add
   `Not for …` when a sibling skill competes. One line, at most 1024
-  characters, key use case first (Claude truncates the listing). Every catalog
-  character is paid each session: `scripts/pi-skill-load-check` and
-  `scripts/claude-skill-load-check` gate the total.
+  characters, key use case first (Claude truncates the listing). Keep distinct triggers in the visible metadata.
+  `scripts/pi-skill-load-check` and `scripts/claude-skill-load-check` measure the catalog.
+  Compare activated bodies plus triggered references per route. Measure cache reads,
+  cache writes, uncached input and generated output separately.
 - Body under 500 lines; reference files one level deep from `SKILL.md`;
   forward slashes; MCP tools by full name.
 - Instructions in English. A skill whose output is another language keeps its

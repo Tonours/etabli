@@ -1,6 +1,6 @@
 ---
 name: plan-loop
-description: Creates or reviews a PLAN.md, stopping at READY or CHALLENGED without implementing. Use to draft, harden or review a plan; not for implementing or unplanned questions.
+description: Drafts or challenges PLAN.md. Use for planning to READY or CHALLENGED, not implementation.
 argument-hint: <task description>
 allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion, Skill]
 ---
@@ -9,4 +9,4 @@ allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion, Skill]
 
 Read and follow the shared contract in `workflow/skills/plan-loop.md`.
 
-If the contract is missing in the workspace, try `~/.pi/agent/` then `~/.claude/` copies of the same relative path. If still missing, stop with `SHARED_CONTRACT_MISSING`.
+Resolve the same path in the workspace, then the active harness home (Codex: `~/.codex/`), then remaining `~/.pi/agent/` and `~/.claude/` copies. If absent, stop with `SHARED_CONTRACT_MISSING`.

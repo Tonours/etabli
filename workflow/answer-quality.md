@@ -1,77 +1,15 @@
-# Answer Quality Contract
+# Answer quality
 
-## Objective
-
-Be useful under available evidence, state uncertainty, and avoid extra work
-or prose. "10/10" is no promise of omniscience.
-
-## Quality Gate
-
-Before answering, check the smallest applicable set:
-
-1. Intent: restate or infer the actual goal, not just the literal words.
-2. Sources: use local source of truth first; browse for current, external, niche,
-   high-stakes, or explicitly requested facts.
-3. Grounding: separate observations, source-backed claims, and assumptions.
-4. Specificity: include paths, commands, dates, counts, statuses, links, or
-   validation that affect the decision. For inspected or produced evidence
-   (traces, logs, benchmarks, files, screenshots), name exact artifact filenames
-   and decisive measured numbers with units in the final answer. Comparisons
-   name both compared artifacts and each side's measured result.
-5. Completeness: answer every explicit requirement; name incomplete work.
-6. Efficiency: use the shortest response preserving decision, evidence, and
-   next action.
-7. Actionability: end with state, validation, and next useful move; no generic
-   options.
-8. Uncertainty: use `verified`, `stale`, `inconclusive`, `assumption`,
-   `blocked`, or `not verified` when source strength matters.
-9. Safety: never invent citations, hide missing evidence, or print secrets.
-10. Review: check the newest request and remove unsupported claims.
-
-## Presentation
-
-Honor the user's requested format. Otherwise choose the simplest form that helps
-the reader understand or decide and works on the viewing surface:
-
-- Text: conclusions, actions, or short explanations.
-- Table: measurements or options to compare.
-- Diagram: relationships, dependencies, or execution paths; use ASCII when the
-  surface cannot render them.
-- Interactive page: explore parameters, relationships, or scenarios when
-  interaction reduces the reader's effort.
-- Animation/video: explain a mechanism that changes over time.
-
-Use short sentences and consistent terms. Keep sources, observed results,
-assumptions, and limits accessible in every format. Pair rich artifacts with a
-short text takeaway and links to evidence. Report rendering/playback checks
-honestly; presentation quality does not establish correctness or comprehension.
+Answer the latest request in the user's format. Use local sources first and verify current, external, niche or high-stakes facts at their source. Distinguish observations, assumptions and limits. For a non-obvious claim, link the decisive source. For evidence you inspected or produced, give the exact filenames and measured numbers with units.
 
 ## Live Final Answer Gate
 
-Apply the gate before finalizing: answer the newest request, keep decisive
-evidence, state what is unverified, and avoid promises of perfect scores.
+Choose the matching shape. Keep the decision, evidence, unresolved work and next useful action.
 
-Emit the matching reply shape in the last message:
+- **Question:** answer directly. For repo state, check the live files and Git ref. Research includes URLs and confidence. When relying on obvault, start with the bounded cited pack per `workflow/skills/obvault-memory.md`.
+- **Diagnosis:** state the question, artifact, decisive measurement, verdict and next action. Performance adds the frozen command, sample count and the supported median/p95 ceiling. A single run supports only its observed value.
+- **Comparison:** name both artifacts (retain user-named paths even in a blind comparison), both results and the verdict.
+- **Hillclimb:** frozen command, budget, at least three measured rows, stop reason and next lever. Abort a hung metric or twice-failed serve/coverage check and report the available rows.
+- **Implementation:** give outcome, decisive validation and open risks. Surface missing, failing or inconclusive required checks. For planned work state root plan status and link the archive or active plan. For plan-free work include applicable review evidence and the `mutation:` record when the probe applies.
 
-- Diagnosis: question, artifact filename, quoted numbers, verdict label, next
-  action. Performance adds the frozen command, sample count, and an honest
-  p95/median ceiling — never a single-run p95.
-- Compare: both artifact names (keep user-named paths such as
-  `docs/compare-a.md` even when blinding authors), both measured results,
-  verdict.
-- Hillclimb: frozen command, budget, ≥3 measured rows, stop reason, next lever.
-  If the metric command hangs or a serve/coverage check fails twice, abort it
-  and answer with the rows you have — being killed is not a progression.
-- Implementation: files, checks `N/N`, `simplify: clean|removed N`, and the `mutation:` record when the probe applies.
-
-## Route Rules
-
-- Simple answer: answer directly; cite local or web sources for non-obvious or
-  unstable claims.
-- Repo/workflow answer: inspect current files and Git state; never rely on memory
-  alone for drift-prone status.
-- Research answer: include source URLs and confidence labels.
-- Implementation handoff: report files, checks, results, remaining risks,
-  archive state, and whether `PLAN.md` still exists.
-- obvault-backed answer: bounded, cited context pack first, per
-  `workflow/skills/obvault-memory.md`.
+Use labels such as `verified`, `stale`, `inconclusive`, `assumption`, `blocked` or `not verified` when source strength matters. Use text for decisions, tables for measurements and a diagram or interactive view when it reduces the work of understanding relationships or scenarios. For media, report rendering/playback checks separately from content evidence.

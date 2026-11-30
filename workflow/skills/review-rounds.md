@@ -3,7 +3,7 @@
 Bounded re-review machine for implementation runs. Open it only
 when a round returned blocking findings, a fold or re-review is due, or
 CI-driven commits landed after a review (`workflow/skills/implementation-loop.md`
-step 13b, or a bounded fix's or standard run's single review). A clean T1 never needs it.
+step 13b, or a bounded fix's or standard run's single review). A clean T1 with no follow-up stops here.
 
 ## Review budget machine
 
@@ -17,16 +17,15 @@ Blocking = an accepted finding of high severity or an unmet AC, or a
 `BLOCK` verdict. A round is
 `clean` when its review is not `BLOCK` and every code_diff adversary of
 the round is `GO`/`GO WITH NOTES` with no blocking accepted finding.
-Non-blocking findings never spend a round: fold them or list them in the
-final report. `widening` on a T round counts as findings.
-- Clean (any round) → VALIDATE. A later fold or fix within the delta bar
+A non-blocking note alone spends no round. List it in the final report or verify the correction. `widening` on a T round counts as findings.
+- Clean (any round) → VALIDATE. For a later correction check § Narrow follow-up first. A fold or fix within the delta bar
   (§ Delta re-review) takes the next unspent D; a larger one takes the
   next unspent T.
 - T1: findings → fold → T2. T2: findings → fold → next unspent D.
 - D: findings within delta → fold → next unspent D. Widening beyond
   delta → next unspent T. Nothing left → `blocked`.
-Adversary: every T round, plus a D round after a findings round or whose
-window holds a change on a contractual surface; at least one such
+Adversary: every T round and any ordinary D round after a findings round
+or touching a contractual surface; at least one such
 pass must follow the round's last change. No code_diff adversary
 may follow the closing clean round once no round remains or the run
 completes.
@@ -49,6 +48,17 @@ or a review due with T1 and D1 spent → high-risk: plan adversary on the
 current plan before more edits, then a full tour as the next unspent T. Spent
 rounds stay spent across upgrades: a bounded fix upgraded after T1 and D1
 reaches high-risk's T2, never a fresh T1.
+
+## Narrow follow-up
+
+Use at most once per run after a clean cumulative review to address a non-blocking note from that review. Pin the unchanged base, reviewed head, new head and exact delta in a clean committed checkout. Require the reviewed head to be an ancestor. Honor any explicit request for a fresh full review.
+
+- Identical tree: if both heads have the same Git tree ID, rerun the focused check and carry forward the cumulative verdict. A baseline revert that changes the tree cannot use this branch.
+- Changed tree: allow one file and at most 50 changed lines, within the reviewed scope and the note. Apply the ordinary path exclusions and inspection rules below. The only path exception is a single regular 100644 Markdown report directly under docs/research/, used as human prose. Archives, ADRs, other docs and tests, including fixtures, take the ordinary gate. Never use this branch for review or workflow policy, hooks, guards, settings, locks, deployment, permissions, public interfaces, storage or other material behavior change.
+
+For an eligible changed tree, spend one D slot on a fresh Logic hunter over the pinned delta. Use standard routing with Spec in the parent, or a cross-family effective model at high-risk. Blockers, unavailable routes, exhausted D slots, missing evidence, changed base, rebase or unclear scope follow the ordinary gate. A required Threat pass still applies.
+
+Record both heads, delta hash and proof. Keep the cumulative review as the anchor and apply the ordinary gate to any later change.
 
 ## Delta re-review
 

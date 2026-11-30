@@ -1,5 +1,7 @@
 # PLAN.md
 
+Use AC and check IDs across sections. Cite evidence once. Update the handoff with what the next session needs to resume.
+
 ## Meta
 - Subject:
 - Status: DRAFT

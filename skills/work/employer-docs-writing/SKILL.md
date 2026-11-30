@@ -1,6 +1,6 @@
 ---
 name: employer-docs-writing
-description: Writes or rewrites pages for the employer Mintlify documentation (~/work/docs) in the corpus voice. Use for any new page, section, rewrite or review of employer docs content.
+description: Writes and reviews employer Mintlify pages in the corpus voice. Use for ~/work/docs.
 ---
 
 # employer-docs-writing — voice and shape of the employer documentation
