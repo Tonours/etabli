@@ -44,22 +44,110 @@ status_json() {
   (cd "$CASE_DIR" && "$CLEANUP" --status "$@")
 }
 
-case_archive_valid() {
-  write_plan
+write_archive() {
+  local hash
   mkdir -p "$CASE_DIR/docs/plan"
   hash="$(hash256 "$CASE_DIR/PLAN.md" | awk '{print $1}')"
   cat >"$CASE_DIR/docs/plan/implemented.md" <<EOF
-# Implemented: bounded implementation
+# Implemented: ${2:-bounded implementation}
 
 - Source plan: \`PLAN.md\` — bounded implementation
+  continued from the subject line
+  - additional context
 - Source plan SHA-256: \`$hash\`
 - Status: IMPLEMENTED
+$1
 EOF
+}
 
-  output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md)"
-  printf '%s\n' "$output" | jq -e '.removed == "PLAN.md" and .archive == "docs/plan/implemented.md"' >/dev/null ||
-    fail "valid cleanup did not report its archive"
-  [ ! -e "$CASE_DIR/PLAN.md" ] || fail "valid cleanup did not remove root PLAN.md"
+case_archive_valid() {
+  local pair output
+  for pair in 'small; review: self' 'bounded-fix; review: single' 'standard; review: single' 'standard; review: full' 'high-risk; review: full'; do
+    write_plan
+    write_archive "- Note: - - - is a Markdown divider
+ continued in the same paragraph
+
+  ---
+  <pre>an example inside the note</pre>
+- Tier: $pair
+
+- - -"
+    output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md)"
+    printf '%s\n' "$output" | jq -e '.removed == "PLAN.md" and .archive == "docs/plan/implemented.md"' >/dev/null ||
+      fail "valid cleanup did not report its archive for $pair"
+    [ ! -e "$CASE_DIR/PLAN.md" ] || fail "valid cleanup did not remove root PLAN.md"
+  done
+
+  write_plan
+  write_archive $'- Note: first\r- Note: second\n- Tier: standard; review: single'
+  (cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md >/dev/null) ||
+    fail "a bare CR between other fields hid a valid LF-prefixed Tier"
+}
+
+case_archive_tier_rejections() {
+  local field message
+  local cr_duplicate=$'- Tier: standard; review: single\n- Note: details\r- Tier: high-risk; review: full'
+  write_plan
+  cp "$CASE_DIR/PLAN.md" "$CASE_DIR/original"
+  for field in '' '- Tier: standard; review: one fresh review' '- Tier: high-risk; review: single' \
+    '- Tier: <small|bounded-fix|standard|high-risk>; review: <self|single|full>' \
+    $'- Tier: standard; review: single\n- Tier: standard; review: single' \
+    $'- Tier: standard; review: single\n- Tier: high-risk; review: full' \
+    "$cr_duplicate" $'- Note: details\r- Tier: standard; review: single' \
+    $'- Note: commented example\n\n<!--\n- Tier: standard; review: single\n-->' \
+    $'\n<!-- open until the end of the archive\n- Tier: standard; review: single' \
+    $'- Note: hides the field\n\n  <!--\n- Tier: standard; review: single\n\n-->' \
+    $'- Note: hides the field\n\n  <div><!-- hidden\n- Tier: standard; review: single' \
+    $'- Note: real comment\n\n  <!-- open\n- More: `-->`\n- Tier: standard; review: single' \
+    $'\n <pre>\n- Tier: standard; review: single\n </pre>' \
+    $' <PRE class="example">\n- Tier: standard; review: single\n </PRE>' \
+    $'\n <div>\n- Tier: standard; review: single\n </div>' \
+    $'\n <pre>body example</pre>\n\n- Tier: standard; review: single' \
+    $'\n detached paragraph\n\n- Tier: standard; review: single' \
+    $'- Note: details\r\r\r\r\n- Neighbor: visible\n\n <pre>\n- Tier: standard; review: single\n </pre>' \
+    $'- - -\n- Tier: standard; review: single' \
+    $' *\t* *\n- Tier: standard; review: single' \
+    $' ___\n- Tier: standard; review: single' \
+    $'-   Note: wider marker padding\n\n  ---\n- Tier: standard; review: single' \
+    $'## Metadata\n\n  ---\n- Tier: standard; review: single' \
+    $'- Note: details\n\n body paragraph\n\n  ---\n- Tier: standard; review: single' \
+    $'- Note: details\n * different list\n\n  ---\n- Tier: standard; review: single' \
+    $'- Note: details\n\n  ---\n body paragraph\n- Tier: standard; review: single' \
+    $'- Note: details\n\n  ---\n\n      example\n body paragraph\n- Tier: standard; review: single' \
+    $'  ## Outcome\n- Tier: standard; review: single' $'  ~~~md\n- Tier: standard; review: single\n  ~~~' \
+    $'## Outcome\n- Tier: standard; review: single' $'```md\n- Tier: standard; review: single\n```'; do
+    write_archive "$field"
+    if message="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md 2>&1)"; then
+      fail "cleanup accepted invalid Tier metadata: $field"
+    fi
+    [[ "$message" == *"Tier:"* ]] || fail "archive error should explain the Tier field"
+    if [[ "$field" == "$cr_duplicate" && "$message" != *"found 2"* ]]; then
+      fail "cleanup should count both Tier fields across LF and bare CR"
+    fi
+    cmp -s "$CASE_DIR/original" "$CASE_DIR/PLAN.md" || fail "rejected archive changed root PLAN.md"
+  done
+}
+
+case_archive_literal_comment() {
+  local title
+  for title in 'Escape `<!--` in previews' 'Escape \<!-- in previews'; do
+    write_plan
+    write_archive '- Tier: standard; review: single' "$title"
+    (cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md >/dev/null) ||
+      fail "a literal comment opener hid the real Tier field"
+    [ ! -e "$CASE_DIR/PLAN.md" ] || fail "valid archive with a literal opener did not remove the plan"
+  done
+  write_plan
+  write_archive '- Note: show `<!--` next to <span title="<!--">text</span>
+
+  <div title="<!--">example</div>
+
+  <textarea><!-- literal text</textarea>
+
+  <!-- closed note -->
+- Tier: standard; review: single'
+  (cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/implemented.md >/dev/null) ||
+    fail "literal text or a completed comment in a note hid the real Tier field"
 }
 
 case_archive_from_template() {
@@ -69,7 +157,9 @@ case_archive_from_template() {
   sed -e 's/<outcome>/templated archive/' \
       -e 's/<subject>/template archive case/' \
       -e "s|<sha256 of the exact root PLAN.md bytes>|$hash|" \
+      -e 's/^- Tier:.*/- Tier: standard; review: single/' \
       "$ROOT_DIR/workflow/templates/plan-archive.md" \
+      | awk '{printf "%s\r\n", $0}' \
       >"$CASE_DIR/docs/plan/20260913-tpl.md"
 
   output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/20260913-tpl.md)"
@@ -223,6 +313,8 @@ case_extra_arguments() {
 
 LANES=(
   case_archive_valid
+  case_archive_literal_comment
+  case_archive_tier_rejections
   case_archive_from_template
   case_archive_rejections
   case_discard_valid

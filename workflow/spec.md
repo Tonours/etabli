@@ -34,7 +34,7 @@ Use an exposed domain skill only when the brief matches. Prefer the narrowest pr
 
 ## Minimal READY gate
 
-Require a goal, bounded scope, concrete steps, risky files/areas, checks, route, role, stop condition, evidence and known risks (or none). Separate facts from assumptions, resolve each material spec/code gap next to its step or check (in the trace for a full plan), and resolve blocking questions. Use Markdown or explicit `command:` lines for semantic evidence. Active raw HTML is invalid. Log the reason for changing READY checks or acceptance criteria.
+Require a goal, bounded scope, concrete steps, risky files/areas, checks, route, role, stop condition, evidence and known risks (or none). Separate facts from assumptions, cite the source, observed state and disposition for each material spec/code gap (inline or in the full plan trace), and resolve blocking questions. Use Markdown or explicit `command:` lines for semantic evidence. Active raw HTML is invalid. Log the reason for changing READY checks or acceptance criteria.
 
 ## Rules (map)
 

@@ -5,7 +5,7 @@ description: Checks conventions against sibling code. Use for a bounded quality 
 
 # Bounded quality pass
 
-Review the cumulative diff (or the requested paths) once for convention and pattern fit during simplification or review. For a change with no language or UI convention surface, report `quality: none`.
+Check convention and pattern fit on the caller's selected patch or paths. In review, use the pinned target from `workflow/skills/review.md` with its staged, unstaged and relevant untracked files where selected. In implementation with no narrower scope, use the cumulative shippable workspace patch. For a change with no language or UI convention surface, report `quality: none`.
 
 1. Select the narrowest exposed project skill for the changed domain. For TypeScript use `codebase-design` on Claude or local siblings on Pi. For CSS start with local components/styles and use an exposed CSS skill when relevant.
 2. Check 1–3 sibling implementations. A finding needs the changed file:line, a sibling file:line or applicable skill rule, and a concrete correctness, operability or maintenance impact. Skip issues already enforced by a working linter or formatter.

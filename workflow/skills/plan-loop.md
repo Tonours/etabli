@@ -20,7 +20,7 @@ Resolve a missing full template at the same relative path in the active harness 
     Smallest changes in order. Name affected paths and cite the facts they depend on.
 
     ## Checks
-    Pair each acceptance criterion with its proof and expected result.
+    Pair each criterion with an entry point, action, expected result and a failure the check must catch.
 
     ## Risks and decisions
     Assumptions, risks and decisions with evidence where applicable. Record none if empty.
@@ -29,9 +29,9 @@ Under Risks and decisions, use `### Decision Log` and `### Review Changes` when 
 
 ## Required Sequence
 
-1. Inspect Git state and decisive sources. Separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
+1. Inspect Git state and decisive sources. Separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source freshness, conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
 2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
-3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks.
+3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name.
 4. Verify the smallest end-to-end slice and its environment. Apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
 
 ## Completion Evidence

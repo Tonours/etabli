@@ -12,6 +12,7 @@ Do not archive drafts, challenged plans, or abandoned ready plans. Do not archiv
 
 Each archive is a distilled memory record, not a raw copy of `PLAN.md`.
 
+Fill the opening Tier/review field using the pairs in `workflow/plan-archive.md`.
 Use this shape:
 
 ```md

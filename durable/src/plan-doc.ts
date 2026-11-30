@@ -77,7 +77,7 @@ export function planHash(plan: Readonly<PlanState>): string {
 }
 
 export async function templateSections(checkout: string): Promise<Record<string, string>> {
-  const template = await readFile(join(checkout, "PLAN_TEMPLATE.md"), "utf8");
+  const template = await readFile(join(checkout, "PLAN_TEMPLATE_FULL.md"), "utf8");
   return Object.fromEntries([...template.matchAll(/^## (.+)$/gm)].map((match) => [match[1], ""]));
 }
 
