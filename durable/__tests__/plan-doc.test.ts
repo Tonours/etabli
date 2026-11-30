@@ -24,7 +24,11 @@ test("native plan document persists independently of files and gates READY on cu
   try {
     const run = await f.core.runs.submit("Tonours/fixture", "plan fixture", "plan-doc");
     const sections = await templateSections(checkout);
-    expect(Object.keys(sections)).toContain("Acceptance Criteria");
+    expect(Object.keys(sections)).toEqual(expect.arrayContaining([
+      "Meta", "Goal", "Workflow Contract", "Acceptance Criteria", "Repos", "Scope",
+      "Facts And Assumptions", "Requirement Trace", "Approach", "Steps", "Checks",
+      "Risks", "Decision Log", "Review Changes", "Open Questions", "Notes / Handoff",
+    ]));
     await f.core.harness.commit((tx) => startPlan(tx, run.conversationId, sections, { provider: "fixture", modelId: "fixture" }), context);
     const plan = (await f.core.harness.snapshot(EtabliPlanDoc, run.conversationId, context))!;
     expect(plan.status).toBe("DRAFT");

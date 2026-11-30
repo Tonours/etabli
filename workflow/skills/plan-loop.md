@@ -6,13 +6,13 @@ Shape root `PLAN.md`. Stop at `READY` or `CHALLENGED`.
 
 ## Source resolution
 
-Read the workspace `workflow/spec.md`, `PLAN_TEMPLATE.md` and
-`PLAN_TEMPLATE_FULL.md`; for a missing one, try the same relative path under
-`~/.pi/agent/` then `~/.claude/`. Only when every copy is
-missing, create `PLAN.md` with the sections Meta, Goal, Workflow Contract,
-Acceptance Criteria, Scope (In / Out), Facts And Assumptions, Requirement
-Trace, Steps, Checks, Risks, Decision Log, Open Questions and Notes / Handoff,
-and report the missing paths as a warning, not a blocker.
+Read `workflow/spec.md`. After inspecting the task, open only `PLAN_TEMPLATE.md`
+for an ordinary plan or `PLAN_TEMPLATE_FULL.md` for broad, risky or explicitly
+full plans. If scope grows, open the full template and carry the decisions forward.
+Resolve each file in the workspace, then `~/.pi/agent/`, then `~/.claude/`.
+Codex also has its linked copies under `~/.codex/`. If the selected template
+is missing everywhere, create root `PLAN.md` using the sequence below. Report
+any missing source and apply the READY gate using the available contract.
 
 ## Required Sequence
 
@@ -25,10 +25,10 @@ and report the missing paths as a warning, not a blocker.
    and a redacted result.
    Load domain skills only on a clear
    match; name them or `none` in `Notes / Handoff`.
-2. Create or refresh `PLAN.md` from `PLAN_TEMPLATE.md`; set the `Branch`
-   meta to the current `git branch --show-current`.
-3. Use `PLAN_TEMPLATE_FULL.md` only for broad or risky work.
-4. Set `Status: DRAFT` first.
+2. Create or refresh root `PLAN.md` from the selected template. Set `Branch`
+   to the current `git branch --show-current`.
+3. State the goal, bounded scope, known risks (or none), and name risky files.
+4. Start with a bare `- Status: DRAFT` line.
 5. Fill `Workflow Contract` (every plan):
    - `Route`: the workflow route from `workflow/spec.md`.
    - `Role`: planner, challenger, reviewer, verifier, implementer, reporter,
@@ -36,26 +36,25 @@ and report the missing paths as a warning, not a blocker.
    - `Stop condition`: exact condition that ends the current workflow.
    - `Required evidence`: command, artifact, source, or manual check needed
      before completion.
-6. Critique the contract, assumptions, risks and project spec. Name the input
-   domain, bounds, and valid/invalid neighbors of each behavior changed. For each material
-   requirement, compare its source with observed code/tests; identify missing
-   actors/permissions, preconditions, nominal/error/recovery flows, boundary
-   states, persistence, dependencies, and observable success as applicable.
-   Record four inventories in the Requirement Trace or Risks: the sibling
-   surfaces the change must cover (route family, sibling handlers, inverse
-   operations); deploy state (existing rows, caches, tokens, sessions, old
-   clients, CI required checks); the lifecycle states of each stateful
-   component; and the test plan, naming per behavior the mutation its test
-   must catch.
-   Classify every material gap as in-scope correction, verifiable assumption,
-   bounded experiment, blocking question, or justified non-goal. Keep this
-   trace in `PLAN.md`; do not create a second active artifact.
+6. Pair each material behavior with its proof: entry point, action, expected
+   result and a failure the check must catch. For a persisted lookup keyed by
+   a changeable name, test the decision after another entity takes that name.
+   For each material spec/code gap, cite the source and observed state. Choose
+   a correction, verifiable assumption, experiment, blocking question or
+   justified non-goal. For an ordinary plan, one line beside the criterion or
+   in Scope suffices. Use the detailed Requirement Trace for ambiguous requirements.
+   Broad, risky or explicitly full plans require the Requirement Trace, input
+   bounds and valid/invalid neighbors. Record four inventories for these plans
+   only: sibling surfaces, deployed data and clients, lifecycle states, and
+   the mutation each behavior's test must catch.
 7. Do not mark `READY` if route, role, stop condition, required evidence,
    checks, or a disposition for any material spec/code gap is missing for
    implementation-bound work. Name the smallest executable
    end-to-end slice and verify its environment and validation surface are
    available before depending on them.
-8. Reconcile criteria, Decision Log and approach; set `CHALLENGED` or `READY`.
+8. Reconcile criteria and decisions. Add a Decision Log for changed criteria,
+   checks or a blocked run. Declare owner and satellites under Repos for a
+   multi-repo plan. Set `CHALLENGED` or `READY`.
 9. Ask only narrow blocking questions.
 10. Return final status, blockers, and next action.
 

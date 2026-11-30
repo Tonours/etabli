@@ -13,7 +13,7 @@ const cleanup = join(root, "scripts/plan-cleanup");
 const deploy = join(root, "scripts/deploy-workflow");
 const plan = "# PLAN.md\n\n- Status: READY\n";
 const hash = createHash("sha256").update(plan).digest("hex");
-const archive = `# Implemented: fixture\n\n- Source plan: \`PLAN.md\`\n- Source plan SHA-256: \`${hash}\`\n- Status: IMPLEMENTED\n`;
+const archive = `# Implemented: fixture\n\n- Source plan: \`PLAN.md\`\n- Source plan SHA-256: \`${hash}\`\n- Status: IMPLEMENTED\n- Tier: standard; review: single\n`;
 const record = "---\nstatus: accepted\ndate: 2026-10-27\n---\n\n# Original\n";
 
 function fixture(t) {

@@ -17,7 +17,7 @@ test("archiving and discarding preserve existing archives", () => {
       const plan = "# PLAN.md\n- Status: READY\n- Last revised: 2020-01-01\n";
       writeFileSync(join(cwd, "PLAN.md"), plan);
       const hash = createHash("sha256").update(plan).digest("hex");
-      writeFileSync(join(cwd, "docs/plan/implemented.md"), `# Implemented: test\n- Source plan: \`PLAN.md\`\n- Source plan SHA-256: \`${hash}\`\n- Status: IMPLEMENTED\n`);
+      writeFileSync(join(cwd, "docs/plan/implemented.md"), `# Implemented: test\n- Source plan: \`PLAN.md\`\n- Source plan SHA-256: \`${hash}\`\n- Status: IMPLEMENTED\n- Tier: standard; review: single\n`);
       execFileSync(cli, mode === "archive" ? ["--archive", "docs/plan/implemented.md"] : ["--discard", "unrelated-plan"], { cwd });
       expect(existsSync(join(cwd, "PLAN.md"))).toBe(false);
       expect(readFileSync(oldArchive, "utf8")).toBe("previous archive\n");
