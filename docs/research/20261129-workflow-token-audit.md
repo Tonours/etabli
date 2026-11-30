@@ -16,13 +16,13 @@ Chaque cellule additionne les fichiers pertinents une fois avec `o200k_base`. Le
 
 | Parcours ou composant | Avant | Après | Ce que la mesure couvre |
 | --- | ---: | ---: | --- |
-| Entrée commune E | 4 402 | 3 092 | Instructions du projet, règles communes, carte des routes |
+| Entrée commune E | 4 402 | 3 085 | Instructions du projet, règles communes, carte des routes |
 | Supplément Claude / Codex / Pi | 499 / 415 / 0 | 160 / 180 / 0 | Adaptateur suivi par le dépôt. Pi réutilise les règles déjà dans E |
-| Question | 5 204 | 3 472 | E et contrat de réponse |
-| Correctif borné | 8 036 | 6 337 | E et contrat d’implémentation, avant la revue |
-| Plan seul, standard | 5 912 | 3 783 | E, skill et contrat de planification. L’ancienne route ouvrait aussi son gabarit |
-| Plan standard jusqu’à l’implémentation | 10 443 | 7 290 | E, skill de bout en bout et deux contrats. L’ancienne route ouvrait aussi son gabarit |
-| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 429 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
+| Question | 5 204 | 3 465 | E et contrat de réponse |
+| Correctif borné | 8 036 | 6 330 | E et contrat d’implémentation, avant la revue |
+| Plan seul, standard | 5 912 | 3 778 | E, skill et contrat de planification. L’ancienne route ouvrait aussi son gabarit |
+| Plan standard jusqu’à l’implémentation | 10 443 | 7 285 | E, skill de bout en bout et deux contrats. L’ancienne route ouvrait aussi son gabarit |
+| Plan à haut risque jusqu’à l’implémentation | 13 415 | 10 424 | Gabarit complet, skill et contrat adversariaux inclus. Les prompts des enfants sont en supplément |
 | Conseil normal, publié, simulation ou échec | 2 270 | 625 | Instructions de l’appelant pour lancer, lire le verdict ou traiter un échec |
 | Phase A du conseil | 2 396 | 452 | Skill injecté dans le relecteur de maintenabilité, également utilisable seul |
 | Enregistrer une revue réutilisable | 1 041 | 814 | Skill de bout en bout et nouvelle procédure quand elle s’applique |
@@ -41,7 +41,7 @@ Pour Durable, E et le contrat d’implémentation ont le même volume documentai
 | Donner les mêmes instructions au démarrage, dans l’adaptateur, dans la carte et en fin de procédure | Les adaptateurs portent leurs différences d’exécution. Le détail reste à l’étape qui l’utilise. Le plafond historique de 330 lignes acceptait 20 000 caractères supplémentaires sur une seule ligne. Le même contrôle vérifie aussi 15 000 octets. [Contrôle](../../tests/entry-chain-budget-smoke.sh) |
 | Demander la mémoire et des documents avant d’avoir identifié l’information manquante | La mémoire s’ouvre pour une décision passée, un incident récurrent, une convention ou une recherche coûteuse. Un fait local courant se vérifie à la source. Ce changement réduit volontairement les consultations automatiques lors d’une enquête. Le contrat mémoire exemptait déjà les faits locaux peu coûteux à obtenir. [Règles communes](../../workflow/agent-rules.md) |
 | Recharger une preuve déjà lue ou renvoyer tout un journal pour en lire trois lignes | L’agent conserve le résultat intégral, son statut de sortie et sa provenance. Il présente les lignes décisives. Pour une PR, réutiliser le diff déjà revu exige les mêmes SHA et le même périmètre **commité**. Pour le conseil, lire d’abord le verdict et les marqueurs de phase B. [Skill PR](../../skills/shared/pr/SKILL.md) · [Conseil](../../skills/work/pr-council-review/SKILL.md) |
-| Rédiger le même fait dans les critères, la traçabilité, les contrôles et la passation | Le plan interactif associe chaque critère à sa preuve. Durable prend ses champs dans le gabarit versionné. Dans le pilote antérieur à ce changement, les quatre sessions avaient ouvert le gabarit standard seul. La longueur des plans produits avec la nouvelle règle reste à mesurer. [Planification](../../workflow/skills/plan-loop.md) · [Gabarit](../../PLAN_TEMPLATE.md) |
+| Rédiger le même fait dans les critères, la traçabilité, les contrôles et la passation | Le plan interactif associe chaque critère à sa preuve. Durable prend ses champs dans le gabarit versionné. Dans le pilote antérieur à ce changement, les quatre sessions avaient ouvert le gabarit standard seul. La longueur des plans produits avec la nouvelle règle reste à mesurer. [Planification](../../workflow/skills/plan-loop.md) · [Gabarit Durable](../../PLAN_TEMPLATE_FULL.md) |
 | Décrire la réutilisation d’une revue deux fois, y compris dans le parcours sans conseil | L’enregistrement avant archive et la consommation retrouvent un contrat commun. Il conserve les deux revues fraîches, la provenance inter-familles, l’empreinte, le délai d’une heure et le traitement d’un refus. [Réutilisation](../../workflow/skills/council-reuse.md) |
 | Copier dans la prose des identifiants de modèles qui évoluent ailleurs | Le skill adversarial résout famille, modèle et lanceur dans les fichiers de politique. Le modèle effectivement utilisé reste une preuve obligatoire. [Skill adversarial](../../skills/shared/adversary/SKILL.md) |
 | Demander un ticket Linear au moyen de deux gabarits aux prescriptions différentes | Le format Linear porte désormais les champs natifs, le corps court et le cas Epic. La procédure demande le format générique sur déclencheur explicite. [Procédure](../../workflow/skills/linear-ticket-create.md) |
@@ -114,7 +114,7 @@ Les 10 contrats Markdown de premier niveau, les 10 procédures initiales de `wor
 | [workflow/skills/linear-ticket-create.md](../../workflow/skills/linear-ticket-create.md) | 986 | 362 |
 | [workflow/skills/obvault-memory.md](../../workflow/skills/obvault-memory.md) | 1 353 | 1 353 |
 | [workflow/skills/orchestration.md](../../workflow/skills/orchestration.md) | 1 421 | 1 421 |
-| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 552 |
+| [workflow/skills/plan-loop.md](../../workflow/skills/plan-loop.md) | 907 | 554 |
 | [workflow/skills/review-rounds.md](../../workflow/skills/review-rounds.md) | 1 138 | 1 456 |
 | [workflow/skills/review.md](../../workflow/skills/review.md) | 2 838 | 2 838 |
 | [workflow/skills/worktree-isolation.md](../../workflow/skills/worktree-isolation.md) | 391 | 391 |
@@ -139,7 +139,7 @@ Dans le test d’installation du workflow, 65 des 271 vérifications de texte li
 
 Sur un même état du dépôt, `core` et `shell-docs` sélectionnent 18 et 43 contrôles, avec 13 noms en commun. Leur union en contient 48. Sur cette PR, `scripts/verify-agentic-infra full` couvre les 48 une seule fois et ajoute deux contrôles Pi. Cela évite 13 répétitions avant publication. Sur un changement ordinaire, le groupe correspondant à la surface reste le point de départ. [Manifeste des contrôles](../../workflow/runtime/agentic-infra-checks.tsv)
 
-**Plan standard et retouches.** Le plan interactif standard intègre quatre rubriques dans le contrat de planification. Chaque critère porte sa preuve attendue. Les sources, les risques et les informations de passation restent requis quand ils s’appliquent. Le plan court passe par le même lecteur de statut et le même contrôle d’archive. Durable lit toujours les champs de son gabarit historique. [Planification](../../workflow/skills/plan-loop.md) · [Plan natif](../../durable/src/plan-doc.ts)
+**Plan standard et retouches.** Le plan interactif standard intègre quatre rubriques dans le contrat de planification. Chaque critère porte sa preuve attendue. Les sources, les risques et les informations de passation restent requis quand ils s’appliquent. Le plan court passe par le même lecteur de statut et le même contrôle d’archive. Depuis la PR 146, Durable lit les champs de PLAN_TEMPLATE_FULL.md. [Planification](../../workflow/skills/plan-loop.md) · [Plan natif](../../durable/src/plan-doc.ts)
 
 Après une revue cumulative sans blocage, un arbre Git identique permet de reprendre le verdict une fois le contrôle ciblé relancé. Une retouche admissible qui change l’arbre demande un seul avis indépendant, sur un fichier et 50 lignes au plus. Les archives, ADR, tests, règles, déploiements et changements à effet matériel suivent le parcours de revue ordinaire. Le scénario de 11 à 9 appels envisagé lors de l’audit était une simulation. Le dernier correctif de cette PR touchait plusieurs fichiers et serait exclu de la règle livrée. [Exceptions et limites](../../workflow/skills/review-rounds.md#narrow-follow-up)
 

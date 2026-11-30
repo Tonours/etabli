@@ -2,7 +2,7 @@
 
 ## Source resolution
 
-Use the compact form below for ordinary interactive plans. For broad or high-risk work or a requested detailed plan, open PLAN_TEMPLATE_FULL.md and switch to it if the scope expands. Durable initializes its own fields from PLAN_TEMPLATE.md.
+Use the compact form below for ordinary interactive plans. For broad or high-risk work or a requested detailed plan, open PLAN_TEMPLATE_FULL.md and switch to it if the scope expands. Durable initializes its native plan fields from PLAN_TEMPLATE_FULL.md.
 
 Resolve a missing full template at the same relative path in the active harness home (Pi: ~/.pi/agent/, Claude: ~/.claude/, Codex: ~/.codex/), then in the remaining Pi and Claude copies. If absent, record the missing path and use the compact form with the full planning checks below.
 
