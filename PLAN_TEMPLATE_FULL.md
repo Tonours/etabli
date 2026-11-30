@@ -94,7 +94,7 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - Execution provenance: parent_observed_execution | proxy_supported | blocked
 - Blocked external legs:
 
-## Execution Slices
+## Steps
 ### Slice 1
 - Goal:
 - Files / areas:

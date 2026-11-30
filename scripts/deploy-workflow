@@ -49,6 +49,8 @@ FILES=(
   "$REPO_DIR/PLAN_TEMPLATE_FULL.md|PLAN_TEMPLATE_FULL.md"
   "$REPO_DIR/scripts/plan-cleanup|scripts/plan-cleanup"
   "$REPO_DIR/scripts/lib/plan-cleanup-command.mjs|scripts/lib/plan-cleanup-command.mjs"
+  "$REPO_DIR/scripts/vendor/commonmark/commonmark.cjs|scripts/vendor/commonmark/commonmark.cjs"
+  "$REPO_DIR/scripts/vendor/commonmark/LICENSE|scripts/vendor/commonmark/LICENSE"
 )
 
 RETIRED_FILES=(
@@ -118,7 +120,6 @@ RETIRED_FILES=(
   "scripts/lib/unicode-case-fold.mjs"
   "scripts/lib/plan-status.mjs"
   "scripts/lib/hash.sh"
-  "scripts/vendor/commonmark/commonmark.cjs"
 )
 
 while IFS= read -r contract_path; do
@@ -637,6 +638,7 @@ exclude_block() {
     "/scripts/lib/plan-status.mjs" \
     "/scripts/lib/hash.sh" \
     "/scripts/vendor/commonmark/commonmark.cjs" \
+    "/scripts/vendor/commonmark/LICENSE" \
     "/docs/agent-workflow.md" \
     "/docs/claude-code-workflow.md" \
     "/docs/project-context.md" \

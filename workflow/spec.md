@@ -130,7 +130,7 @@ A plan is `READY` when it has:
 - route, role, stop condition, and required evidence
 - known risks or explicit "none"
 - facts separated from assumptions when the task depends on uncertain context
-- populated requirement trace with a disposition for every material spec/code gap
+- a source, observed state and disposition for every material spec/code gap (inline or in the Requirement Trace)
 - no blocking open questions
 - no active raw HTML as semantic evidence; use Markdown text, inline code, fenced code,
   or explicit `command:` lines

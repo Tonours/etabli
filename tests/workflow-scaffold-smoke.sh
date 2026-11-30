@@ -49,6 +49,12 @@ assert_file "$NEW_PROJECT/PLAN_TEMPLATE_FULL.md"
 assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "Mutation probe (standard, bounded fix included, and high-risk tiers, diffs touching executable"
 assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "Resolve \`<probe>\`: workspace \`workflow/runtime/mutation-probe.mjs\`, then \`~/.pi/agent/workflow/runtime/\`, then \`~/.claude/workflow/runtime/\`."
 assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "- \`mutation: unavailable (<reason>)\` when the tool cannot be resolved or"
+grep -Fxq -- '- Status: DRAFT' "$NEW_PROJECT/PLAN_TEMPLATE.md" &&
+  grep -Eq '^[-*] AC-[0-9]+.*Proof:' "$NEW_PROJECT/PLAN_TEMPLATE.md" || {
+    printf 'standard plan needs a bare DRAFT status and a proof on its acceptance criterion\n' >&2
+    exit 1
+  }
+assert_contains "$NEW_PROJECT/PLAN_TEMPLATE.md" "## Review Changes"
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE.md" "- simplify: / quality: / mutation:"
 assert_contains "$NEW_PROJECT/PLAN_TEMPLATE_FULL.md" "- simplify: / quality: / mutation:"
 assert_contains "$NEW_PROJECT/workflow/answer-quality.md" "and the \`mutation:\` record when the probe applies."
@@ -82,14 +88,13 @@ assert_not_contains "$NEW_PROJECT/workflow/skills/review-rounds.md" "double-samp
 assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "double-sample"
 assert_not_contains "$NEW_PROJECT/workflow/skills/adversary.md" "double-sample"
 assert_not_contains "$NEW_PROJECT/workflow/skills/review.md" "double-sample"
-# Every line this change added to the tier contracts stays pinned whole.
+# Standard review and its budget remain part of the glossary.
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/GLOSSARY.md" "$pin"
 done <<'PINS'
 The review budget of one run (`workflow/skills/review-rounds.md`): T1 and T2 are full rounds, D1 and D2 are delta rounds on the fix diff; findings after D2 block the run. A bounded fix and a standard run get T1 and D1 only (a standard D1 covers the whole cumulative patch); one counter spans tier upgrades.
 **Standard review**:
 The single fresh-context review of a standard run: one Logic hunter on another model family, Spec in the parent; a labeled `same-family` pass only when every eligible route is technically unavailable, recorded as `cross_model: unavailable (<category>)` (`workflow/skills/review.md`).
-_Avoid_: light review, second opinion
 PINS
 while IFS= read -r pin; do
   assert_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "$pin"
@@ -236,18 +241,6 @@ done <<'PINS'
 **Double-sample**:
 Two independent same-family adversary passes with recorded run ids: the standard-tier fallback when every eligible cross-model route is technically unavailable, recorded as `cross_model: unavailable (<category>)` (`workflow/skills/adversary.md`).
 _Avoid_: second opinion, cross-check
-PINS
-while IFS= read -r pin; do
-  assert_contains "$ROOT_DIR/PLAN_TEMPLATE.md" "$pin"
-done <<'PINS'
-- Plan adversary, high-risk only (model, `shasum -a 256 PLAN.md` at dispatch, verdict, deltas):
-- Code review and, at high-risk, code-diff adversary (reviewers, rounds, verdicts):
-PINS
-while IFS= read -r pin; do
-  assert_not_contains "$ROOT_DIR/PLAN_TEMPLATE.md" "$pin"
-done <<'PINS'
-- Plan adversary (model, `shasum -a 256 PLAN.md` at dispatch, verdict, deltas):
-- Code review and code-diff adversary (reviewers, rounds, verdicts):
 PINS
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/PLAN_TEMPLATE_FULL.md" "$pin"
@@ -446,8 +439,10 @@ assert_not_contains "$NEW_PROJECT/workflow/skills/implementation-loop.md" "named
 assert_not_contains "$NEW_PROJECT/workflow/skills/adversary.md" "cross-model preferred; a documented **double-sample**"
 assert_not_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "**standard** accepts cross-model or two fresh independent"
 assert_same "$ROOT_DIR/scripts/lib/plan-cleanup-command.mjs" "$NEW_PROJECT/scripts/lib/plan-cleanup-command.mjs"
+assert_same "$ROOT_DIR/scripts/vendor/commonmark/commonmark.cjs" "$NEW_PROJECT/scripts/vendor/commonmark/commonmark.cjs"
+assert_same "$ROOT_DIR/scripts/vendor/commonmark/LICENSE" "$NEW_PROJECT/scripts/vendor/commonmark/LICENSE"
 assert_file "$NEW_PROJECT/scripts/plan-cleanup"
-for retired in scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor; do
+for retired in scripts/lib/plan-status.mjs scripts/lib/hash.sh; do
   assert_not_exists "$NEW_PROJECT/$retired"
 done
 
@@ -530,7 +525,7 @@ git -C "$NEW_PROJECT" init -q .
 assert_contains "$NEW_PROJECT/.git/info/exclude" "etabli personal workflow ignores"
 assert_contains "$NEW_PROJECT/.git/info/exclude" "/PLAN.md"
 assert_contains "$NEW_PROJECT/.git/info/exclude" "/workflow/"
-for managed in scripts/plan-cleanup scripts/lib/plan-cleanup-command.mjs scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor/commonmark/commonmark.cjs; do
+for managed in scripts/plan-cleanup scripts/lib/plan-cleanup-command.mjs scripts/lib/plan-status.mjs scripts/lib/hash.sh scripts/vendor/commonmark/commonmark.cjs scripts/vendor/commonmark/LICENSE; do
   git -C "$NEW_PROJECT" check-ignore -q -- "$managed" || { printf 'managed tooling exposed to project Git: %s\n' "$managed" >&2; exit 1; }
 done
 LINKED_MAIN="$TMP_DIR/linked-main"
