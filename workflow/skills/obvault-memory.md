@@ -114,3 +114,16 @@ secrets, credentials, or a fact that is cheaper and safer to verify directly.
 - Record only aggregate `hit`, `miss`, `stale`, or `wrong` feedback under local
   XDG state; never include question or answer content in feedback.
 
+
+## Commit to the vault
+
+- Direct commits go through `scripts/vault-commit [--union] <file>... -m "<subject>"`
+  (shipped in obvault): it stages only the named files, merges an upstream
+  change of the same file into a copy, builds the commit on `origin/main` in a
+  temporary worktree, pushes, and never touches other agents' pending files.
+- `--union` fits append-only files such as the ledger: both sides' lines are
+  kept, ours first.
+- `commit -a`, `git add -A`, `stash` and `pull --rebase` in the shared checkout
+  are forbidden: the checkout is shared and dirty by design.
+- A refusal names the overlapping file: reconcile it by hand (keep both), run
+  again.
