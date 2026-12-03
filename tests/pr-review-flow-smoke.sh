@@ -802,6 +802,7 @@ case_validator_profile() {
   check "validator: auto profile" eval 'argv_of VALIDATOR | grep -q -- "--permission-mode auto --permission-prompts none "'
   check "validator: only the review POST is pre-allowed" eval 'argv_of VALIDATOR | grep -qF -- "--allowedTools Bash(gh api repos/o/r/pulls/7/reviews:*) "'
   check "validator: no bypass" eval '! argv_of VALIDATOR | grep -q -- --dangerously-skip-permissions'
+  check "validator: compaction window above the user default" eval 'argv_of VALIDATOR | grep -qF -- "--settings {\"autoCompactWindow\":500000} "'
   FAKE_VALIDATOR_TEXT="$(marker 0)" direct_council
   check "validator: a dry-run validator answered" called "claude VALIDATOR"
   check "validator: a dry-run gets no review grant" eval '! argv_of VALIDATOR | grep -qF -- "--allowedTools"'
@@ -1145,7 +1146,7 @@ check_pass_profiles() {
   check "profiles: claude passes were logged" [ -s "$log" ]
   while read -r role line; do
     case "$role" in
-      VALIDATOR|PHASEA_ONLY) want_mcp=false want_deny="|$LEAN_DENY" want_settings=0 ;;
+      VALIDATOR|PHASEA_ONLY) want_mcp=false want_deny="|$LEAN_DENY" want_settings=1 ;;
       AUTOREVIEW) want_mcp=true want_deny="|Edit,Write,NotebookEdit,$LEAN_DENY" want_settings=0 ;;
       QUALITY|THERMO) want_mcp=false want_deny="|Edit,Write,NotebookEdit,$LEAN_DENY" want_settings=1 ;;
       *) want_mcp=unknown-role want_deny='' want_settings='' ;;

@@ -17,6 +17,9 @@ AUTO_PROFILE=(--permission-mode auto --permission-prompts none)
 LEAN_DENY='Workflow,ListAgents,ShareOnboardingGuide,Agent(Explore),Agent(Plan),Agent(statusline-setup)'
 READ_ONLY_PROFILE=("${AUTO_PROFILE[@]}" "--disallowedTools=Edit,Write,NotebookEdit,$LEAN_DENY")
 ISOLATED_SETTINGS=(--settings '{"disableAllHooks":true}' --strict-mcp-config --setting-sources project,local)
+# The validator pass keeps the user settings, whose autoCompactWindow can sit below its peak
+# context: a compaction mid-run costs over a minute and drops what it read.
+VALIDATOR_SETTINGS=(--settings '{"autoCompactWindow":500000}')
 USAGE_TARGET="${USAGE_TARGET:-}"
 export GIT_TERMINAL_PROMPT=0
 . "$(dirname "${BASH_SOURCE[0]}")/../claude-bin.sh"

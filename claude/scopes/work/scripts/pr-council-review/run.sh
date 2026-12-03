@@ -394,7 +394,7 @@ REVIEW_GRANT=()
 (
   cd "$VALIDATOR_REPO" || exit 1
   claude_pass validator "$RAW_VALIDATOR" auto "$PROMPT" ${REVIEW_GRANT[@]+"${REVIEW_GRANT[@]}"} \
-    "${CLAUDE_ARGS[@]}"
+    "${VALIDATOR_SETTINGS[@]}" "${CLAUDE_ARGS[@]}"
 ) | tee "$WORK_DIR/phase-b.md" &
 wait "$!" || RC_VALIDATOR=$?
 
