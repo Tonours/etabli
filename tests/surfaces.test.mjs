@@ -560,7 +560,7 @@ describe("deploy-agent-workflow", () => {
     assert.match(missingRun.stderr, /tracked settings defaultTools/);
     assert.equal(existsSync(missingSettings), false);
 
-    writeFileSync(join(repo, "pi/agent/settings.json"), '{"packages":[],"enabledModels":["zai/glm-5.3"],"skills":[],"defaultTools":["+codemode"]}\n');
+    writeFileSync(join(repo, "pi/agent/settings.json"), '{"packages":[],"enabledModels":["zai/glm-5.4"],"skills":[],"defaultTools":["+codemode"]}\n');
     const badTarget = join(tmp, "bad-symlink-target.json");
     writeFileSync(badTarget, "{bad\n");
     const dryLinkHome = join(tmp, "dry-link-home");
@@ -1402,7 +1402,7 @@ describe("pi-agent-settings-sync", () => {
       JSON.stringify({ packages: [""] }),
       JSON.stringify({ packages: [{}] }),
       JSON.stringify({ packages: [null] }),
-      JSON.stringify({ enabledModels: "zai/glm-5.3" }),
+      JSON.stringify({ enabledModels: "zai/glm-5.4" }),
       JSON.stringify({ enabledModels: [""] }),
       JSON.stringify({ skills: "!deslop" }),
       JSON.stringify({ defaultTools: "codemode" }),
@@ -1432,7 +1432,7 @@ describe("pi-agent-settings-sync", () => {
       JSON.stringify({ ...trackedBase, packages: [""] }),
       JSON.stringify({ ...trackedBase, packages: [{}] }),
       JSON.stringify({ ...trackedBase, packages: [null] }),
-      JSON.stringify({ ...trackedBase, enabledModels: "zai/glm-5.3" }),
+      JSON.stringify({ ...trackedBase, enabledModels: "zai/glm-5.4" }),
       JSON.stringify({ ...trackedBase, enabledModels: [1] }),
       JSON.stringify({ ...trackedBase, skills: "!deslop" }),
       JSON.stringify({ ...trackedBase, defaultTools: "codemode" }),
@@ -1534,7 +1534,7 @@ describe("pi-agent-settings-sync", () => {
   test("managed bootstrap reconciles tracked settings on fresh homes and dangling symlinks so check passes", () => {
     const trackedWithMissingDefault = writeJson("tracked-missing-default.json", {
       defaultProvider: "zai",
-      defaultModel: "glm-5.3",
+      defaultModel: "glm-5.4",
       enabledModels: ["zai/glm-5.3-flash"],
       packages: [],
       skills: ["!deslop"],
@@ -1545,14 +1545,14 @@ describe("pi-agent-settings-sync", () => {
     const freshDry = runSync(fresh, trackedWithMissingDefault, "1", "smoke", "managed");
     assert.equal(freshDry.status, 0, freshDry.stderr);
     assert.match(freshDry.stdout, /WOULD_COPY\s+Pi agent settings bootstrap/);
-    assert.match(freshDry.stdout, /WOULD_SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.3\)/);
+    assert.match(freshDry.stdout, /WOULD_SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.4\)/);
     assert.equal(existsSync(fresh), false);
 
     const freshApply = runSync(fresh, trackedWithMissingDefault, "0", "smoke", "managed");
     assert.equal(freshApply.status, 0, freshApply.stderr);
     assert.match(freshApply.stdout, /COPY\s+Pi agent settings bootstrap/);
-    assert.match(freshApply.stdout, /SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.3\)/);
-    assert.deepEqual(JSON.parse(readFileSync(fresh, "utf8")).enabledModels, ["zai/glm-5.3-flash", "zai/glm-5.3"]);
+    assert.match(freshApply.stdout, /SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.4\)/);
+    assert.deepEqual(JSON.parse(readFileSync(fresh, "utf8")).enabledModels, ["zai/glm-5.3-flash", "zai/glm-5.4"]);
     const freshCheck = runSync(fresh, trackedWithMissingDefault, "1", "smoke", "check");
     assert.equal(freshCheck.status, 0, freshCheck.stdout + freshCheck.stderr);
 
@@ -1561,16 +1561,16 @@ describe("pi-agent-settings-sync", () => {
     const danglingDry = runSync(dangling, trackedWithMissingDefault, "1", "smoke", "managed");
     assert.equal(danglingDry.status, 0, danglingDry.stderr);
     assert.match(danglingDry.stdout, /WOULD_MIGRATE\s+Pi agent settings symlink to local file/);
-    assert.match(danglingDry.stdout, /WOULD_SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.3\)/);
+    assert.match(danglingDry.stdout, /WOULD_SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.4\)/);
     assert.equal(lstatSync(dangling).isSymbolicLink(), true);
 
     const danglingApply = runSync(dangling, trackedWithMissingDefault, "0", "smoke", "managed");
     assert.equal(danglingApply.status, 0, danglingApply.stderr);
     assert.match(danglingApply.stdout, /COPY\s+Pi agent settings bootstrap after dangling symlink/);
-    assert.match(danglingApply.stdout, /SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.3\)/);
+    assert.match(danglingApply.stdout, /SYNC\s+Pi agent settings resources \(keep zai\/glm-5\.4\)/);
     assert.equal(lstatSync(dangling).isFile(), true);
     assert.equal(lstatSync(dangling).mode & 0o777, 0o600);
-    assert.deepEqual(JSON.parse(readFileSync(dangling, "utf8")).enabledModels, ["zai/glm-5.3-flash", "zai/glm-5.3"]);
+    assert.deepEqual(JSON.parse(readFileSync(dangling, "utf8")).enabledModels, ["zai/glm-5.3-flash", "zai/glm-5.4"]);
     const danglingCheck = runSync(dangling, trackedWithMissingDefault, "1", "smoke", "check");
     assert.equal(danglingCheck.status, 0, danglingCheck.stdout + danglingCheck.stderr);
   });

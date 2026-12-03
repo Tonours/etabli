@@ -28,8 +28,8 @@ export async function fixture(options: { wallMs?: number; maxTurns?: number; now
   const source = await localRepo(root);
   const state = join(root, "state");
   const policy = new OwnerPolicy(["ForeignOrg", "Galaxies-dev"]);
-  const faux = fauxProvider({ provider: options.workflow ? "zai" : "fixture", models: [{ id: options.workflow ? "glm-5.3" : "fixture" }] });
-  const planner = fauxProvider({ provider: "openai-codex", models: [{ id: "gpt-6.1-sol" }, { id: "gpt-6-astra" }] });
+  const faux = fauxProvider({ provider: options.workflow ? "zai" : "fixture", models: [{ id: options.workflow ? "glm-5.4" : "fixture" }] });
+  const planner = fauxProvider({ provider: "openai-codex", models: [{ id: "gpt-6.2-sol" }, { id: "gpt-6-astra" }] });
   const models = createModels({ credentials: options.credentials });
   models.setProvider(faux.provider);
   if (options.workflow) models.setProvider(planner.provider);

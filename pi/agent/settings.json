@@ -57,7 +57,7 @@
     "hookMode": "agent_end"
   },
   "defaultProvider": "zai",
-  "defaultModel": "glm-5.3",
+  "defaultModel": "glm-5.4",
   "theme": "catppuccin-mocha",
   "defaultThinkingLevel": "medium",
   "editorPaddingX": 1,
@@ -66,7 +66,7 @@
   "quietStartup": true,
   "doubleEscapeAction": "tree",
   "enabledModels": [
-    "zai/glm-5.3",
+    "zai/glm-5.4",
     "zai/glm-5.3-flash"
   ],
   "showHardwareCursor": false,

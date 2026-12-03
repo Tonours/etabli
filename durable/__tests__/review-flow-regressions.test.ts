@@ -71,7 +71,7 @@ test("legacy conversations cannot enter a plan route that their review and publi
     await f.core.harness.commit(async (tx) => { (await tx.doc(RunsDoc)).runs.find((row) => row.id === run.id)!.route = "legacy"; }, context);
     await f.core.runs.tick(); await f.core.harness.waitForIdle(context);
     expect((await f.core.harness.snapshot(EtabliPlanDoc, run.conversationId, context))?.enabled ?? false).toBe(false);
-    expect((await f.core.harness.snapshot(AgentDoc, run.conversationId, context))?.model).toMatchObject({ provider: "zai", modelId: "glm-5.3" });
+    expect((await f.core.harness.snapshot(AgentDoc, run.conversationId, context))?.model).toMatchObject({ provider: "zai", modelId: "glm-5.4" });
   } finally { await f.cleanup(); }
 });
 
@@ -94,7 +94,7 @@ test("editing a reviewed READY plan cannot retain implementation authority for u
     const plan = (await f.core.harness.snapshot(EtabliPlanDoc, run.conversationId, context))!;
     expect(plan.reviews.some((receipt) => receipt.verdict === "READY")).toBe(true);
     expect(plan.status !== "READY" || plan.sections.Goal === "reviewed goal").toBe(true);
-    if (plan.sections.Goal === "unreviewed goal") expect((await f.core.harness.snapshot(AgentDoc, run.conversationId, context))?.model).toMatchObject({ provider: "openai-codex", modelId: "gpt-6.1-sol" });
+    if (plan.sections.Goal === "unreviewed goal") expect((await f.core.harness.snapshot(AgentDoc, run.conversationId, context))?.model).toMatchObject({ provider: "openai-codex", modelId: "gpt-6.2-sol" });
   } finally { await f.cleanup(); }
 });
 

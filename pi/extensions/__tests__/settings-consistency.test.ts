@@ -20,7 +20,20 @@ const modelRouting = JSON.parse(
 ) as {
   pi_enabled_models: string[];
   pi_default: string;
-  models: Record<string, { provider: string; model: string }>;
+  models: Record<string, { family: string; harness: string; provider?: string; model: string }>;
+  author_family_routes: Record<string, string[]>;
+};
+
+const adversaryPolicy = JSON.parse(
+  readFileSync(new URL("../../../workflow/runtime/adversary-model-policy.json", import.meta.url), "utf-8"),
+) as {
+  frontier_pool: Array<{ family: string; model: string; routes: Array<{ harness: string; model: string }> }>;
+};
+
+const piModels = JSON.parse(
+  readFileSync(new URL("../../models.json", import.meta.url), "utf-8"),
+) as {
+  providers: { zai: { models: unknown[] } };
 };
 
 const installScript = readFileSync(
@@ -174,8 +187,32 @@ describe("Pi settings consistency", () => {
       return `${model.provider}/${model.model}`;
     });
     expect(enabledModels).toEqual(expected);
-    expect(enabledModels).toEqual(["zai/glm-5.3", "zai/glm-5.3-flash"]);
+    expect(enabledModels).toEqual(["zai/glm-5.4", "zai/glm-5.3-flash"]);
     expect(enabledModels.every((model) => model.startsWith("zai/"))).toBe(true);
+  });
+
+  test("keeps the adversary pool aligned with the author-family routes", () => {
+    const aliases = [...new Set(Object.values(modelRouting.author_family_routes).flat())];
+    const expected = aliases.map((alias) => {
+      const { family, harness, model, provider } = modelRouting.models[alias];
+      return { family, harness, model: harness === "pi" ? `${provider}/${model}` : model };
+    });
+    const actual = adversaryPolicy.frontier_pool.flatMap(({ family, model, routes }) => {
+      expect(routes[0]?.model.split("/").at(-1)).toBe(model);
+      return routes.map((route) => ({ family, ...route }));
+    });
+    expect(actual).toEqual(expect.arrayContaining(expected));
+    expect(actual).toHaveLength(expected.length);
+  });
+
+  test("registers the managed GLM default with vision and supported thinking levels", () => {
+    expect(piModels.providers.zai.models).toContainEqual(expect.objectContaining({
+      id: modelRouting.models[modelRouting.pi_default].model,
+      input: ["text", "image"],
+      contextWindow: 1_000_000,
+      maxTokens: 131_072,
+      thinkingLevelMap: expect.objectContaining({ low: "low", medium: "high", high: "high", max: "max" }),
+    }));
   });
 
   test("keeps the default model selectable", () => {
@@ -188,7 +225,7 @@ describe("Pi settings consistency", () => {
       `${typed.defaultProvider}/${typed.defaultModel}`,
     );
     const model = modelRouting.models[modelRouting.pi_default];
-    expect(typed.defaultProvider).toBe(model.provider);
+    expect(model.provider).toBe(typed.defaultProvider);
     expect(typed.defaultModel).toBe(model.model);
   });
 });

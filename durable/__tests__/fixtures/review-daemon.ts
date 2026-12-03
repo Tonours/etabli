@@ -9,8 +9,8 @@ import { Repositories } from "../../src/repositories.ts";
 const [root, source] = process.argv.slice(2);
 const state = join(root, "state");
 const exists = (name: string) => stat(join(root, name)).then(() => true, () => false);
-const implementer = fauxProvider({ provider: "zai", models: [{ id: "glm-5.3" }] });
-const reviewer = fauxProvider({ provider: "openai-codex", models: [{ id: "gpt-6.1-sol" }, { id: "gpt-6-astra" }] });
+const implementer = fauxProvider({ provider: "zai", models: [{ id: "glm-5.4" }] });
+const reviewer = fauxProvider({ provider: "openai-codex", models: [{ id: "gpt-6.2-sol" }, { id: "gpt-6-astra" }] });
 const respond = async (input: TranscriptContext) => {
   if (await exists("released-review") && !await exists("after-restart")) {
     await writeFile(join(root, "after-restart"), String(process.pid));
@@ -32,7 +32,7 @@ reviewer.setResponses(Array.from({ length: 40 }, () => async (input: TranscriptC
 const models = createModels();
 models.setProvider(implementer.provider); models.setProvider(reviewer.provider);
 const policy = new OwnerPolicy(["ForeignOrg"]);
-const core = await openCore({ state, policy, models, workflow: true, model: async () => ({ provider: "zai", modelId: "glm-5.3" }), repositories: new Repositories(state, policy, () => source, async (repo) => repo), restartLimit: 12 });
+const core = await openCore({ state, policy, models, workflow: true, model: async () => ({ provider: "zai", modelId: "glm-5.4" }), repositories: new Repositories(state, policy, () => source, async (repo) => repo), restartLimit: 12 });
 await serve(core, state);
 await writeFile(join(root, "ready"), String(process.pid));
 let ticking = false;

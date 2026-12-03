@@ -28,8 +28,8 @@ test("plan-route native tools persist DRAFT, review in an owned fresh child and 
     await f.core.harness.waitForIdle(context);
     const plan = await dispatch(f.core, { op: "plan", id: run.id }) as { status: string; reviews: { conversationId: number }[] };
     expect(plan.status).toBe("READY");
-    expect(firstModel).toBe("openai-codex/gpt-6.1-sol");
-    expect(afterReady).toBe("zai/glm-5.3");
+    expect(firstModel).toBe("openai-codex/gpt-6.2-sol");
+    expect(afterReady).toBe("zai/glm-5.4");
     expect(plan.reviews).toHaveLength(1);
     const child = await f.core.harness.conversation(plan.reviews[0].conversationId as typeof run.conversationId, context);
     const record = await f.core.harness.commit((tx) => tx.conversation(child!.id), context);
@@ -37,7 +37,7 @@ test("plan-route native tools persist DRAFT, review in an owned fresh child and 
     expect(record?.owner?.taskId).toBeNumber();
     expect(record?.parent).toBeUndefined();
     const childAgent = await f.core.harness.snapshot(AgentDoc, child!.id, context);
-    expect(childAgent?.model).toMatchObject({ provider: "zai", modelId: "glm-5.3" });
+    expect(childAgent?.model).toMatchObject({ provider: "zai", modelId: "glm-5.4" });
     expect(childAgent?.tools).toEqual(["read"]);
     expect(childAgent?.modelTools).toEqual(["read"]);
     expect(await stat(join(run.worktree, "PLAN.md")).then(() => true, () => false)).toBe(false);
@@ -80,7 +80,7 @@ test("recorded Astra escalation and a CHALLENGED review route back to the planne
     const run = await f.core.runs.submit("Tonours/fixture", "planner escalation", "escalation", "plan");
     await f.core.runs.tick();
     await f.core.harness.waitForIdle(context);
-    expect(observed).toEqual(["gpt-6-astra", "gpt-6.1-sol"]);
+    expect(observed).toEqual(["gpt-6-astra", "gpt-6.2-sol"]);
     expect(await f.core.harness.snapshot(EtabliPlanDoc, run.conversationId, context)).toMatchObject({ status: "CHALLENGED", escalation: "Resolve a difficult planning assumption" });
   } finally { await f.cleanup(); }
 });

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-10-05",
+  "policy_version": "2026-12-03",
   "mode": "advisory_foreground",
   "availability": "configured_unverified",
   "models": {
@@ -8,7 +8,7 @@
       "family": "zai",
       "harness": "pi",
       "provider": "zai",
-      "model": "glm-5.3"
+      "model": "glm-5.4"
     },
     "glm_flash": {
       "family": "zai",
@@ -19,7 +19,7 @@
     "sol": {
       "family": "openai",
       "harness": "codex",
-      "model": "gpt-6.1-sol"
+      "model": "gpt-6.2-sol"
     },
     "astra": {
       "family": "openai",
@@ -57,6 +57,7 @@
   ],
   "pi_default": "glm",
   "retired_pi_models": [
+    "zai/glm-5.3",
     "zai/glm-5.3-highspeed",
     "zai/glm-5-turbo",
     "cursor/composer-2.5",
