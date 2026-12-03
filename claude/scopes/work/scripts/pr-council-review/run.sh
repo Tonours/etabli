@@ -228,6 +228,7 @@ RAW_VALIDATOR="$WORK_DIR/validator.json"
 
 cleanup() {
   [ -z "${PID_LINKED:-}" ] || kill_tree "$PID_LINKED"
+  [ -z "${PID_VALIDATOR:-}" ] || { kill_tree "$PID_VALIDATOR"; wait "$PID_VALIDATOR" 2>/dev/null; }
   git worktree remove --force "$WORKTREE" >/dev/null 2>&1
   rm -rf "$VALIDATOR_REPO"
   echo "=== reports kept in $WORK_DIR"
@@ -284,6 +285,43 @@ if [ -n "$REUSE_REVIEW" ]; then
   fi
 fi
 
+VALIDATOR_FLAGS=""
+[ "$POST_MODE" = "dry-run" ] && VALIDATOR_FLAGS=" --dry-run"
+# Only a posting run may write the review: a dry-run gets no grant, whatever the prompt.
+REVIEW_GRANT=()
+[ "$POST_MODE" = post ] && REVIEW_GRANT=("Bash(gh api repos/$REPO/pulls/$PR_NUMBER/reviews:*)")
+READY_FILE="$WORK_DIR/phase-a-status.md"
+WAIT_SLICE=540
+[ "$CLAUDE_PASS_IDLE" -eq 0 ] || [ "$CLAUDE_PASS_IDLE" -ge 1080 ] || WAIT_SLICE=$(( CLAUDE_PASS_IDLE > 1 ? CLAUDE_PASS_IDLE / 2 : 1 ))
+WAIT_COMMAND="$HERE/phase-a-wait.sh $READY_FILE $WAIT_SLICE"
+PID_VALIDATOR=""
+RC_VALIDATOR=0
+CODEX_SECTION=""
+PHASE_A_GAPS=""
+
+render_phase_b_prompt() {
+  render_template "$PROMPT_FILE" \
+    CODEX_SECTION="$CODEX_SECTION" PHASE_A_GAPS="$PHASE_A_GAPS" LINKED_SECTION="$LINKED_SECTION" VALIDATOR_FLAGS="$VALIDATOR_FLAGS" \
+    PHASE_A_WAIT="$WAIT_COMMAND" REPO="$REPO" PR_NUMBER="$PR_NUMBER" PR_URL="$PR_URL" HEAD_SHA="$HEAD_SHA" BASE_REF="$BASE_REF" \
+    MERGE_BASE="$MERGE_BASE" REPORT_QUALITY="$REPORT_QUALITY" REPORT_THERMO="$REPORT_THERMO" POST_MODE="$POST_MODE"
+}
+
+start_phase_b() {
+  local grant=(${REVIEW_GRANT[@]+"${REVIEW_GRANT[@]}"}) prompt
+  [ "$PHASE_A_ONLY" = 1 ] || grant+=("Bash($WAIT_COMMAND)")
+  [ "${#grant[@]}" -eq 0 ] || grant=(--allowedTools "${grant[@]}")
+  validator_checkout "$VALIDATOR_REPO" || { echo "cannot create the validator checkout" >&2; exit 1; }
+  prompt="$(render_phase_b_prompt)"
+  (
+    cd "$VALIDATOR_REPO" || exit 1
+    [ "$PHASE_A_ONLY" = 1 ] || CLAUDE_PASS_TIMEOUT=$((CLAUDE_PASS_TIMEOUT +
+      (CODEX_PASS_TIMEOUT > CLAUDE_PASS_TIMEOUT ? CODEX_PASS_TIMEOUT : CLAUDE_PASS_TIMEOUT)))
+    claude_pass validator "$RAW_VALIDATOR" auto "$prompt" ${grant[@]+"${grant[@]}"} \
+      "${VALIDATOR_SETTINGS[@]}" "${CLAUDE_ARGS[@]}"
+  ) >"$WORK_DIR/phase-b.md" &
+  PID_VALIDATOR=$!
+}
+
 if [ "$REUSED" = 1 ]; then
   COUNCIL_DEGRADED=""
   echo
@@ -311,7 +349,14 @@ else
       "$(render_template "$CODEX_PROMPT_FILE" HEAD_SHA="$HEAD_SHA" MERGE_BASE="$MERGE_BASE")" &
     PID_CODEX=$!
   fi
+fi
 
+wait "$PID_LINKED"
+PID_LINKED=""
+LINKED_SECTION="$(cat "$WORK_DIR/linked.md")"
+[ "$PHASE_A_ONLY" = 1 ] || start_phase_b
+
+if [ "$REUSED" = 0 ]; then
   RC_QUALITY=0; RC_THERMO=0; RC_CODEX=0
   wait "$PID_QUALITY" || RC_QUALITY=$?
   wait "$PID_THERMO" || RC_THERMO=$?
@@ -337,26 +382,19 @@ else
   fi
 
   if [ "$PHASE_A_DENIED" -ne 0 ]; then
-    echo "a phase A pass hit a permission denial or its denials are unreadable; not running the validator" >&2
+    echo "a phase A pass hit a permission denial or its denials are unreadable; stopping the validator" >&2
     exit "$REVIEW_VETO_RC"
   fi
   if [ "$RC_QUALITY" -ne 0 ] && [ "$RC_THERMO" -ne 0 ]; then
-    echo "both Claude phase A passes failed; not running the validator" >&2
+    echo "both Claude phase A passes failed; stopping the validator" >&2
     exit 1
   fi
-  PHASE_A_GAPS=""
   [ "$RC_QUALITY" -eq 0 ] || PHASE_A_GAPS="The /code-review pass failed: its report is not a review, ignore it and say in the terminal report that phase A ran without it."
   [ "$RC_THERMO" -eq 0 ] || PHASE_A_GAPS="$PHASE_A_GAPS The thermo-nuclear pass failed: its report is not a review, ignore it and say in the terminal report that phase A ran without it."
   if [ "$RC_QUALITY" -ne 0 ] || [ "$RC_THERMO" -ne 0 ] || [ "$RC_CODEX" -ne 0 ]; then
     COUNCIL_DEGRADED="a required phase A pass failed"
   fi
 fi
-VALIDATOR_FLAGS=""
-[ "$POST_MODE" = "dry-run" ] && VALIDATOR_FLAGS=" --dry-run"
-
-wait "$PID_LINKED"
-PID_LINKED=""
-LINKED_SECTION="$(cat "$WORK_DIR/linked.md")"
 
 if [ "$REUSED" = 1 ]; then
   CODEX_SECTION="
@@ -370,33 +408,26 @@ else
 Phase A was same-family (two Claude passes, the codex member did not run). Say so in the terminal report: do not describe this run as cross-model."
 fi
 
-PROMPT="$(render_template "$PROMPT_FILE" \
-  CODEX_SECTION="$CODEX_SECTION" PHASE_A_GAPS="$PHASE_A_GAPS" LINKED_SECTION="$LINKED_SECTION" VALIDATOR_FLAGS="$VALIDATOR_FLAGS" \
-  REPO="$REPO" PR_NUMBER="$PR_NUMBER" PR_URL="$PR_URL" HEAD_SHA="$HEAD_SHA" BASE_REF="$BASE_REF" \
-  MERGE_BASE="$MERGE_BASE" REPORT_QUALITY="$REPORT_QUALITY" REPORT_THERMO="$REPORT_THERMO" POST_MODE="$POST_MODE")"
-
 echo
 if [ "$PHASE_A_ONLY" = 1 ]; then
   echo "=== phase B: verify phase A findings, comment or stay silent"
 else
   echo "=== phase B: /validator with phase A findings as extra step 6 candidates"
 fi
-RC_VALIDATOR=0
 OWN_BEFORE=""
-if [ -n "$ME" ] && [ "$PHASE_A_ONLY" = 1 ]; then
-  COUNTS="$(head_review_counts)" || exit 1
-  read -r _ _ OWN_BEFORE <<< "$COUNTS"
+if [ "$PHASE_A_ONLY" = 1 ]; then
+  if [ -n "$ME" ]; then
+    COUNTS="$(head_review_counts)" || exit 1
+    read -r _ _ OWN_BEFORE <<< "$COUNTS"
+  fi
+  start_phase_b
+else
+  printf '%s\n%s\n' "$CODEX_SECTION" "$PHASE_A_GAPS" >"$READY_FILE.tmp" && mv "$READY_FILE.tmp" "$READY_FILE" \
+    || { echo "cannot write the phase A status for the validator" >&2; exit 1; }
 fi
-validator_checkout "$VALIDATOR_REPO" || { echo "cannot create the validator checkout" >&2; exit 1; }
-# Only a posting run may write the review: a dry-run gets no grant, whatever the prompt.
-REVIEW_GRANT=()
-[ "$POST_MODE" = post ] && REVIEW_GRANT=(--allowedTools "Bash(gh api repos/$REPO/pulls/$PR_NUMBER/reviews:*)")
-(
-  cd "$VALIDATOR_REPO" || exit 1
-  claude_pass validator "$RAW_VALIDATOR" auto "$PROMPT" ${REVIEW_GRANT[@]+"${REVIEW_GRANT[@]}"} \
-    "${VALIDATOR_SETTINGS[@]}" "${CLAUDE_ARGS[@]}"
-) | tee "$WORK_DIR/phase-b.md" &
-wait "$!" || RC_VALIDATOR=$?
+wait "$PID_VALIDATOR" || RC_VALIDATOR=$?
+PID_VALIDATOR=""
+cat "$WORK_DIR/phase-b.md"
 
 PHASE_A_RUN_MARKER=""
 if [ "$PHASE_A_ONLY" = 1 ] && [ "$RC_VALIDATOR" -eq 0 ]; then

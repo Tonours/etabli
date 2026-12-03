@@ -122,7 +122,7 @@ for arg in "${flags[@]}"; do
 done
 printf '%s FORCE_PROMPT_CACHING_5M=%s ENABLE_CLAUDEAI_MCP_SERVERS=%s settings=%s deny=%s\n' "$role" \
   "${FORCE_PROMPT_CACHING_5M:-unset}" "${ENABLE_CLAUDEAI_MCP_SERVERS:-unset}" "$settings" "$deny" >>"$FAKE_DIR/profiles.log"
-[ "$role" != VALIDATOR ] || printf '%s' "$prompt" >"$FAKE_DIR/validator-prompt.txt"
+[ "$role" != VALIDATOR ] || : >"$FAKE_DIR/validator-started"
 [ "$role" != VALIDATOR ] || { pwd -P; git rev-parse --show-toplevel HEAD; git remote get-url origin; cat .claude/settings.local.json; ls node_modules; } >"$FAKE_DIR/validator-cwd" 2>/dev/null
 [ "$role" != PHASEA_ONLY ] || printf '%s' "$prompt" >"$FAKE_DIR/phasea-prompt.txt"
 if [ "$role" = VERIFY ]; then
@@ -146,6 +146,25 @@ stderr_var="FAKE_${role}_STDERR"
 stream=0
 case " ${flags[*]} " in *" stream-json "*) stream=1 ;; esac
 [ "$stream" = 0 ] || echo '{"type":"system","subtype":"init"}'
+if [ "$role" = VALIDATOR ]; then
+  # Like the real session: run the granted wait command until it prints the phase A status. The
+  # ticks stand for the session's own steps meanwhile, so the idle limit tests the validator alone.
+  wait_cmd="$(grep -o '`[^`]*phase-a-wait.sh [^`]*`' <<<"$prompt" | head -1 | tr -d '`')"
+  status=""
+  if [ -n "$wait_cmd" ]; then
+    case " ${flags[*]} " in *" Bash($wait_cmd) "*) ;; *) echo "fake claude: wait command not granted" >&2; exit 1 ;; esac
+    status="phase A still running"
+    while [[ "$status" = "phase A still running"* ]]; do
+      $wait_cmd >"$FAKE_DIR/wait.out" &
+      while kill -0 "$!" 2>/dev/null; do
+        [ "$stream" = 0 ] || echo '{"type":"system","subtype":"tick"}'
+        sleep 0.5
+      done
+      status="$(cat "$FAKE_DIR/wait.out")"
+    done
+  fi
+  printf '%s\n%s' "$prompt" "$status" >"$FAKE_DIR/validator-prompt.txt"
+fi
 interim_var="FAKE_${role}_INTERIM" ticks_var="FAKE_${role}_TICKS" noresult_var="FAKE_${role}_NORESULT"
 [ -z "${!interim_var:-}" ] || echo "${!interim_var}"
 for ((tick = 0; tick < ${!ticks_var:-0}; tick++)); do sleep 1; echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}'; done
@@ -170,6 +189,12 @@ for arg in "$@"; do
   [ "$prev" = --output-last-message ] && out="$arg"
   prev="$arg"
 done
+if [ -n "${FAKE_CODEX_WAIT_VALIDATOR:-}" ]; then
+  for _ in $(seq 50); do
+    [ -f "$FAKE_DIR/validator-started" ] && { echo "codex saw validator" >>"$FAKE_LOG"; break; }
+    sleep 0.1
+  done
+fi
 if [ -n "${FAKE_CODEX_WAIT_LINKED:-}" ]; then
   for _ in $(seq 50); do
     [ -f "$FAKE_DIR/linked-started" ] && { echo "codex saw linked" >>"$FAKE_LOG"; break; }
@@ -223,7 +248,7 @@ RC=0
 direct_council() {
   : >"$FAKE_LOG"
   : >"$FAKE_DIR/posts.log"
-  rm -f "$FAKE_DIR/validator-prompt.txt" "$FAKE_DIR/phasea-prompt.txt" "$FAKE_DIR/phase-a-ran" "$FAKE_DIR/user-calls" "$FAKE_DIR/review-reads"
+  rm -f "$FAKE_DIR/validator-prompt.txt" "$FAKE_DIR/validator-started" "$FAKE_DIR/phasea-prompt.txt" "$FAKE_DIR/phase-a-ran" "$FAKE_DIR/user-calls" "$FAKE_DIR/review-reads"
   RC=0
   (cd "$CLONE" && PATH="$HOME/.local/bin:$PATH" /bin/bash "$SCRIPTS/pr-council-review/run.sh" 7 o/r "$@") >"$TMP_DIR/run.out" 2>&1 || RC=$?
   echo "$RC" >"$TMP_DIR/rc"
@@ -245,6 +270,10 @@ called() { grep -q "^$1" "$FAKE_LOG"; }
 not_called() { ! called "$1"; }
 rc_is() { [ "$RC" = "$1" ]; }
 no_file() { [ ! -e "$1" ]; }
+# The validator started with phase A, but a failed gate must stop it before it reads the status or posts.
+validator_stopped() {
+  called "claude VALIDATOR" && [ ! -f "$FAKE_DIR/validator-prompt.txt" ] && [ ! -s "$FAKE_DIR/posts.log" ] && ! pgrep -f "$SCRIPTS/pr-council-review/phase-a-wait.sh" >/dev/null
+}
 argv_of() { grep "^claude $1 " "$FAKE_LOG" | tail -1; }
 
 linked_pinned() {
@@ -285,6 +314,10 @@ case_linked_prs() {
   rm -f "$FAKE_DIR/linked-started"
   FAKE_CODEX_WAIT_LINKED=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
   check "linked: discovery runs during phase A" called "codex saw linked"
+  rm -f "$FAKE_DIR/linked-started"
+  FAKE_CODEX_WAIT_VALIDATOR=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
+  check "overlap: the validator starts during phase A" called "codex saw validator"
+  check "overlap: the validator read the phase A status" grep -q "Phase A was cross-family" "$FAKE_DIR/validator-prompt.txt"
   check "linked: overlapped section still in the gate prompt" grep -q '^## Linked pull requests' "$prompt"
   check "codex: prompt skips startup reads outside the repo" grep -q 'Read each file once' "$FAKE_DIR/codex-prompt.txt"
   FAKE_GH_DISCOVERY_FAIL=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
@@ -406,7 +439,7 @@ case_one_phase_a_pass_fails() {
   check "code-review pass fails: validator still runs" called "claude VALIDATOR"
   check "code-review pass fails: the gap reaches the validator" grep -q "/code-review pass failed" "$FAKE_DIR/validator-prompt.txt"
   FAKE_QUALITY_RC=1 FAKE_THERMO_RC=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
-  check "both Claude phase A passes fail: no validator" not_called "claude VALIDATOR"
+  check "both Claude phase A passes fail: validator stopped before the phase A status" validator_stopped
   check "both Claude phase A passes fail: said so" grep -q "both Claude phase A passes failed" "$TMP_DIR/run.out"
 }
 
@@ -719,7 +752,7 @@ case_phase_a_denial_vetoes() {
   set_head "$HEAD1"
   FAKE_QUALITY_ENVELOPE=denied FAKE_VALIDATOR_TEXT="$(marker 0)" direct_council --post
   check "phase A denial: fakes answered" called "claude QUALITY"
-  check "phase A denial: validator not run" not_called "claude VALIDATOR"
+  check "phase A denial: validator stopped before the phase A status" validator_stopped
   check "phase A denial: veto exit" rc_is 3
 }
 
@@ -800,12 +833,12 @@ case_validator_profile() {
   FAKE_VALIDATOR_TEXT="Review posted. $(marker 2)" direct_council --post
   check "validator: fakes answered" called "claude VALIDATOR"
   check "validator: auto profile" eval 'argv_of VALIDATOR | grep -q -- "--permission-mode auto --permission-prompts none "'
-  check "validator: only the review POST is pre-allowed" eval 'argv_of VALIDATOR | grep -qF -- "--allowedTools Bash(gh api repos/o/r/pulls/7/reviews:*) "'
+  check "validator: the review POST and the phase A wait are pre-allowed" eval 'argv_of VALIDATOR | grep -qE -- "--allowedTools Bash\(gh api repos/o/r/pulls/7/reviews:\*\) Bash\([^ ]*/phase-a-wait.sh [^ ]*/phase-a-status.md [0-9]+\) "'
   check "validator: no bypass" eval '! argv_of VALIDATOR | grep -q -- --dangerously-skip-permissions'
   check "validator: compaction window above the user default" eval 'argv_of VALIDATOR | grep -qF -- "--settings {\"autoCompactWindow\":500000} "'
   FAKE_VALIDATOR_TEXT="$(marker 0)" direct_council
   check "validator: a dry-run validator answered" called "claude VALIDATOR"
-  check "validator: a dry-run gets no review grant" eval '! argv_of VALIDATOR | grep -qF -- "--allowedTools"'
+  check "validator: a dry-run gets no review grant" eval '! argv_of VALIDATOR | grep -qF -- "pulls/7/reviews"'
   FAKE_VALIDATOR_ENVELOPE=denied FAKE_VALIDATOR_TEXT="$(marker 0)" direct_council --post
   check "validator: a denial vetoes" rc_is 3
 }

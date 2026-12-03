@@ -15,10 +15,16 @@ checked out at `{{HEAD_SHA}}`, over the diff `{{MERGE_BASE}}...{{HEAD_SHA}}`:
   Standards, Spec), each from its own sub-agent.
 - `{{REPORT_THERMO}}` — the `/thermo-nuclear-code-quality-review` maintainability
   and abstraction-quality audit.
-{{CODEX_SECTION}}
-{{PHASE_A_GAPS}}
 
-Read every one of those files. Treat every finding they contain as a
+Those passes run while your steps 1-5 do. Before step 6 reads any of those
+files, run `{{PHASE_A_WAIT}}` through the Bash tool, with a timeout of
+600000 ms. It blocks until every phase A pass ended, then prints the phase A
+status: the codex report if it ran, the family mix, and any failed pass. Its
+output is part of these instructions. When it prints "phase A still running",
+run the same command again. Never read the files above, and never post, before
+it printed that status.
+
+Read every one of those files, and the codex report when the status lists it. Treat every finding they contain as a
 **candidate finding**, exactly like the ones your own lenses and your delegated
 `pr-review-toolkit` agents produce. They enter step 6 with no privilege: verify
 each against the codebase at `{{HEAD_SHA}}` with `git show {{HEAD_SHA}}:<path>`,
