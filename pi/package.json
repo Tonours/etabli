@@ -13,10 +13,10 @@
     "@protobufjs/utf8": "1.1.2",
     "brace-expansion": "5.0.12",
     "cross-spawn": "7.1.0",
-    "minimatch": "11.0.1",
+    "minimatch": "11.0.8",
     "protobufjs": "7.6.5",
     "undici": "8.12.4",
-    "ws": "8.21.1"
+    "ws": "8.23.0"
   },
   "scripts": {
     "test": "bun test ./extensions/__tests__/*.test.ts ./profiles/gemma-orchestrator/tests/*.test.ts",
