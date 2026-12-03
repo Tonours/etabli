@@ -74,7 +74,7 @@ test("publication reconciles every side-effect boundary without creating a dupli
 });
 
 test("publication requires all four current independent verdicts from one round", () => {
-  const receipt = (axis: string, round = "round"): ReviewReceipt => ({ kind: "code", axis, round, sourceHash: "source", planHash: "plan", authors: ["zai"], reviewer: { alias: "sol", family: "openai", provider: "openai-codex", modelId: "gpt-6.1-sol", transport: "native" }, verdict: "GO", body: "GO", conversationId: 1 as ReviewReceipt["conversationId"] });
+  const receipt = (axis: string, round = "round"): ReviewReceipt => ({ kind: "code", axis, round, sourceHash: "source", planHash: "plan", authors: ["zai"], reviewer: { alias: "sol", family: "openai", provider: "openai-codex", modelId: "gpt-6.2-sol", transport: "native" }, verdict: "GO", body: "GO", conversationId: 1 as ReviewReceipt["conversationId"] });
   const reviews = ["logic", "spec", "threat", "adversary"].map((axis) => receipt(axis));
   expect(approvedChange(reviews, "source", "plan", ["zai"])).toBe(true);
   expect(approvedChange(reviews.slice(1), "source", "plan", ["zai"])).toBe(false);

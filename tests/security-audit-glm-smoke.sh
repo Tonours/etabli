@@ -124,8 +124,8 @@ ZAI_API_KEY=zai-test ANTHROPIC_API_KEY=anthropic-test ANTHROPIC_CUSTOM_HEADERS='
 check "runs in the target" has "cwd=$(cd "$TMP_DIR/target" && pwd)"
 check "z.ai token, no anthropic credential or provider" has "token=zai-test api_key=unset headers=unset foundry=unset"
 check "z.ai endpoint, own config dir" has "base=https://api.z.ai/api/anthropic config=$TMP_DIR/state"
-check "every tier and subagent on glm" has "models=glm-5.3[1m] glm-5.3[1m] glm-5.3[1m] glm-5.3[1m]"
-check "max effort, isolated settings" has "--model glm-5.3[1m] --effort max --permission-mode auto --setting-sources user --strict-mcp-config --add-dir $HOME/security-audit-skill --print --output-format text -- Run a full"
+check "every tier and subagent on glm" has "models=glm-5.4[1m] glm-5.4[1m] glm-5.4[1m] glm-5.4[1m]"
+check "max effort, isolated settings" has "--model glm-5.4[1m] --effort max --permission-mode auto --setting-sources user --strict-mcp-config --add-dir $HOME/security-audit-skill --print --output-format text -- Run a full"
 check "headless run waits for slow verifiers, no deferred tools" has "bg_wait=3600000 tool_search=false"
 check "profile reaches the prompt" has 'profile `quick`'
 check "headless prompt names a fresh default run directory" has "output to \`$HOME/security-audit-skill/target/run-1\`"

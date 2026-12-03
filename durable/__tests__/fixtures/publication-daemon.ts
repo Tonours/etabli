@@ -15,8 +15,8 @@ const barrier = async (stage: string) => {
   await writeFile(join(root, "phase"), `${stage}:${process.pid}`);
   while (!await stat(join(root, `released-${stage}`)).then(() => true, () => false)) await new Promise((resolve) => setTimeout(resolve, 10));
 };
-const implementer = fauxProvider({ provider: "zai", models: [{ id: "glm-5.3" }] });
-const reviewer = fauxProvider({ provider: "openai-codex", models: [{ id: "gpt-6.1-sol" }, { id: "gpt-6-astra" }] });
+const implementer = fauxProvider({ provider: "zai", models: [{ id: "glm-5.4" }] });
+const reviewer = fauxProvider({ provider: "openai-codex", models: [{ id: "gpt-6.2-sol" }, { id: "gpt-6-astra" }] });
 const respond = (input: TranscriptContext) => {
   const calls = input.messages.filter((message) => message.role === "assistant").flatMap((message) => message.content.filter((part) => part.type === "toolCall"));
   const name = calls.length === 0 ? "bash" : calls.some((call) => call.name === "review") ? "publish" : "review";
@@ -32,7 +32,7 @@ reviewer.setResponses(Array.from({ length: 30 }, () => (input: TranscriptContext
 const models = createModels();
 models.setProvider(implementer.provider); models.setProvider(reviewer.provider);
 const notifyCode = `const fs=require('node:fs');const path=require('node:path');const root=process.argv[1],stage=process.argv[2],daemon=process.argv[3];fs.appendFileSync(path.join(root,'notify-called'),JSON.stringify(process.argv.slice(4))+'\\n');const finish=()=>{fs.appendFileSync(path.join(root,'notify-effects'),'once\\n');};if(stage==='after_notify')finish();if(!fs.existsSync(path.join(root,'released-'+stage))){fs.writeFileSync(path.join(root,'phase'),stage+':'+daemon+':'+process.pid);const t=setInterval(()=>{if(fs.existsSync(path.join(root,'released-'+stage))){clearInterval(t);if(stage==='before_notify')finish();}},10);}else if(stage==='before_notify')finish();`;
-const core = await openCore({ state, policy, models, workflow: true, model: async () => ({ provider: "zai", modelId: "glm-5.3" }), repositories: new Repositories(state, policy, () => source, async (repo) => repo), restartLimit: 12,
+const core = await openCore({ state, policy, models, workflow: true, model: async () => ({ provider: "zai", modelId: "glm-5.4" }), repositories: new Repositories(state, policy, () => source, async (repo) => repo), restartLimit: 12,
   notifyArgv: [process.execPath, "-e", notifyCode, root, notifyCut, String(process.pid)],
   publishCommand: async (cwd, program, args) => {
     if (program === "git") {

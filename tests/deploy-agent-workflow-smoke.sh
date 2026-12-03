@@ -46,6 +46,7 @@ printf '%s\n' '{
     "custom/provider-model",
     "cursor/custom-personal-model",
     "cursor/claude-fable-5-1@300k",
+    "zai/glm-5.3",
     "cursor/claude-sonnet-5@300k",
     "github-copilot/claude-sonnet-5",
     "opencode-go/grok-4.7",
@@ -478,12 +479,12 @@ const enabledModels = Array.isArray(settings.enabledModels) ? settings.enabledMo
 for (const model of [
   "custom/provider-model",
   "cursor/custom-personal-model",
-  "zai/glm-5.3",
+  "zai/glm-5.4",
   "zai/glm-5.3-flash",
 ]) {
   if (!enabledModels.includes(model)) throw new Error(`missing preserved or managed model: ${model}`);
 }
-for (const model of ["openai-codex/gpt-5.6-luna", "openai-codex/gpt-5.6-sol", "cursor/claude-fable-5-1@300k", "cursor/claude-sonnet-5@300k", "github-copilot/claude-sonnet-5", "opencode-go/grok-4.7", "xai/grok-4.7", "openai-codex/gpt-6-astra"]) {
+for (const model of ["zai/glm-5.3", "openai-codex/gpt-5.6-luna", "openai-codex/gpt-5.6-sol", "cursor/claude-fable-5-1@300k", "cursor/claude-sonnet-5@300k", "github-copilot/claude-sonnet-5", "opencode-go/grok-4.7", "xai/grok-4.7", "openai-codex/gpt-6-astra"]) {
   if (enabledModels.includes(model)) throw new Error(`retired model kept after deploy: ${model}`);
 }
 // Bare gpt-5.6 alias remains retired.
@@ -532,12 +533,12 @@ wait "$WORK_SCOPE_PID"
 
 # The sync resets an exact retired managed default, keeps custom models and honors dry-run.
 local_settings="$TMP_DIR/retired-default.json"
-printf '%s\n' '{"defaultProvider":"cursor","defaultModel":"claude-sonnet-5@300k","enabledModels":["cursor/claude-sonnet-5@300k","custom/provider-model"],"packages":[]}' >"$local_settings"
+printf '%s\n' '{"defaultProvider":"zai","defaultModel":"glm-5.3","enabledModels":["zai/glm-5.3","custom/provider-model"],"packages":[]}' >"$local_settings"
 before="$(hash256 "$local_settings" | awk '{print $1}')"
 node "$ROOT_DIR/scripts/lib/pi-agent-settings-sync.mjs" "$local_settings" "$ROOT_DIR/pi/agent/settings.json" 1 smoke >/dev/null
 [ "$before" = "$(hash256 "$local_settings" | awk '{print $1}')" ] || { printf 'dry-run changed retired default\n' >&2; exit 1; }
 node "$ROOT_DIR/scripts/lib/pi-agent-settings-sync.mjs" "$local_settings" "$ROOT_DIR/pi/agent/settings.json" 0 smoke >/dev/null
-jq -e '.defaultProvider == "zai" and .defaultModel == "glm-5.3" and (.enabledModels | index("custom/provider-model")) != null and (.enabledModels | index("zai/glm-5.3-flash")) != null and (.enabledModels | index("cursor/claude-sonnet-5@300k")) == null' "$local_settings" >/dev/null
+jq -e '.defaultProvider == "zai" and .defaultModel == "glm-5.4" and (.enabledModels | index("custom/provider-model")) != null and (.enabledModels | index("zai/glm-5.3-flash")) != null and (.enabledModels | index("zai/glm-5.3")) == null' "$local_settings" >/dev/null
 
 local_settings="$TMP_DIR/custom-default.json"
 printf '%s\n' '{"packages":["npm:pi-cursor-sdk",{"source":"npm:pi-autoresearch@1.9.0"},"npm:@narumitw/pi-goal@0.54.11",{"source":"npm:pi-simplify"},"npm:pi-subagents@0.77.0",{"source":"npm:pi-mcp-adapter@5.2.0","skills":["mcp-scripting"]},"npm:pi-mcp-adapter","npm:mitsupi",{"source":"npm:pi-lens","skills":["lens"]},{"source":"npm:pi-lens@4.0.0"},{"source":"git:github.com/badlogic/pi-skills@feature/topic","skills":["danger"]},"https://github.com/badlogic/pi-skills.git@main","npm:@zhushanwen/pi-ask-user"],"extensions":["-builtin:mcp","./custom-ext.ts"]}' >"$local_settings"

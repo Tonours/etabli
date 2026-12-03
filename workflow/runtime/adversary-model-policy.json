@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-10-05",
+  "policy_version": "2026-12-03",
   "selection": {
     "require_distinct_author_family": true,
     "prefer_direct_provider_route": true,
@@ -10,12 +10,12 @@
   "frontier_pool": [
     {
       "family": "openai",
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "availability": "configured_unverified",
       "routes": [
         {
           "harness": "codex",
-          "model": "gpt-6.1-sol"
+          "model": "gpt-6.2-sol"
         },
         {
           "harness": "codex",
@@ -36,12 +36,12 @@
     },
     {
       "family": "zai",
-      "model": "glm-5.3",
+      "model": "glm-5.4",
       "availability": "configured_unverified",
       "routes": [
         {
           "harness": "pi",
-          "model": "zai/glm-5.3"
+          "model": "zai/glm-5.4"
         }
       ]
     }

@@ -46,7 +46,7 @@ test("CI reactivation retains deferred tools and root guards with fresh task-own
     const publishedHead = execFileSync("git", ["-C", run.worktree, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
     expect(execFileSync("git", ["-C", run.worktree, "status", "--porcelain"], { encoding: "utf8" }).trim()).toBe("");
     const url = "https://github.com/Tonours/fixture/pull/1";
-    const receipt = (kind: "plan" | "code"): ReviewReceipt => ({ kind, axis: "adversary", round: "fixture", sourceHash: "fixture", planHash: "fixture", authors: ["zai"], reviewer: { alias: "sol", family: "openai", provider: "openai-codex", modelId: "gpt-6.1-sol", transport: "native" }, verdict: kind === "plan" ? "READY" : "GO", body: "fixture", conversationId: run.conversationId });
+    const receipt = (kind: "plan" | "code"): ReviewReceipt => ({ kind, axis: "adversary", round: "fixture", sourceHash: "fixture", planHash: "fixture", authors: ["zai"], reviewer: { alias: "sol", family: "openai", provider: "openai-codex", modelId: "gpt-6.2-sol", transport: "native" }, verdict: kind === "plan" ? "READY" : "GO", body: "fixture", conversationId: run.conversationId });
     const planReceipt = receipt("plan");
     await f.core.harness.commit(async (tx) => {
       const stored = (await tx.doc(RunsDoc)).runs.find((row) => row.id === run.id)!;

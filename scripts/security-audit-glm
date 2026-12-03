@@ -19,7 +19,7 @@ Usage: security-audit-glm [target-dir] [--profile quick|standard|deep] [--out DI
 
 Runs the security-audit skill through Claude Code against an Anthropic
 endpoint (Z.ai by default; SECURITY_AUDIT_GLM_BASE_URL overrides it). Needs
-SECURITY_AUDIT_GLM_API_KEY, or ZAI_API_KEY for Z.ai. Defaults: glm-5.3[1m], effort max, profile
+SECURITY_AUDIT_GLM_API_KEY, or ZAI_API_KEY for Z.ai. Defaults: glm-5.4[1m], effort max, profile
 standard, reports under ~/security-audit-skill/<repo>/run-N, interactive
 session (--print runs headless). The audited repo's .claude settings, hooks
 and .mcp.json are not loaded. When security-audit-sandbox --check passes,
@@ -38,7 +38,7 @@ EOF
 TARGET="."
 PROFILE="standard"
 OUT=""
-MODEL="${SECURITY_AUDIT_GLM_MODEL:-glm-5.3[1m]}"
+MODEL="${SECURITY_AUDIT_GLM_MODEL:-glm-5.4[1m]}"
 EFFORT="${SECURITY_AUDIT_GLM_EFFORT:-max}"
 BASE_URL="${SECURITY_AUDIT_GLM_BASE_URL:-https://api.z.ai/api/anthropic}"
 API_KEY="${SECURITY_AUDIT_GLM_API_KEY:-${ZAI_API_KEY:-}}"

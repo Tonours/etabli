@@ -61,18 +61,20 @@
     "zai": {
       "models": [
         {
-          "id": "glm-5.3",
-          "name": "GLM-5.3",
+          "id": "glm-5.4",
+          "name": "GLM-5.4",
           "reasoning": true,
           "thinkingLevelMap": {
             "minimal": null,
-            "low": "high",
+            "low": "low",
             "medium": "high",
             "high": "high",
-            "xhigh": "max"
+            "xhigh": "max",
+            "max": "max"
           },
           "input": [
-            "text"
+            "text",
+            "image"
           ],
           "contextWindow": 1000000,
           "maxTokens": 131072,
