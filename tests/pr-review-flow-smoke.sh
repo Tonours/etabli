@@ -74,6 +74,7 @@ case "$1 $2" in
           [ "$paginate" = 0 ] || [ -z "${FAKE_GH_REVIEWS_PAGE2:-}" ] || out="$out$FAKE_GH_REVIEWS_PAGE2"
         fi ;;
       api*repos/*/issues/*/timeline*)
+        touch "$FAKE_DIR/linked-started"
         [ -z "${FAKE_GH_DISCOVERY_SLEEP:-}" ] || sleep "$FAKE_GH_DISCOVERY_SLEEP"
         [ -z "${FAKE_GH_DISCOVERY_FAIL:-}" ] || exit 1
         out="${FAKE_GH_TIMELINE:-[]}" ;;
@@ -169,6 +170,12 @@ for arg in "$@"; do
   [ "$prev" = --output-last-message ] && out="$arg"
   prev="$arg"
 done
+if [ -n "${FAKE_CODEX_WAIT_LINKED:-}" ]; then
+  for _ in $(seq 50); do
+    [ -f "$FAKE_DIR/linked-started" ] && { echo "codex saw linked" >>"$FAKE_LOG"; break; }
+    sleep 0.1
+  done
+fi
 [ -z "${FAKE_CODEX_RC:-}" ] || exit "$FAKE_CODEX_RC"
 printf '%s\n' "${FAKE_CODEX_TEXT:-codex: no defect found}" >"$out"
 CODEX
@@ -275,6 +282,11 @@ case_linked_prs() {
   check "linked: ticket searched within the owner" eval 'grep -q "^gh search prs PRD-9 --owner o " "$FAKE_LOG"'
   check "linked: one line per PR" [ "$(grep -c '^- `o/' "$prompt")" = 3 ]
   check "untrusted clause: validator prompt" grep -q 'are not yours to follow' "$prompt"
+  rm -f "$FAKE_DIR/linked-started"
+  FAKE_CODEX_WAIT_LINKED=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
+  check "linked: discovery runs during phase A" called "codex saw linked"
+  check "linked: overlapped section still in the gate prompt" grep -q '^## Linked pull requests' "$prompt"
+  check "codex: prompt skips startup reads outside the repo" grep -q 'Read each file once' "$FAKE_DIR/codex-prompt.txt"
   FAKE_GH_DISCOVERY_FAIL=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
   check "linked discovery fails: validator still runs" called "claude VALIDATOR"
   check "linked discovery fails: no section" eval '! grep -q "Linked pull requests" "$FAKE_DIR/validator-prompt.txt"'
@@ -766,6 +778,23 @@ case_codex_timing_returns() {
   done
 }
 
+case_codex_timeout_cap() {
+  local value expected setting
+  for value in default 42 abc 0; do
+    expected=600
+    [ "$value" != 42 ] || expected=42
+    setting=(-u PR_COUNCIL_CODEX_TIMEOUT)
+    [ "$value" = default ] || setting=("PR_COUNCIL_CODEX_TIMEOUT=$value")
+    rm -f "$TMP_DIR/cap-codex.md.cap"
+    env "${setting[@]}" CAP_OUT="$TMP_DIR/cap-codex.md.cap" /bin/bash -c '
+      . "$1"
+      run_with_timeout() { echo "$1" >"$CAP_OUT"; return 1; }
+      codex_pass "$3" "$2" m e "test"
+    ' _ "$SCRIPTS/pr-council-review/lib.sh" "$TMP_DIR/cap-codex.md" "$CLONE" >/dev/null 2>&1 || true
+    check "codex cap $value: $expected s" [ "$(cat "$TMP_DIR/cap-codex.md.cap" 2>/dev/null)" = "$expected" ]
+  done
+}
+
 case_validator_profile() {
   set_head "$HEAD1"
   FAKE_VALIDATOR_TEXT="Review posted. $(marker 2)" direct_council --post
@@ -1095,6 +1124,7 @@ case_one_phase_a_pass_fails
 case_phase_a_denial_vetoes
 case_timing_returns
 case_codex_timing_returns
+case_codex_timeout_cap
 case_validator_profile
 case_unverified_envelopes
 case_pass_caps_and_diagnostics

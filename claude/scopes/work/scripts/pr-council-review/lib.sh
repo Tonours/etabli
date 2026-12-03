@@ -7,6 +7,8 @@ VERIFY_UNCONFIGURED_RC=5
 CLAUDE_PASS_TIMEOUT="${PR_REVIEW_PASS_TIMEOUT:-2700}"
 CLAUDE_PASS_IDLE="${PR_REVIEW_PASS_IDLE:-900}"
 [[ "$CLAUDE_PASS_IDLE" =~ ^[0-9]+$ ]] || CLAUDE_PASS_IDLE=900
+CODEX_PASS_TIMEOUT="${PR_COUNCIL_CODEX_TIMEOUT:-600}"
+[[ "$CODEX_PASS_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || CODEX_PASS_TIMEOUT=600
 CLAUDE_MAX_TURNS="${PR_REVIEW_MAX_TURNS:-200}"
 CLAUDE_MAX_BUDGET_USD="${PR_REVIEW_MAX_BUDGET_USD:-25}"
 STOP_GRACE_SECONDS="${PR_REVIEW_STOP_GRACE:-10}"
@@ -426,7 +428,7 @@ claude_pass() {
 # without user config (MCP servers, profiles); its final message goes to the report.
 codex_pass() {
   local tree="$1" report="$2" model="$3" effort="$4" prompt="$5" rc=0 started=$SECONDS
-  run_with_timeout "$CLAUDE_PASS_TIMEOUT" "$CODEX" exec --cd "$tree" --sandbox read-only \
+  run_with_timeout "$CODEX_PASS_TIMEOUT" "$CODEX" exec --cd "$tree" --sandbox read-only \
     --ignore-user-config --ephemeral --color never --model "$model" \
     -c model_reasoning_effort="\"$effort\"" --output-last-message "$report" "$prompt" \
     </dev/null >"$report.log" 2>&1 || rc=$?

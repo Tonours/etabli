@@ -25,6 +25,10 @@ priority order. Worth your attention wherever the diff touches them:
 - Tests that cannot fail: if reverting the source change would leave a test
   green, say so and name the test.
 
+Skip any startup instruction to read workflow, rule or skill files outside
+this repository: the diff and the files it touches are all this review needs.
+Read each file once.
+
 Rules for your output:
 
 - Every finding cites `path:line`. A finding without a citation is not a
