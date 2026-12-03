@@ -370,7 +370,7 @@ case_council_hangup() {
 case_codex_member() {
   set_head "$HEAD1"
   FAKE_CODEX_TEXT="codex finding a.txt:1" FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
-  check "codex member: read-only sol xhigh" grep -q -- "^codex exec .*--sandbox read-only .*--model gpt-6.1-sol -c model_reasoning_effort=\"xhigh\"" "$FAKE_LOG"
+  check "codex member: read-only sol high" grep -q -- "^codex exec .*--sandbox read-only .*--model gpt-6.2-sol -c model_reasoning_effort=\"high\"" "$FAKE_LOG"
   check "codex member: report reaches the validator" grep -q "cross-family member" "$FAKE_DIR/validator-prompt.txt"
   check "codex member: process timing recorded" grep -Eq "^=== timing codex: elapsed_s=[0-9]+ process_exit=0$" "$TMP_DIR/run.out"
   check "codex member: exit 0" rc_is 0
