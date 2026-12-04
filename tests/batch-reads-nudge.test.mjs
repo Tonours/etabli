@@ -169,6 +169,19 @@ test("a losing marker does not delay the next reminder", (t) => {
   assert.ok(batchReadsNudge({ ...read(), tool_use_id: "x2" }, { now: 1_021_000, dir }));
 });
 
+test("sed shortcut accepts space and tab only; keyless legacy markers all count", (t) => {
+  assert.equal(isLoneRead("Bash", { command: "sed\t-n\t'1p'\treport.txt" }), true);
+  assert.equal(isLoneRead("Bash", { command: "sed\r-n '1p' report.txt" }), false);
+  assert.equal(isLoneRead("Bash", { command: "sed\u00a0-n '1p' report.txt" }), false);
+  const dir = session(t);
+  replay(dir, [[0, read()], [3000, read()], [3000, read()], [3000, read()]]);
+  const file = join(dir, readdirSync(dir)[0]);
+  const ids = readFileSync(file, "utf8").trim().split("\n").map((l) => l.split(" ")[2]);
+  const more = [[1015000, "l5"], [1018000, "l6"], [1021000, "l7"]].map(([ts, id]) => `${ts} r ${id}\n`).join("");
+  writeFileSync(file, `${readFileSync(file, "utf8")}1012001 n ${ids[3]}\n${more}1021001 n l7\n`);
+  assert.equal(batchReadsNudge({ ...read(), tool_use_id: "l8" }, { now: 1_024_000, dir }), null);
+});
+
 test("two calls stamped in the same millisecond nudge once", (t) => {
   const dir = session(t);
   replay(dir, [[0, read()], [3000, read()], [3000, read()]]);
