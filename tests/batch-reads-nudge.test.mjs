@@ -144,15 +144,29 @@ test("a closed stdout still exits 0", (t) => {
 });
 
 test("the first marker for a turn wins when two calls race", (t) => {
+  const setup = (withMarker) => {
+    const dir = session(t);
+    replay(dir, [[0, read()], [3000, read()], [3000, read()]]);
+    const file = join(dir, readdirSync(dir)[0]);
+    const lines = readFileSync(file, "utf8").trim().split("\n");
+    const prev = lines.at(-1).split(" ")[2];
+    if (withMarker) writeFileSync(file, `${lines.join("\n")}\n1012000 n rival ${prev}\n`);
+    return dir;
+  };
+  const call = { ...read(), tool_use_id: "mine" };
+  assert.ok(batchReadsNudge(call, { now: 1_012_000, dir: setup(false) }), "control: nudges without a rival marker");
+  assert.equal(batchReadsNudge(call, { now: 1_012_000, dir: setup(true) }), null);
+});
+
+test("a losing marker does not delay the next reminder", (t) => {
   const dir = session(t);
   replay(dir, [[0, read()], [3000, read()], [3000, read()]]);
   const file = join(dir, readdirSync(dir)[0]);
   const lines = readFileSync(file, "utf8").trim().split("\n");
   const prev = lines.at(-1).split(" ")[2];
-  const now = 1_012_000;
-  writeFileSync(file, `${lines.join("\n")}\n${now} r a1\n${now} r a2\n${now} n a2 ${prev}\n`);
-  assert.equal(batchReadsNudge({ ...read(), tool_use_id: "a1" }, { now, dir }), null);
-  assert.equal(batchReadsNudge({ ...read(), tool_use_id: "a2" }, { now: now + 1, dir }), null);
+  writeFileSync(file, `${lines.join("\n")}\n1012000 r winner\n1012001 n winner ${prev}\n1015000 r loser\n1015001 n loser ${prev}\n`);
+  assert.equal(batchReadsNudge({ ...read(), tool_use_id: "x1" }, { now: 1_018_000, dir }), null);
+  assert.ok(batchReadsNudge({ ...read(), tool_use_id: "x2" }, { now: 1_021_000, dir }));
 });
 
 test("two calls stamped in the same millisecond nudge once", (t) => {

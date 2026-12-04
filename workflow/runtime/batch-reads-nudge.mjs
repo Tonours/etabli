@@ -83,10 +83,9 @@ function parseLog(text) {
 		const parsed = Number(ts);
 		if (!Number.isFinite(parsed) || !id) continue;
 		if (tag === "n") {
-			nudged.add(id);
+			if (key === undefined || !markers.some((marker) => marker.key === key)) nudged.add(id);
 			markers.push({ id, key });
-		}
-		else if (tag === "r" || tag === "o") entries.push({ ts: parsed, read: tag === "r", id });
+		} else if (tag === "r" || tag === "o") entries.push({ ts: parsed, read: tag === "r", id });
 	}
 	return { entries, nudged, markers };
 }
