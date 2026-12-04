@@ -1,42 +1,31 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isReadOnlyBashCommand } from "./read-only-bash.mjs";
 
 export const SAME_TURN_MS = 1000;
 export const NUDGE_EVERY = 3;
 export const RUN_GAP_MS = 180000;
-const KEEP = 48;
-const MAX_LOG_BYTES = 4096;
+const TAIL_BYTES = 8192;
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob"]);
-const READ_COMMANDS = new Set(["cat", "head", "tail", "ls", "grep", "rg", "wc", "nl", "jq", "tree", "stat", "file", "fd", "bat", "find", "sed", "git"]);
-const READ_GIT = new Set(["show", "diff", "log", "status", "grep", "ls-files", "blame", "rev-parse", "cat-file", "ls-tree", "branch", "tag", "describe"]);
-const SHELL_COMPOUND = /[;&<>`\n]|\$\(|\|\|/;
-
-function isReadSegment(segment) {
-	const words = segment.trim().replace(/^rtk\s+/, "").split(/\s+/);
-	const [command, ...rest] = words;
-	if (!READ_COMMANDS.has(command)) return false;
-	if (command === "sed") return !rest.some((word) => /^-[a-zA-Z]*i/.test(word) || word.startsWith("--in-place"));
-	if (command === "find") return !rest.some((word) => /^-(?:exec|execdir|ok|delete|fprint\w*)$/.test(word));
-	if (command !== "git") return true;
-	const args = [...rest];
-	while (args[0] === "-C" || args[0] === "--no-pager") args.splice(0, args[0] === "-C" ? 2 : 1);
-	return READ_GIT.has(args[0]);
-}
+const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
+const COMPOUND = /[;&\n]|\|\|/;
+const SED_PRINT = /^sed\s+-n\s+(['"])\d+(?:,(?:\d+|\$))?p\1\s+\S+$/;
 
 export function isLoneRead(toolName, toolInput) {
 	if (READ_TOOLS.has(toolName)) return true;
 	if (toolName !== "Bash") return false;
-	const command = typeof toolInput?.command === "string" ? toolInput.command : "";
-	if (!command.trim() || SHELL_COMPOUND.test(command)) return false;
-	return command.split("|").every(isReadSegment);
+	const command = (typeof toolInput?.command === "string" ? toolInput.command : "").trim().replace(/^rtk\s+/, "");
+	if (!command || COMPOUND.test(command.replace(QUOTED, "Q"))) return false;
+	return SED_PRINT.test(command) || isReadOnlyBashCommand(command, { allowGitFetch: false });
 }
 
 export function clusterTurns(entries) {
 	const turns = [];
-	for (const entry of [...entries].sort((a, b) => a.ts - b.ts)) {
+	const ordered = [...entries].sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+	for (const entry of ordered) {
 		const turn = turns[turns.length - 1];
 		if (turn && entry.ts - turn.last <= SAME_TURN_MS) {
 			turn.last = entry.ts;
@@ -48,17 +37,19 @@ export function clusterTurns(entries) {
 	return turns;
 }
 
-export function nudgeRun(entries, now) {
+export function nudgeRun(entries, id, nudged = new Set()) {
 	const turns = clusterTurns(entries);
-	const current = turns[turns.length - 1];
-	if (!current || current.first !== now || !current.calls.some((call) => call.ts === now && call.read)) return 0;
+	const at = turns.findIndex((turn) => turn.calls[0].id === id);
+	if (at < 0 || !turns[at].calls[0].read) return 0;
 	let run = 0;
-	for (let i = turns.length - 2; i >= 0; i -= 1) {
+	let sinceNudge = Infinity;
+	for (let i = at - 1; i >= 0; i -= 1) {
 		const { calls, last } = turns[i];
 		if (calls.length !== 1 || !calls[0].read || turns[i + 1].first - last > RUN_GAP_MS) break;
+		if (nudged.has(calls[0].id) && sinceNudge === Infinity) sinceNudge = at - i;
 		run += 1;
 	}
-	return run >= NUDGE_EVERY && run % NUDGE_EVERY === 0 ? run : 0;
+	return run >= NUDGE_EVERY && sinceNudge >= NUDGE_EVERY ? run : 0;
 }
 
 export function nudgeMessage(run) {
@@ -67,31 +58,59 @@ export function nudgeMessage(run) {
 
 function parseLog(text) {
 	const entries = [];
+	const nudged = new Set();
 	for (const line of text.split("\n")) {
-		const [ts, tag] = line.split(" ");
+		const [ts, tag, id] = line.split(" ");
 		const parsed = Number(ts);
-		if (Number.isFinite(parsed) && (tag === "r" || tag === "o")) entries.push({ ts: parsed, read: tag === "r" });
+		if (!Number.isFinite(parsed) || !id) continue;
+		if (tag === "n") nudged.add(id);
+		else if (tag === "r" || tag === "o") entries.push({ ts: parsed, read: tag === "r", id });
 	}
-	return entries;
+	return { entries, nudged };
+}
+
+function privateDir(dir) {
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const stat = lstatSync(dir);
+	const uid = process.getuid?.();
+	return stat.isDirectory() && (uid === undefined || stat.uid === uid) && (stat.mode & 0o077) === 0;
+}
+
+function append(file, line) {
+	const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
+	try {
+		writeSync(fd, line);
+	} finally {
+		closeSync(fd);
+	}
+}
+
+function appendAndTail(file, line) {
+	const fd = openSync(file, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+	try {
+		writeSync(fd, line);
+		const size = fstatSync(fd).size;
+		const start = Math.max(0, size - TAIL_BYTES);
+		const buffer = Buffer.alloc(size - start);
+		readSync(fd, buffer, 0, buffer.length, start);
+		const text = buffer.toString("utf8");
+		return start ? text.slice(text.indexOf("\n") + 1) : text;
+	} finally {
+		closeSync(fd);
+	}
 }
 
 export function batchReadsNudge(payload, { now = Date.now(), dir = join(tmpdir(), `etabli-batch-reads-${process.getuid?.() ?? "u"}`) } = {}) {
 	const sessionId = payload?.session_id;
 	if (typeof sessionId !== "string" || !sessionId || typeof payload?.tool_name !== "string") return null;
+	if (!privateDir(dir)) return null;
+	const id = typeof payload.tool_use_id === "string" && payload.tool_use_id && !/\s/.test(payload.tool_use_id) ? payload.tool_use_id : `pid${process.pid}`;
 	const read = isLoneRead(payload.tool_name, payload.tool_input);
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const key = createHash("sha256").update(`${sessionId}\0${payload.agent_id ?? ""}`).digest("hex").slice(0, 24);
-	const file = join(dir, `${key}.log`);
-	appendFileSync(file, `${now} ${read ? "r" : "o"}\n`);
-	let text = readFileSync(file, "utf8");
-	let entries = parseLog(text);
-	if (text.length > MAX_LOG_BYTES) {
-		entries = entries.slice(-KEEP);
-		const next = `${file}.${process.pid}`;
-		writeFileSync(next, entries.map((entry) => `${entry.ts} ${entry.read ? "r" : "o"}\n`).join(""));
-		renameSync(next, file);
-	}
-	const run = nudgeRun(entries, now);
+	const tail = appendAndTail(join(dir, `${key}.log`), `${now} ${read ? "r" : "o"} ${id}\n`);
+	const { entries, nudged } = parseLog(tail);
+	const run = nudgeRun(entries, id, nudged);
 	if (!run) return null;
+	append(join(dir, `${key}.log`), `${now} n ${id}\n`);
 	return { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: nudgeMessage(run) } };
 }

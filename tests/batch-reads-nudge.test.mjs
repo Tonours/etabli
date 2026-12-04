@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,9 +16,11 @@ function session(t) {
   return dir;
 }
 
-const read = (n = 1) => ({ session_id: `s${n}`, tool_name: "Read", tool_input: { file_path: "/a" } });
-const bash = (command, id = "s1") => ({ session_id: id, tool_name: "Bash", tool_input: { command } });
-const edit = { session_id: "s1", tool_name: "Edit", tool_input: {} };
+let seq = 0;
+const call = (session, tool_name, tool_input) => ({ session_id: session, tool_name, tool_input, tool_use_id: `toolu_${(seq += 1)}` });
+const read = (n = 1) => call(`s${n}`, "Read", { file_path: "/a" });
+const bash = (command, id = "s1") => call(id, "Bash", { command });
+const edit = () => call("s1", "Edit", {});
 
 function replay(dir, steps) {
   const outputs = [];
@@ -31,10 +33,10 @@ function replay(dir, steps) {
 }
 
 test("classifies lone read-only calls", () => {
-  for (const command of ["cat a.ts", "rtk git show HEAD:a", "sed -n '1,20p' a", "git -C /r log -3", "grep -rn foo src | head -20", "ls -la", "find . -name '*.ts'"]) {
+  for (const command of ["cat a.ts", "rtk git show HEAD:a", "sed -n '1,20p' a", "sed -n \"5p\" a", "git -C /r log -3", "grep -rn foo src | head -20", "rg 'a|b;c' src", "ls -la", "find . -name '*.ts'"]) {
     assert.equal(isLoneRead("Bash", { command }), true, command);
   }
-  for (const command of ["sed -i s/a/b/ f", "cat a && cat b", "cat a; cat b", "echo x > f", "git commit -m x", "git push", "find . -delete", "npm test", "cat $(ls)", "ls\nls", ""]) {
+  for (const command of ["sed -i s/a/b/ f", "sed -n 'w out' a", "cat a && cat b", "cat a; cat b", "echo x > f", "git commit -m x", "git push", "git branch -D x", "git branch topic", "git diff --output=f", "find . -delete", "npm test", "cat $(ls)", "ls\nls", "ls &", ""]) {
     assert.equal(isLoneRead("Bash", { command }), false, command);
   }
   assert.equal(isLoneRead("Grep", {}), true);
@@ -61,7 +63,7 @@ test("parallel calls in one turn count as one turn and do not nudge", (t) => {
 });
 
 test("a write, a compound command or a long pause resets the run", (t) => {
-  for (const breaker of [[3000, edit], [3000, bash("cat a && cat b")], [200000, read()]]) {
+  for (const breaker of [[3000, edit()], [3000, bash("cat a && cat b")], [200000, read()]]) {
     const out = replay(session(t), [[0, read()], [3000, read()], [3000, read()], breaker, [3000, read()]]);
     assert.deepEqual(out.filter(Boolean), []);
   }
@@ -97,4 +99,45 @@ test("hook prints additionalContext JSON on the fourth lone read", (t) => {
     if (i < 3) spawnSync("node", ["-e", "setTimeout(()=>{},1100)"]);
   }
   assert.match(JSON.parse(last).hookSpecificOutput.additionalContext, /^Batch reads:/);
+});
+
+test("two calls stamped in the same millisecond nudge once", (t) => {
+  const dir = session(t);
+  replay(dir, [[0, read()], [3000, read()], [3000, read()]]);
+  const now = 1_012_000;
+  const hits = [{ ...read(), tool_use_id: "a1" }, { ...read(), tool_use_id: "a2" }].map((payload) => batchReadsNudge(payload, { now, dir }));
+  assert.deepEqual(hits.map(Boolean), [true, false]);
+  const mixed = replay(session(t), [[0, read()], [3000, read()], [3000, read()]]);
+  assert.deepEqual(mixed, [null, null, null]);
+  const dir2 = session(t);
+  replay(dir2, [[0, read()], [3000, read()], [3000, read()]]);
+  const second = [{ ...edit(), tool_use_id: "a1" }, { ...read(), tool_use_id: "a2" }].map((payload) => batchReadsNudge(payload, { now, dir: dir2 }));
+  assert.deepEqual(second.map(Boolean), [false, false]);
+});
+
+test("a long log keeps the cadence and stays bounded", (t) => {
+  const dir = session(t);
+  const steps = Array.from({ length: 700 }, () => [3000, bash("git show HEAD")]);
+  const hits = replay(dir, steps).flatMap((value, i) => (value ? [i] : []));
+  assert.equal(hits.length, 233);
+  assert.equal(hits.every((hit, i) => hit === 3 + 3 * i), true);
+  assert.ok(statSync(join(dir, readdirSync(dir)[0])).size > 8192);
+});
+
+test("refuses a shared state directory and a planted log link", (t) => {
+  const base = session(t);
+  const open = join(base, "open");
+  mkdirSync(open);
+  chmodSync(open, 0o755);
+  assert.equal(batchReadsNudge(read(), { dir: open }), null);
+  assert.deepEqual(readdirSync(open), []);
+  const dir = join(base, "private");
+  const target = join(base, "victim");
+  writeFileSync(target, "keep\n");
+  assert.equal(batchReadsNudge(read(), { dir }), null);
+  const [name] = readdirSync(dir);
+  rmSync(join(dir, name));
+  symlinkSync(target, join(dir, name));
+  assert.throws(() => batchReadsNudge(read(), { dir }), /ELOOP/);
+  assert.equal(readFileSync(target, "utf8"), "keep\n");
 });

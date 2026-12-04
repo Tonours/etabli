@@ -106,9 +106,10 @@ ungoverned and outside the index gate.
   `Glob`, or a single read-only `Bash` command) it adds a one-line
   `additionalContext` reminder to batch independent reads, then repeats every
   third lone turn. Calls less than 1 s apart count as one turn; any other tool,
-  a compound command or a pause over 180 s resets the run. State is a
-  timestamp log per session under `$TMPDIR/etabli-batch-reads-<uid>/`; every
-  error exits 0 silently. Logic and cases: `workflow/runtime/batch-reads-nudge.mjs`,
+  a compound command or a pause over 180 s resets the run. Bash classification
+  reuses `read-only-bash.mjs` plus `sed -n 'N,Mp' file`. State is an
+  append-only log per session under `$TMPDIR/etabli-batch-reads-<uid>/` (owner-only
+  directory, `O_NOFOLLOW`); every error exits 0 silently. Logic and cases: `workflow/runtime/batch-reads-nudge.mjs`,
   `tests/batch-reads-nudge.test.mjs`.
 - `no-comments-guard.mjs` (`PreToolUse` on `Edit|Write|MultiEdit`) is a thin
   adapter over `workflow/runtime/no-comments-guard.mjs`, the detector Pi uses
