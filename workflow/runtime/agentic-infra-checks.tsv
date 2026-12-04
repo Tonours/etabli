@@ -7,6 +7,7 @@ core	shell-docs	claude-usage-audit-test	tests/claude-usage-audit.test.mjs
 core	shell-docs	workflow-contract-coverage-smoke	tests/workflow-contract-coverage-smoke.sh
 core	shell-docs	plan-cleanup-smoke	tests/plan-cleanup-smoke.sh
 core	shell-docs	security-paths	tests/security-paths.test.mjs
+core	shell-docs	batch-reads-nudge-test	tests/batch-reads-nudge.test.mjs
 core	pi	pi-typecheck	tests/pi-typecheck-smoke.sh
 full	pi	pi-audit	builtin:pi-audit
 core	shell-docs	shell-syntax	builtin:shell-syntax
