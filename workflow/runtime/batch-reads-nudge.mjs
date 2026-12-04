@@ -11,7 +11,7 @@ const TAIL_BYTES = 8192;
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob"]);
 const COMPOUND = /[;&\n]|\|\|/;
-const SED_PRINT = /^sed\s+-n\s+(['"])\d+(?:,(?:\d+|\$))?p\1\s+[\w./@+-]+$/;
+const SED_PRINT = /^sed\s+-n\s+(?:'\d+(?:,(?:\d+|\$))?p'|"\d+(?:,\d+)?p")\s+[\w./@+][\w./@+-]*$/;
 
 function maskQuoted(command) {
 	let out = "";
@@ -35,7 +35,7 @@ function maskQuoted(command) {
 export function isLoneRead(toolName, toolInput) {
 	if (READ_TOOLS.has(toolName)) return true;
 	if (toolName !== "Bash") return false;
-	const command = (typeof toolInput?.command === "string" ? toolInput.command : "").trim().replace(/^rtk\s+/, "");
+	const command = (typeof toolInput?.command === "string" ? toolInput.command : "").trim().replace(/^rtk[ \t]+/, "");
 	if (!command || COMPOUND.test(maskQuoted(command))) return false;
 	return SED_PRINT.test(command) || isReadOnlyBashCommand(command, { allowGitFetch: false });
 }
@@ -58,7 +58,7 @@ export function clusterTurns(entries) {
 export function nudgeRun(entries, id, nudged = new Set()) {
 	const turns = clusterTurns(entries);
 	const at = turns.findIndex((turn) => turn.calls[0].id === id);
-	if (at < 0 || !turns[at].calls[0].read || turns[at].calls.some((call) => nudged.has(call.id))) return 0;
+	if (at < 0 || !turns[at].calls[0].read || turns[at].calls.some((call) => nudged.has(call.id))) return null;
 	let run = 0;
 	let sinceNudge = Infinity;
 	for (let i = at - 1; i >= 0; i -= 1) {
@@ -67,7 +67,7 @@ export function nudgeRun(entries, id, nudged = new Set()) {
 		if (nudged.has(calls[0].id) && sinceNudge === Infinity) sinceNudge = at - i;
 		run += 1;
 	}
-	return run >= NUDGE_EVERY && sinceNudge >= NUDGE_EVERY ? run : 0;
+	return run >= NUDGE_EVERY && sinceNudge >= NUDGE_EVERY ? { run, key: turns[at - 1].calls[0].id } : null;
 }
 
 export function nudgeMessage(run) {
@@ -77,14 +77,18 @@ export function nudgeMessage(run) {
 function parseLog(text) {
 	const entries = [];
 	const nudged = new Set();
+	const markers = [];
 	for (const line of text.split("\n")) {
-		const [ts, tag, id] = line.split(" ");
+		const [ts, tag, id, key] = line.split(" ");
 		const parsed = Number(ts);
 		if (!Number.isFinite(parsed) || !id) continue;
-		if (tag === "n") nudged.add(id);
+		if (tag === "n") {
+			nudged.add(id);
+			markers.push({ id, key });
+		}
 		else if (tag === "r" || tag === "o") entries.push({ ts: parsed, read: tag === "r", id });
 	}
-	return { entries, nudged };
+	return { entries, nudged, markers };
 }
 
 function privateDir(dir) {
@@ -129,9 +133,11 @@ export function batchReadsNudge(payload, { now = Date.now(), dir = join(tmpdir()
 	const key = createHash("sha256").update(`${sessionId}\0${payload.agent_id ?? ""}`).digest("hex").slice(0, 24);
 	const file = join(dir, `${key}.log`);
 	const tail = append(file, `${now} ${read ? "r" : "o"} ${id}\n`, true);
-	const { entries, nudged } = parseLog(tail);
-	const run = nudgeRun(entries, id, nudged);
-	if (!run) return null;
-	append(file, `${now} n ${id}\n`);
+	const first = parseLog(tail);
+	const decision = nudgeRun(first.entries, id, first.nudged);
+	if (!decision) return null;
+	const { run, key: turnKey } = decision;
+	const after = parseLog(append(file, `${now} n ${id} ${turnKey}\n`, true));
+	if (after.markers.find((marker) => marker.key === turnKey)?.id !== id) return null;
 	return { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: nudgeMessage(run) } };
 }

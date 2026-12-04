@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -36,7 +37,7 @@ test("classifies lone read-only calls", () => {
   for (const command of ["cat a.ts", "rtk git show HEAD:a", "sed -n '1,20p' a", "sed -n \"5p\" a", "git -C /r log -3", "grep -rn foo src | head -20", "rg 'a|b;c' src", "ls -la", "find . -name '*.ts'"]) {
     assert.equal(isLoneRead("Bash", { command }), true, command);
   }
-  for (const command of ["sed -i s/a/b/ f", "sed -n 'w out' a", "cat a && cat b", "cat a; cat b", "cat \\'; cat \\'", "sed -n '1p' report.txt>copy.txt", "sed -n '1p' a|sh", "sed -n '1p' $(id)", "echo x > f", "git commit -m x", "git push", "git branch -D x", "git branch topic", "git diff --output=f", "find . -delete", "npm test", "cat $(ls)", "ls\nls", "ls &", ""]) {
+  for (const command of ["sed -i s/a/b/ f", "sed -n 'w out' a", "cat a && cat b", "cat a; cat b", "cat \\'; cat \\'", "sed -n '1p' report.txt>copy.txt", "sed -n '1p' a|sh", "sed -n '1p' $(id)", "sed -n \"1,$p\" /dev/stdin", "sed -n '1p' -f/dev/stdin", "rtk\ncat a", "echo x > f", "git commit -m x", "git push", "git branch -D x", "git branch topic", "git diff --output=f", "find . -delete", "npm test", "cat $(ls)", "ls\nls", "ls &", ""]) {
     assert.equal(isLoneRead("Bash", { command }), false, command);
   }
   assert.equal(isLoneRead("Grep", {}), true);
@@ -123,15 +124,35 @@ test("a payload without tool_use_id writes nothing", (t) => {
   assert.deepEqual(readdirSync(dir), []);
 });
 
-test("a fifo planted as the log fails fast", (t) => {
-  const dir = join(session(t), "private");
-  assert.equal(batchReadsNudge(read(), { dir }), null);
-  const [name] = readdirSync(dir);
-  rmSync(join(dir, name));
-  assert.equal(spawnSync("mkfifo", [join(dir, name)]).status, 0);
-  const started = Date.now();
-  assert.throws(() => batchReadsNudge(read(), { dir }));
-  assert.ok(Date.now() - started < 2000);
+test("a fifo planted as the log fails open without hanging the hook", (t) => {
+  const tmp = session(t);
+  const dir = join(tmp, `etabli-batch-reads-${process.getuid()}`);
+  mkdirSync(dir, { mode: 0o700 });
+  const key = createHash("sha256").update("s1\0").digest("hex").slice(0, 24);
+  assert.equal(spawnSync("mkfifo", [join(dir, `${key}.log`)]).status, 0);
+  const run = spawnSync("node", [hook], { input: JSON.stringify(read()), encoding: "utf8", timeout: 3000, env: { ...process.env, TMPDIR: tmp } });
+  assert.equal(run.signal, null);
+  assert.equal(run.status, 0);
+  assert.equal(run.stdout, "");
+});
+
+test("a closed stdout still exits 0", (t) => {
+  const tmp = session(t);
+  for (let i = 0; i < 3; i += 1) spawnSync("node", [hook], { input: JSON.stringify(read()), env: { ...process.env, TMPDIR: tmp } }), spawnSync("node", ["-e", "setTimeout(()=>{},1100)"]);
+  const run = spawnSync("sh", ["-c", `node "${hook}" <&0 >&- 2>/dev/null`], { input: JSON.stringify(read()), env: { ...process.env, TMPDIR: tmp } });
+  assert.equal(run.status, 0);
+});
+
+test("the first marker for a turn wins when two calls race", (t) => {
+  const dir = session(t);
+  replay(dir, [[0, read()], [3000, read()], [3000, read()]]);
+  const file = join(dir, readdirSync(dir)[0]);
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  const prev = lines.at(-1).split(" ")[2];
+  const now = 1_012_000;
+  writeFileSync(file, `${lines.join("\n")}\n${now} r a1\n${now} r a2\n${now} n a2 ${prev}\n`);
+  assert.equal(batchReadsNudge({ ...read(), tool_use_id: "a1" }, { now, dir }), null);
+  assert.equal(batchReadsNudge({ ...read(), tool_use_id: "a2" }, { now: now + 1, dir }), null);
 });
 
 test("two calls stamped in the same millisecond nudge once", (t) => {
