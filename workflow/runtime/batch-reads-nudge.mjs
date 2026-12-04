@@ -10,15 +10,33 @@ export const RUN_GAP_MS = 180000;
 const TAIL_BYTES = 8192;
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob"]);
-const QUOTED = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
 const COMPOUND = /[;&\n]|\|\|/;
-const SED_PRINT = /^sed\s+-n\s+(['"])\d+(?:,(?:\d+|\$))?p\1\s+\S+$/;
+const SED_PRINT = /^sed\s+-n\s+(['"])\d+(?:,(?:\d+|\$))?p\1\s+[\w./@+-]+$/;
+
+function maskQuoted(command) {
+	let out = "";
+	for (let i = 0; i < command.length; i += 1) {
+		const ch = command[i];
+		if (ch === "\\") {
+			out += "E";
+			i += 1;
+		} else if (ch === "'" || ch === '"') {
+			let j = i + 1;
+			while (j < command.length && command[j] !== ch) j += ch === '"' && command[j] === "\\" ? 2 : 1;
+			out += "Q";
+			i = j;
+		} else {
+			out += ch;
+		}
+	}
+	return out;
+}
 
 export function isLoneRead(toolName, toolInput) {
 	if (READ_TOOLS.has(toolName)) return true;
 	if (toolName !== "Bash") return false;
 	const command = (typeof toolInput?.command === "string" ? toolInput.command : "").trim().replace(/^rtk\s+/, "");
-	if (!command || COMPOUND.test(command.replace(QUOTED, "Q"))) return false;
+	if (!command || COMPOUND.test(maskQuoted(command))) return false;
 	return SED_PRINT.test(command) || isReadOnlyBashCommand(command, { allowGitFetch: false });
 }
 
@@ -40,7 +58,7 @@ export function clusterTurns(entries) {
 export function nudgeRun(entries, id, nudged = new Set()) {
 	const turns = clusterTurns(entries);
 	const at = turns.findIndex((turn) => turn.calls[0].id === id);
-	if (at < 0 || !turns[at].calls[0].read) return 0;
+	if (at < 0 || !turns[at].calls[0].read || turns[at].calls.some((call) => nudged.has(call.id))) return 0;
 	let run = 0;
 	let sinceNudge = Infinity;
 	for (let i = at - 1; i >= 0; i -= 1) {
@@ -76,19 +94,20 @@ function privateDir(dir) {
 	return stat.isDirectory() && (uid === undefined || stat.uid === uid) && (stat.mode & 0o077) === 0;
 }
 
-function append(file, line) {
-	const fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW);
-	try {
-		writeSync(fd, line);
-	} finally {
+function openLog(file, flags) {
+	const fd = openSync(file, flags | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+	if (!fstatSync(fd).isFile()) {
 		closeSync(fd);
+		throw new Error("state log is not a regular file");
 	}
+	return fd;
 }
 
-function appendAndTail(file, line) {
-	const fd = openSync(file, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+function append(file, line, readTail = false) {
+	const fd = openLog(file, readTail ? constants.O_RDWR | constants.O_CREAT : constants.O_WRONLY);
 	try {
 		writeSync(fd, line);
+		if (!readTail) return "";
 		const size = fstatSync(fd).size;
 		const start = Math.max(0, size - TAIL_BYTES);
 		const buffer = Buffer.alloc(size - start);
@@ -104,13 +123,15 @@ export function batchReadsNudge(payload, { now = Date.now(), dir = join(tmpdir()
 	const sessionId = payload?.session_id;
 	if (typeof sessionId !== "string" || !sessionId || typeof payload?.tool_name !== "string") return null;
 	if (!privateDir(dir)) return null;
-	const id = typeof payload.tool_use_id === "string" && payload.tool_use_id && !/\s/.test(payload.tool_use_id) ? payload.tool_use_id : `pid${process.pid}`;
+	const id = payload.tool_use_id;
+	if (typeof id !== "string" || !/^\S+$/.test(id)) return null;
 	const read = isLoneRead(payload.tool_name, payload.tool_input);
 	const key = createHash("sha256").update(`${sessionId}\0${payload.agent_id ?? ""}`).digest("hex").slice(0, 24);
-	const tail = appendAndTail(join(dir, `${key}.log`), `${now} ${read ? "r" : "o"} ${id}\n`);
+	const file = join(dir, `${key}.log`);
+	const tail = append(file, `${now} ${read ? "r" : "o"} ${id}\n`, true);
 	const { entries, nudged } = parseLog(tail);
 	const run = nudgeRun(entries, id, nudged);
 	if (!run) return null;
-	append(join(dir, `${key}.log`), `${now} n ${id}\n`);
+	append(file, `${now} n ${id}\n`);
 	return { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: nudgeMessage(run) } };
 }

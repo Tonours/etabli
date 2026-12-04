@@ -36,7 +36,7 @@ test("classifies lone read-only calls", () => {
   for (const command of ["cat a.ts", "rtk git show HEAD:a", "sed -n '1,20p' a", "sed -n \"5p\" a", "git -C /r log -3", "grep -rn foo src | head -20", "rg 'a|b;c' src", "ls -la", "find . -name '*.ts'"]) {
     assert.equal(isLoneRead("Bash", { command }), true, command);
   }
-  for (const command of ["sed -i s/a/b/ f", "sed -n 'w out' a", "cat a && cat b", "cat a; cat b", "echo x > f", "git commit -m x", "git push", "git branch -D x", "git branch topic", "git diff --output=f", "find . -delete", "npm test", "cat $(ls)", "ls\nls", "ls &", ""]) {
+  for (const command of ["sed -i s/a/b/ f", "sed -n 'w out' a", "cat a && cat b", "cat a; cat b", "cat \\'; cat \\'", "sed -n '1p' report.txt>copy.txt", "sed -n '1p' a|sh", "sed -n '1p' $(id)", "echo x > f", "git commit -m x", "git push", "git branch -D x", "git branch topic", "git diff --output=f", "find . -delete", "npm test", "cat $(ls)", "ls\nls", "ls &", ""]) {
     assert.equal(isLoneRead("Bash", { command }), false, command);
   }
   assert.equal(isLoneRead("Grep", {}), true);
@@ -101,14 +101,49 @@ test("hook prints additionalContext JSON on the fourth lone read", (t) => {
   assert.match(JSON.parse(last).hookSpecificOutput.additionalContext, /^Batch reads:/);
 });
 
+test("sessions keep separate runs", (t) => {
+  const steps = Array.from({ length: 8 }, (_, i) => [3000, read(1 + (i % 2))]);
+  const hits = replay(session(t), steps).flatMap((value, i) => (value ? [i] : []));
+  assert.deepEqual(hits, [6, 7]);
+});
+
+test("turn boundaries sit at 1000 ms and 180 s", (t) => {
+  const lone = (gap) => replay(session(t), [[0, read()], [3000, read()], [3000, read()], [gap, read()], [3000, read()]]);
+  assert.equal(lone(1000).some(Boolean), false);
+  assert.equal(lone(1001)[4], null);
+  assert.notEqual(lone(1001)[3], null);
+  const paused = (gap) => replay(session(t), [[0, read()], [3000, read()], [gap, read()], [3000, read()]]);
+  assert.notEqual(paused(180000)[3], null);
+  assert.equal(paused(180001)[3], null);
+});
+
+test("a payload without tool_use_id writes nothing", (t) => {
+  const dir = session(t);
+  assert.equal(batchReadsNudge({ session_id: "s", tool_name: "Read" }, { dir }), null);
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test("a fifo planted as the log fails fast", (t) => {
+  const dir = join(session(t), "private");
+  assert.equal(batchReadsNudge(read(), { dir }), null);
+  const [name] = readdirSync(dir);
+  rmSync(join(dir, name));
+  assert.equal(spawnSync("mkfifo", [join(dir, name)]).status, 0);
+  const started = Date.now();
+  assert.throws(() => batchReadsNudge(read(), { dir }));
+  assert.ok(Date.now() - started < 2000);
+});
+
 test("two calls stamped in the same millisecond nudge once", (t) => {
   const dir = session(t);
   replay(dir, [[0, read()], [3000, read()], [3000, read()]]);
   const now = 1_012_000;
   const hits = [{ ...read(), tool_use_id: "a1" }, { ...read(), tool_use_id: "a2" }].map((payload) => batchReadsNudge(payload, { now, dir }));
   assert.deepEqual(hits.map(Boolean), [true, false]);
-  const mixed = replay(session(t), [[0, read()], [3000, read()], [3000, read()]]);
-  assert.deepEqual(mixed, [null, null, null]);
+  const reversed = session(t);
+  replay(reversed, [[0, read()], [3000, read()], [3000, read()]]);
+  const late = [{ ...read(), tool_use_id: "a2" }, { ...read(), tool_use_id: "a1" }].map((payload) => batchReadsNudge(payload, { now, dir: reversed }));
+  assert.deepEqual(late.map(Boolean), [true, false]);
   const dir2 = session(t);
   replay(dir2, [[0, read()], [3000, read()], [3000, read()]]);
   const second = [{ ...edit(), tool_use_id: "a1" }, { ...read(), tool_use_id: "a2" }].map((payload) => batchReadsNudge(payload, { now, dir: dir2 }));
