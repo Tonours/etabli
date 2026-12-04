@@ -11,7 +11,7 @@ const TAIL_BYTES = 8192;
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob"]);
 const COMPOUND = /[;&\n]|\|\|/;
-const SED_PRINT = /^sed\s+-n\s+(?:'\d+(?:,(?:\d+|\$))?p'|"\d+(?:,\d+)?p")\s+[\w./@+][\w./@+-]*$/;
+const SED_PRINT = /^sed[ \t]+-n[ \t]+(?:'\d+(?:,(?:\d+|\$))?p'|"\d+(?:,\d+)?p")[ \t]+[\w./@+][\w./@+-]*$/;
 
 function maskQuoted(command) {
 	let out = "";
