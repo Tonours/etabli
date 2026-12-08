@@ -38,6 +38,7 @@
     "herdr": "user-invocable-only",
     "implement": "on",
     "linear-ticket-create": "on",
+    "orch-review": "user-invocable-only",
     "plan-implement": "on",
     "plan-loop": "on",
     "pr": "on",
