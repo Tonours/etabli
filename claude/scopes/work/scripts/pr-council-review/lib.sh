@@ -465,12 +465,19 @@ acquire_lock() {
   return 1
 }
 
-kill_tree() {
-  local pid="$1" signal="${2:-TERM}" child
-  for child in $(pgrep -P "$pid" 2>/dev/null); do
-    kill_tree "$child" "$signal"
+pid_tree() {
+  local child
+  echo "$1"
+  for child in $(pgrep -P "$1" 2>/dev/null); do
+    pid_tree "$child"
   done
-  kill "-$signal" "$pid" 2>/dev/null
+}
+
+kill_tree() {
+  local signal="${2:-TERM}" member
+  for member in $(pid_tree "$1"); do
+    kill "-$signal" -- "-$member" 2>/dev/null || kill "-$signal" "$member" 2>/dev/null
+  done
 }
 
 strip_control_chars() {

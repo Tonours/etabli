@@ -438,7 +438,7 @@ case_one_phase_a_pass_fails() {
   FAKE_QUALITY_RC=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
   check "code-review pass fails: validator still runs" called "claude VALIDATOR"
   check "code-review pass fails: the gap reaches the validator" grep -q "/code-review pass failed" "$FAKE_DIR/validator-prompt.txt"
-  FAKE_QUALITY_RC=1 FAKE_THERMO_RC=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
+  FAKE_CODEX_WAIT_VALIDATOR=1 FAKE_QUALITY_RC=1 FAKE_THERMO_RC=1 FAKE_VALIDATOR_TEXT="Review posted. $(marker 0)" direct_council --post
   check "both Claude phase A passes fail: validator stopped before the phase A status" validator_stopped
   check "both Claude phase A passes fail: said so" grep -q "both Claude phase A passes failed" "$TMP_DIR/run.out"
 }
@@ -750,7 +750,7 @@ case_reuse_review() {
 
 case_phase_a_denial_vetoes() {
   set_head "$HEAD1"
-  FAKE_QUALITY_ENVELOPE=denied FAKE_VALIDATOR_TEXT="$(marker 0)" direct_council --post
+  FAKE_CODEX_WAIT_VALIDATOR=1 FAKE_QUALITY_ENVELOPE=denied FAKE_VALIDATOR_TEXT="$(marker 0)" direct_council --post
   check "phase A denial: fakes answered" called "claude QUALITY"
   check "phase A denial: validator stopped before the phase A status" validator_stopped
   check "phase A denial: veto exit" rc_is 3
