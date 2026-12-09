@@ -61,7 +61,7 @@ longer ships.
 - `~/.pi/agent/AGENTS.md` -> `workflow/agent-rules.md`
 - `~/.pi/agent/workflow/` and `~/.pi/workflow/` -> `workflow/`
 - `~/.pi/agent/PLAN_TEMPLATE.md`, `PLAN_TEMPLATE_FULL.md` -> repo root templates
-- `~/.pi/agent/models.json` -> `pi/models.json`
+- `~/.pi/agent/models.json` is not linked: each host keeps its own; `pi/models.json` stays as a tracked base for tests
 - `~/.pi/agent/extensions/` -> `pi/extensions/`
 - `~/.pi/agent/agents/<name>.md` -> `pi/agents/*.md`
 - `~/.pi/agent/skills/<name>/` -> only the `pi_core=1` rows of

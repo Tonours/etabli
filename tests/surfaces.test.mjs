@@ -417,6 +417,29 @@ describe("reconcile", () => {
     assert.ok(lstatSync(join(home, ".claude/skills.bak/beta.bak.smoke")).isFile());
   });
 
+  test("a host-owned Pi models.json stays a regular file even when the repo ships one", () => {
+    const repo = vendorRepo();
+    mkdirSync(join(repo, "pi"), { recursive: true });
+    writeFileSync(join(repo, "pi/models.json"), "{\"providers\":{}}\n");
+    const home = join(tmp, "home");
+    mkdirSync(join(home, ".pi/agent"), { recursive: true });
+    writeFileSync(join(home, ".pi/agent/models.json"), "{\"host\":true}\n");
+    run(repo, home);
+    assert.ok(lstatSync(join(home, ".pi/agent/models.json")).isFile());
+    assert.equal(readFileSync(join(home, ".pi/agent/models.json"), "utf8"), "{\"host\":true}\n");
+    assert.deepEqual(readdirSync(join(home, ".pi/agent")).filter((name) => name.startsWith("models.json.")), []);
+  });
+
+  test("an existing Pi models.json link into the repo is left in place", () => {
+    const repo = vendorRepo();
+    mkdirSync(join(repo, "pi"), { recursive: true });
+    writeFileSync(join(repo, "pi/models.json"), "{\"providers\":{}}\n");
+    const home = join(tmp, "home");
+    link(join(repo, "pi/models.json"), join(home, ".pi/agent/models.json"));
+    run(repo, home);
+    assert.equal(readlinkSync(join(home, ".pi/agent/models.json")), join(repo, "pi/models.json"));
+  });
+
   test("two concurrent replacements of a stale link end valid, with no crash and no EEXIST", async () => {
     const repo = fixtureRepo(join(tmp, "repo"), [["shared/core-one", "etabli", "1", "1"]], []);
     writeSkill(join(repo, "skills/shared/core-one"), "name: core-one");

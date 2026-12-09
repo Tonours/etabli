@@ -527,7 +527,6 @@ function reconcilePi(ctx) {
   for (const template of ["PLAN_TEMPLATE.md", "PLAN_TEMPLATE_FULL.md"]) {
     ensureLink(ctx, join(repoDir, template), join(agentDir, template), `Pi ${template}`);
   }
-  ensureLink(ctx, join(repoDir, "pi/models.json"), join(agentDir, "models.json"), "Pi models.json");
   retireLink(ctx, join(agentDir, "subagents.json"), "retired Pi subagents.json", join(repoDir, "pi/agent/subagents.json"));
   ensureLink(ctx, join(repoDir, "pi/settings.json"), join(homeDir, ".pi/settings.json"), "Pi settings.json");
   for (const name of repoFiles(join(repoDir, "pi/agents"), ".md")) {
