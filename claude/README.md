@@ -101,6 +101,16 @@ ungoverned and outside the index gate.
   10 s `timeout` is killed and blocks Bash (`onFailure: block`, Claude Code
   2.1.295 or later).
   `tests/claude-hooks-smoke.sh` holds the accepted and refused cases.
+- `batch-reads-nudge.mjs` (`PreToolUse`, every tool; ADR-0055) never blocks. After
+  three consecutive turns that were each one read-only call (`Read`, `Grep`,
+  `Glob`, or a single read-only `Bash` command) it adds a one-line
+  `additionalContext` reminder to batch independent reads, then repeats every
+  third lone turn. Calls less than 1 s apart count as one turn; any other tool,
+  a compound command or a pause over 180 s resets the run. Bash classification
+  reuses `read-only-bash.mjs` plus `sed -n 'N,Mp' file`. State is an
+  append-only log per session under `$TMPDIR/etabli-batch-reads-<uid>/` (owner-only
+  directory, `O_NOFOLLOW`); every error exits 0 silently. Logic and cases: `workflow/runtime/batch-reads-nudge.mjs`,
+  `tests/batch-reads-nudge.test.mjs`.
 - `no-comments-guard.mjs` (`PreToolUse` on `Edit|Write|MultiEdit`) is a thin
   adapter over `workflow/runtime/no-comments-guard.mjs`, the detector Pi uses
   too. It denies a write that adds a code comment to a file whose extension it
