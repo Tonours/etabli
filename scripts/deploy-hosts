@@ -16,8 +16,10 @@ Hosts come from FILE, else ~/.config/etabli/hosts (lines "<host> <repo-path>",
 keep only those hosts.
 
 Refuses before any write unless local main is pushed (HEAD == origin/main),
-and per host unless its checkout has the same GitHub origin, is on main, is
-clean, and its HEAD is an ancestor of the approved SHA after a fetch.
+and per host unless its checkout has the same GitHub origin, is on main, has
+no tracked change, and its HEAD is an ancestor of the approved SHA after a
+fetch. Untracked files stay; the fast-forward refuses to overwrite one, and
+one inside a linked directory goes live as with a manual deploy.
 `;
 
 const REMOTE = String.raw`set -u
@@ -31,7 +33,7 @@ got=$(printf '%s' "$url" | sed -E 's#^(((ssh|https?|git)://([^@/]+@)?github\.com
 [ "$got" = "$want" ] || refuse "origin $url is not github.com/$want"
 branch=$(git rev-parse --abbrev-ref HEAD)
 [ "$branch" = main ] || refuse "checkout is on $branch, not main"
-[ -z "$(git status --porcelain)" ] || refuse "checkout has uncommitted changes"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || refuse "checkout has uncommitted changes"
 git fetch -q origin || refuse "git fetch origin failed"
 git cat-file -e "$sha^{commit}" 2>/dev/null || refuse "approved $sha not found after fetch"
 git merge-base --is-ancestor HEAD "$sha" || refuse "checkout HEAD is ahead of or diverged from $sha"
