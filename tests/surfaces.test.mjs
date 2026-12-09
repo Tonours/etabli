@@ -729,7 +729,7 @@ describe("settings writes", () => {
 describe("Claude managed env", () => {
   const sync = fileURLToPath(new URL("../scripts/lib/claude-settings-sync.mjs", import.meta.url));
   const secret = "SYNTHETIC_PRIVATE_VALUE_NEVER_LOG";
-  const trackedDeny = ["Artifact", "SendFeedback", "ShareOnboardingGuide", "Agent(Explore)", "Agent(Plan)", "Agent(statusline-setup)"];
+  const trackedDeny = ["SendFeedback", "ShareOnboardingGuide", "Agent(Explore)", "Agent(Plan)", "Agent(statusline-setup)"];
   function fixture(env, local = { skillOverrides: {} }) {
     const bin = join(tmp, "bin");
     mkdirSync(bin, { recursive: true });
@@ -1045,20 +1045,20 @@ describe("Claude managed env", () => {
     }
   });
   test("permissions.deny merges by union, keeps local entries and keys, then settles", () => {
-    const original = { skillOverrides: {}, env: { TOKEN: secret }, permissions: { allow: ["Bash(ls:*)"], defaultMode: "default", deny: ["mcp__x", "Bash(rm:*)", "Artifact"] } };
+    const original = { skillOverrides: {}, env: { TOKEN: secret }, permissions: { allow: ["Bash(ls:*)"], defaultMode: "default", deny: ["mcp__x", "Bash(rm:*)", "SendFeedback"] } };
     const f = trackedFixture({ permissions: { deny: trackedDeny } }, original);
     const dry = f.run("dry", "1");
     assert.equal(dry.status, 0, dry.stderr);
-    assert.match(dry.stdout, /^WOULD_SYNC +Claude tracked settings.*0 skills, 6 settings keys/);
+    assert.match(dry.stdout, /^WOULD_SYNC +Claude tracked settings.*0 skills, 5 settings keys/);
     assert.deepEqual(JSON.parse(readFileSync(f.settings)), original);
     assert.equal(existsSync(`${f.settings}.bak.dry`), false);
     const first = f.run();
     assert.equal(first.status, 0, first.stderr);
-    assert.match(first.stdout, /SET +permissions\.deny \+= SendFeedback\n/);
-    assert.doesNotMatch(first.stdout, /permissions\.deny \+= Artifact\n/);
-    assert.match(first.stdout, /0 skills, 6 settings keys/);
+    assert.match(first.stdout, /SET +permissions\.deny \+= ShareOnboardingGuide\n/);
+    assert.doesNotMatch(first.stdout, /permissions\.deny \+= SendFeedback\n/);
+    assert.match(first.stdout, /0 skills, 5 settings keys/);
     assert.doesNotMatch(first.stdout + first.stderr, new RegExp(secret));
-    assert.deepEqual(JSON.parse(readFileSync(f.settings)), { ...original, permissions: { ...original.permissions, deny: ["mcp__x", "Bash(rm:*)", ...trackedDeny] } });
+    assert.deepEqual(JSON.parse(readFileSync(f.settings)), { ...original, permissions: { ...original.permissions, deny: ["mcp__x", "Bash(rm:*)", "SendFeedback", ...trackedDeny.slice(1)] } });
     assert.deepEqual(JSON.parse(readFileSync(`${f.settings}.bak.first`)), original);
     const bytes = readFileSync(f.settings, "utf8");
     const second = f.run("second");

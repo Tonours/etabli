@@ -317,7 +317,7 @@ place.
 | `autoCompactWindow` | `200000` | 2.1.288 |
 | `bashOutputMaxChars` | `15000` | 2.1.261 |
 | `skillListingMaxDescChars` | `400` | none (ungated) |
-| `permissions.deny` | six unused tools and agent types (ADR-0054) | none (ungated) |
+| `permissions.deny` | five unused tools and agent types (ADR-0054) | none (ungated) |
 
 A gated key is skipped with a warning naming its minimum version when
 `claude --version` on PATH is older, absent, failing or unreadable; the

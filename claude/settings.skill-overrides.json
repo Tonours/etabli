@@ -6,7 +6,6 @@
   "autoMemoryEnabled": false,
   "permissions": {
     "deny": [
-      "Artifact",
       "SendFeedback",
       "ShareOnboardingGuide",
       "Agent(Explore)",
