@@ -162,6 +162,7 @@ function splitShellWords(segment) {
 	let current = "";
 	let quote = "";
 	let escaped = false;
+	let inWord = false;
 
 	for (const character of segment.trim()) {
 		if (escaped) {
@@ -171,6 +172,7 @@ function splitShellWords(segment) {
 		}
 		if (character === "\\" && quote !== "'") {
 			escaped = true;
+			inWord = true;
 			continue;
 		}
 		if (quote) {
@@ -180,19 +182,22 @@ function splitShellWords(segment) {
 		}
 		if (character === "'" || character === '"') {
 			quote = character;
+			inWord = true;
 			continue;
 		}
 		if (/\s/.test(character)) {
-			if (current) {
+			if (inWord) {
 				words.push(current);
 				current = "";
+				inWord = false;
 			}
 			continue;
 		}
 		current += character;
+		inWord = true;
 	}
 	if (escaped || quote) return null;
-	if (current) words.push(current);
+	if (inWord) words.push(current);
 	return words;
 }
 

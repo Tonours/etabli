@@ -205,6 +205,19 @@ done
 add_readonly_cases allow "gh repo view env/whatever" "gh pr list -R env-x/y" "gh api repos/o/r -q '.environment'"
 add_readonly_cases deny "${read_only_probes[@]}"
 add_readonly_cases allow "${read_only_controls[@]}"
+add_readonly_cases deny \
+	"git -C '' rm log" \
+	"git -C \"\" checkout status" \
+	"git -C '' fetch log" \
+	"git -C '' status" \
+	"rtk proxy git -C '' fetch log" \
+	"uniq '' x" \
+	"uniq a ''" \
+	"gh api --method '' GET x"
+add_readonly_cases allow \
+	"grep '' f" \
+	"grep -n \"\" f" \
+	"gh api --jq '' env"
 ROOT_DIR="$ROOT_DIR" CASES="$readonly_cases" CASE_COUNT="$readonly_case_count" CWD="$TMP_DIR" node --input-type=module <<'NODE'
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
