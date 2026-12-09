@@ -24,3 +24,26 @@ Admit a tracked durable/ adapter: one systemd user daemon on gromarchy owns a pi
 - Reviewers exclude every author family under author_family_routes, prefer eligible native routes and use the Claude CLI fallback when needed; no eligible route blocks review.
 - Pin pi-durable and its planned companion packages to 1.5.2. Upgrades require a dedicated PR, a store backup, no active run and a passing kill/resume suite. Keep 14 daily local backups.
 - Remote HTTP/WebSocket access requires both bearer token and allowed tailnet identity; the local CLI uses a separate Unix socket. TUI, PWA, triggers, subagents and MCP follow in later slices.
+
+## Amendment (2026-12-09): review date
+
+The exemption from a review date ends. On 2026-12-09 the daemon was healthy
+and idle: `etabli-durable ls` on gromarchy listed two runs, both host
+qualification runs from 2026-11-15, and no schedule.
+
+- Review date: 2027-01-18. Durable stays if at least five real runs were
+  created from 2026-12-09 through 2027-01-18, about one a week. A real run is
+  a task the owner wanted done; qualification and fixture runs do not count.
+  List the window's runs on gromarchy, from `~/work/etabli`:
+
+  ```sh
+  scripts/etabli-durable ls | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")),a=Date.parse("2026-12-09T00:00:00+01:00"),b=Date.parse("2027-01-19T00:00:00+01:00");for(const x of r)if(x.createdAt>=a&&x.createdAt<b)console.log(x.requestId,x.status)'
+  ```
+
+- Freeze until then: no new feature slice (web client or PWA, triggers and
+  schedules, TUI, subagents, MCP). Bug fixes, dependency and security pins,
+  changes that keep shared contracts in parity, and the deletion stay open.
+- Under the threshold, a separate plan deletes `durable/`,
+  `scripts/etabli-durable*`, its CI job and checks, its docs and the
+  gromarchy units after a state backup; this ADR and ADR-0047 become
+  superseded. At or above it, Durable follows the ordinary growth rules.
