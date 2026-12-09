@@ -203,6 +203,8 @@ test("a root planner can discover files but only mutates code in READY", async (
       fauxAssistantMessage([
         fauxToolCall("bash", { command: "ls -1" }, { id: "draft-list" }),
         fauxToolCall("bash", { command: "grep -rlF -- 'test -f result.txt' ." }, { id: "draft-search" }),
+        fauxToolCall("bash", { command: "sed -n 1p check.sh" }, { id: "draft-sed" }),
+        fauxToolCall("bash", { command: "rtk proxy ls" }, { id: "draft-rtk" }),
         fauxToolCall("write", { path: "draft.txt", content: "draft" }),
         fauxToolCall("edit", { path: "check.sh", edits: [{ oldText: "result.txt", newText: "draft.txt" }] }),
         fauxToolCall("bash", { command: "touch draft-shell.txt" }),
@@ -233,15 +235,20 @@ test("a root planner can discover files but only mutates code in READY", async (
     const rendered = JSON.stringify(entries);
     const toolResults = entries.flatMap((entry) => entry.model ?? []).filter((message) => message.role === "toolResult");
     const results = toolResults.filter((result) => !result.isError);
-    expect(toolResults.find((result) => result.toolCallId === "draft-fetch")).toMatchObject({
-      isError: true,
-      content: expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("durable guard: plan requires READY") })]),
-    });
+    for (const toolCallId of ["draft-fetch", "draft-rtk"]) {
+      expect(toolResults.find((result) => result.toolCallId === toolCallId)).toMatchObject({
+        isError: true,
+        content: expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("durable guard: plan requires READY") })]),
+      });
+    }
     for (const toolCallId of ["draft-list", "draft-search"]) {
       expect(results.find((result) => result.toolCallId === toolCallId)?.content).toEqual(
         expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("check.sh") })]),
       );
     }
+    expect(results.find((result) => result.toolCallId === "draft-sed")?.content).toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining("test -f result.txt") })]),
+    );
     expect(results.some((result) => result.toolName === "read" &&
       result.content.some((part) => part.type === "text" && part.text.includes("test -f result.txt")),
     )).toBe(true);

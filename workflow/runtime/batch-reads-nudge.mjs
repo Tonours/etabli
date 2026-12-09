@@ -11,7 +11,6 @@ const TAIL_BYTES = 8192;
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob"]);
 const COMPOUND = /[;&\n]|\|\|/;
-const SED_PRINT = /^sed[ \t]+-n[ \t]+(?:'\d+(?:,(?:\d+|\$))?p'|"\d+(?:,\d+)?p")[ \t]+[\w./@+][\w./@+-]*$/;
 
 function maskQuoted(command) {
 	let out = "";
@@ -35,9 +34,9 @@ function maskQuoted(command) {
 export function isLoneRead(toolName, toolInput) {
 	if (READ_TOOLS.has(toolName)) return true;
 	if (toolName !== "Bash") return false;
-	const command = (typeof toolInput?.command === "string" ? toolInput.command : "").trim().replace(/^rtk[ \t]+/, "");
+	const command = (typeof toolInput?.command === "string" ? toolInput.command : "").trim().replace(/^rtk[ \t]+(?:(?:proxy|bypass)[ \t]+)?/, "");
 	if (!command || COMPOUND.test(maskQuoted(command))) return false;
-	return SED_PRINT.test(command) || isReadOnlyBashCommand(command, { allowGitFetch: false });
+	return isReadOnlyBashCommand(command, { allowGitFetch: false });
 }
 
 export function clusterTurns(entries) {

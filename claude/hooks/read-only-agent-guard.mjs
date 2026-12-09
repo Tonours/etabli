@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
-function commandForPolicy(command) {
-	return command.replace(/^rtk\s+(?=(?:git|gh|ls|wc)(?:\s|$))/, "");
-}
+const RTK_PASSTHROUGH = /^rtk[ \t]+(?:proxy|bypass)[ \t]+(?=[^\s-])/;
+const RTK_FILTER = /^rtk[ \t]+(?=(?:git|gh|ls|wc)(?:\s|$))/;
 
 function readInput() {
 	try {
@@ -43,7 +42,8 @@ if (toolName === "Bash" && command !== "") {
 	}
 	let readOnly = false;
 	try {
-		readOnly = isReadOnlyBashCommand(commandForPolicy(command));
+		const passthrough = RTK_PASSTHROUGH.test(command);
+		readOnly = isReadOnlyBashCommand(command.replace(passthrough ? RTK_PASSTHROUGH : RTK_FILTER, ""), { allowGitFetch: !passthrough });
 	} catch {
 		readOnly = false;
 	}
