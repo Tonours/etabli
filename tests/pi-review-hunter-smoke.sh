@@ -52,7 +52,9 @@ PATH=/usr/bin:/bin "$HELPER" --prompt-file "$PROMPT_FILE" --patch "$empty_patch"
 grep -Fq 'empty patch is not a clean hunt' "$TMP_DIR/empty-patch.err" || fail "empty patch must print a diagnostic"
 
 missing_pi_rc=0
-PATH=/usr/bin:/bin "$HELPER" --prompt-file "$PROMPT_FILE" --patch "$PATCH_FILE" >/dev/null 2>"$TMP_DIR/missing-pi.err" || missing_pi_rc=$?
+mkdir "$TMP_DIR/no-pi-bin"
+ln -s "$(command -v bash)" "$TMP_DIR/no-pi-bin/bash"
+PATH="$TMP_DIR/no-pi-bin" "$HELPER" --prompt-file "$PROMPT_FILE" --patch "$PATCH_FILE" >/dev/null 2>"$TMP_DIR/missing-pi.err" || missing_pi_rc=$?
 [ "$missing_pi_rc" -eq 2 ] || fail "missing pi must exit 2"
 grep -Fq 'pi not on PATH' "$TMP_DIR/missing-pi.err" || fail "missing pi must print HUNTER_SPAWN_UNAVAILABLE"
 

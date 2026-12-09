@@ -667,6 +667,22 @@ printf -- '---\nname: herdr\ndescription: stub herdr\n---\nstub\n' >"$LIVE_HOME/
 ln -s "$NODE_BIN" "$TMP_DIR/live-bin/node"
 printf '#!/bin/sh\nexit 1\n' >"$TMP_DIR/live-pi-bin/pi"
 chmod +x "$TMP_DIR/live-pi-bin/pi"
+SYSTEM_BIN="$TMP_DIR/system-bin"
+"$NODE_BIN" -e '
+const { mkdirSync, readdirSync, symlinkSync } = require("node:fs");
+const { join } = require("node:path");
+const [dir, ...sources] = process.argv.slice(1);
+mkdirSync(dir);
+for (const source of sources) {
+  for (const name of readdirSync(source)) {
+    if (name === "pi") continue;
+    try {
+      symlinkSync(join(source, name), join(dir, name));
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
+}' "$SYSTEM_BIN" /usr/bin /bin
 env -u CLAUDE_CONFIG_DIR HOME="$LIVE_HOME" ETABLI_SKIP_LIVE_CHECKS=1 "$NODE_BIN" "$DEPLOY_SCRIPT" --apply --home "$LIVE_HOME" >/dev/null
 # Keep the live counts independent of an rtk installed on the live PATH dirs.
 seed_rtk_hook "$LIVE_HOME/.claude/settings.json"
@@ -683,7 +699,7 @@ live_check() {
 # one issue stays reported; the healthy neighbor has no unresolved entry.
 SETTINGS_BEFORE="$(cat "$LIVE_HOME/.claude/settings.json")"
 BACKUPS_BEFORE="$({ ls "$LIVE_HOME/.claude/"settings.json.bak.* 2>/dev/null || true; } | wc -l)"
-live_check "$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-ok.out" 2>&1 || :
+live_check "$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-ok.out" 2>&1 || :
 grep -q '^Summary: .* 0 unresolved' "$TMP_DIR/live-ok.out" && ! grep -q '^FAIL' "$TMP_DIR/live-ok.out" || {
   printf 'live check failed on a healthy home:\n' >&2
   cat "$TMP_DIR/live-ok.out" >&2
@@ -698,7 +714,7 @@ grep -q '^SYNC .*Claude tracked settings' "$TMP_DIR/live-ok.out" && { printf 'ch
 # leaves the file untouched.
 jq '.skillListingMaxDescChars = 999' "$LIVE_HOME/.claude/settings.json" >"$TMP_DIR/drifted.json" && mv "$TMP_DIR/drifted.json" "$LIVE_HOME/.claude/settings.json"
 DRIFTED="$(cat "$LIVE_HOME/.claude/settings.json")"
-live_check "$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-drift.out" 2>&1 &&
+live_check "$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-drift.out" 2>&1 &&
   { printf 'live check passed with tracked-settings drift\n' >&2; exit 1; }
 grep -q '^DRIFT .*--apply' "$TMP_DIR/live-drift.out" &&
   grep -q '^Summary: .* 1 unresolved' "$TMP_DIR/live-drift.out" || {
@@ -718,7 +734,7 @@ PI_SETTINGS_OK="$(cat "$LIVE_HOME/.pi/agent/settings.json")"
 PI_BACKUPS_BEFORE="$({ ls "$LIVE_HOME/.pi/agent/"settings.json.bak.* 2>/dev/null || true; } | wc -l)"
 jq 'del(.defaultTools) | .packages += [{"source":"npm:pi-mcp-adapter@5.2.0","skills":["mcp-scripting"]}] | .extensions = ["-builtin:mcp"]' "$LIVE_HOME/.pi/agent/settings.json" >"$TMP_DIR/pi-drifted.json" && mv "$TMP_DIR/pi-drifted.json" "$LIVE_HOME/.pi/agent/settings.json"
 PI_DRIFTED="$(cat "$LIVE_HOME/.pi/agent/settings.json")"
-live_check "$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-pi-drift.out" 2>&1 &&
+live_check "$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-pi-drift.out" 2>&1 &&
   { printf 'live check passed with Pi settings drift\n' >&2; exit 1; }
 grep -q '^DRIFT .*Pi agent settings.*--apply' "$TMP_DIR/live-pi-drift.out" &&
   grep -q '^Summary: .* 1 unresolved' "$TMP_DIR/live-pi-drift.out" || {
@@ -734,7 +750,7 @@ PI_LINK_TARGET="$TMP_DIR/pi-link-target.json"
 printf '%s\n' "$PI_DRIFTED" >"$PI_LINK_TARGET"
 rm "$LIVE_HOME/.pi/agent/settings.json"
 ln -s "$PI_LINK_TARGET" "$LIVE_HOME/.pi/agent/settings.json"
-live_check "$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-pi-link-drift.out" 2>&1 &&
+live_check "$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-pi-link-drift.out" 2>&1 &&
   { printf 'live check passed with symlinked Pi settings\n' >&2; exit 1; }
 grep -q '^DRIFT .*is a symlink.*--apply' "$TMP_DIR/live-pi-link-drift.out" &&
   [ -L "$LIVE_HOME/.pi/agent/settings.json" ] && [ "$(cat "$PI_LINK_TARGET")" = "$PI_DRIFTED" ] || {
@@ -768,7 +784,7 @@ mkfifo "$LIVE_HOME/.pi/agent/settings.json"
 mkdir -p "$TMP_DIR/fifo-pi-bin"
 printf '#!/bin/sh\ntouch "%s/pi-invoked"\ncat "%s/.pi/agent/settings.json" >/dev/null\n' "$TMP_DIR" "$LIVE_HOME" >"$TMP_DIR/fifo-pi-bin/pi"
 chmod +x "$TMP_DIR/fifo-pi-bin/pi"
-if live_check "$TMP_DIR/fifo-pi-bin:$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-pi-fifo.out" 2>&1; then
+if live_check "$TMP_DIR/fifo-pi-bin:$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-pi-fifo.out" 2>&1; then
   printf 'live check passed with a FIFO at Pi settings\n' >&2
   exit 1
 fi
@@ -785,7 +801,7 @@ grep -q 'SKIP .*Pi skill load check' "$TMP_DIR/live-ok.out" || { printf 'live ch
 mkdir -p "$LIVE_HOME/.claude/skills/ungoverned-personal"
 printf -- '---\nname: ungoverned-personal\ndescription: stub\n---\nstub\n' >"$LIVE_HOME/.claude/skills/ungoverned-personal/SKILL.md"
 mkdir -p "$LIVE_HOME/.agents/skills/stale.bak.1"
-live_check "$TMP_DIR/live-pi-bin:$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-bad.out" 2>&1 &&
+live_check "$TMP_DIR/live-pi-bin:$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-bad.out" 2>&1 &&
   { printf 'live check passed with healthy links but invalid skill governance\n' >&2; exit 1; }
 grep -Fq 'ungoverned skill on the surface: ungoverned-personal' "$TMP_DIR/live-bad.out" &&
   grep -Fq 'stale skill backup(s) Pi may load' "$TMP_DIR/live-bad.out" &&
@@ -795,7 +811,7 @@ grep -Fq 'ungoverned skill on the surface: ungoverned-personal' "$TMP_DIR/live-b
   cat "$TMP_DIR/live-bad.out" >&2
   exit 1
 }
-ETABLI_SKIP_SKILL_LOAD_CHECKS=1 live_check "$TMP_DIR/live-pi-bin:$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-skip.out" 2>&1 || :
+ETABLI_SKIP_SKILL_LOAD_CHECKS=1 live_check "$TMP_DIR/live-pi-bin:$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-skip.out" 2>&1 || :
 grep -q 'SKIP *skill load and settings drift checks (ETABLI_SKIP_SKILL_LOAD_CHECKS=1)' "$TMP_DIR/live-skip.out" &&
   grep -q '^Summary: .* 0 unresolved' "$TMP_DIR/live-skip.out" || {
   printf 'the skill-check seam must skip both checks and say so:\n' >&2
@@ -809,7 +825,7 @@ rm -rf "$LIVE_HOME/.claude/skills/ungoverned-personal" "$LIVE_HOME/.agents/skill
 mkdir -p "$TMP_DIR/rtk-bin"
 printf '#!/bin/sh\nexit 0\n' >"$TMP_DIR/rtk-bin/rtk"
 chmod +x "$TMP_DIR/rtk-bin/rtk"
-RTK_PRESENT="$TMP_DIR/rtk-bin:$TMP_DIR/live-bin:/usr/bin:/bin"
+RTK_PRESENT="$TMP_DIR/rtk-bin:$TMP_DIR/live-bin:$SYSTEM_BIN"
 RTK_ABSENT="$TMP_DIR/live-bin"
 cp "$HOME_DIR/.claude/settings.json" "$TMP_DIR/settings-pristine.json"
 rtk_check() {
@@ -997,7 +1013,7 @@ done
 # An rtk in a live PATH directory leaves the seeded live home at its counts.
 printf '#!/bin/sh\nexit 0\n' >"$TMP_DIR/live-bin/rtk"
 chmod +x "$TMP_DIR/live-bin/rtk"
-live_check "$TMP_DIR/live-bin:/usr/bin:/bin" >"$TMP_DIR/live-rtk.out" 2>&1 || :
+live_check "$TMP_DIR/live-bin:$SYSTEM_BIN" >"$TMP_DIR/live-rtk.out" 2>&1 || :
 grep -q '^Summary: .* 0 unresolved' "$TMP_DIR/live-rtk.out" && ! grep -q 'rtk init -g --hook-only' "$TMP_DIR/live-rtk.out" || {
   printf 'live check counts moved with an rtk on its PATH:\n' >&2
   cat "$TMP_DIR/live-rtk.out" >&2
