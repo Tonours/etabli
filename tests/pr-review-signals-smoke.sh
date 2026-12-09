@@ -31,7 +31,12 @@ trap 'echo INT >>"$1"' INT
 trap 'echo TERM >>"$1"' TERM
 while :; do sleep 0.1; done
 STANDIN
-chmod +x "$TMP_DIR/standin.sh" "$TMP_DIR/standin-traps.sh"
+cat >"$TMP_DIR/standin-tree.sh" <<'STANDIN'
+#!/bin/bash
+(sleep 30019 &)
+/bin/bash -c 'perl -e "setpgrp(0, 0); exec @ARGV" sleep 30019; :'
+STANDIN
+chmod +x "$TMP_DIR/standin.sh" "$TMP_DIR/standin-traps.sh" "$TMP_DIR/standin-tree.sh"
 
 survivors() { pgrep -f "$1" | tr '\n' ' '; }
 
@@ -64,7 +69,18 @@ case_signals() {
   check "timeout: stopped within the grace periods" [ "$elapsed" -lt 6 ]
 }
 
+case_kill_tree() {
+  /bin/bash -c ". '$SCRIPTS/pr-council-review/lib.sh'
+    ( perl -e 'setpgrp(0, 0); exec @ARGV' '$TMP_DIR/standin-tree.sh' ) &
+    sleep 1
+    kill_tree \$!
+    sleep 0.5" 2>/dev/null
+  check "kill_tree: a detached group member and a regrouped grandchild stop" [ -z "$(survivors 'sleep 30019')" ]
+  pkill -f 'sleep 30019' || true
+}
+
 case_signals
+case_kill_tree
 
 if [ "$failures" -ne 0 ]; then
   printf 'PR review signals smoke test: %s failure(s)\n' "$failures"
