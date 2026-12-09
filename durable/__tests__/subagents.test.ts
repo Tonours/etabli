@@ -109,14 +109,18 @@ for (const failure of ["DRAFT", "CHALLENGED", "terminal", "missing", "cycle", "t
           (await tx.doc(ChildOwnerDoc, owned[0]!.id)).parentId = ownerless.id;
         } else { const plan = await tx.doc(EtabliPlanDoc, run.conversationId); plan.enabled = true; plan.status = failure; }
       }, context);
-      return fauxAssistantMessage([fauxToolCall("read", { path: "check.sh" }), fauxToolCall("write", { path: "no-write", content: "bad" }), fauxToolCall("edit", { path: "check.sh", edits: [{ oldText: "test", newText: "false" }] }), fauxToolCall("bash", { command: "touch no-bash" })], { stopReason: "toolUse" });
+      return fauxAssistantMessage([fauxToolCall("read", { path: "check.sh" }), fauxToolCall("write", { path: "no-write", content: "bad" }), fauxToolCall("edit", { path: "check.sh", edits: [{ oldText: "test", newText: "false" }] }), fauxToolCall("bash", { command: "touch no-bash" }), fauxToolCall("bash", { command: "sed -n 1p check.sh" }, { id: "child-sed" })], { stopReason: "toolUse" });
     }, fauxAssistantMessage("denials observed")]);
     f.faux.setResponses([call("worker", { task: "mutate after authority changes" }), fauxAssistantMessage("parent done")]);
     await f.core.runs.tick(); await f.core.harness.waitForIdle(context);
     const owned = await children(f, run.conversationId);
     const text = await transcript(f, owned[0]!.id);
-    expect(text).toContain(failure === "terminal" ? "run is terminal" : ["DRAFT", "CHALLENGED"].includes(failure) ? "parent plan requires READY" : "parent run is unresolved");
-    const reads = (await (await f.core.harness.conversation(owned[0]!.id, context))!.entries({}, 100, undefined, context)).items.flatMap((entry) => (entry.model ?? []).flatMap((message) => message.role === "toolResult" && message.toolName === "read" ? [message.isError] : []));
+    const reason = failure === "terminal" ? "run is terminal" : ["DRAFT", "CHALLENGED"].includes(failure) ? "parent plan requires READY" : "parent run is unresolved";
+    expect(text).toContain(reason);
+    const entries = (await (await f.core.harness.conversation(owned[0]!.id, context))!.entries({}, 100, undefined, context)).items;
+    const reads = entries.flatMap((entry) => (entry.model ?? []).flatMap((message) => message.role === "toolResult" && message.toolName === "read" ? [message.isError] : []));
+    const sed = entries.flatMap((entry) => (entry.model ?? []).flatMap((message) => message.role === "toolResult" && message.toolCallId === "child-sed" ? [message] : []));
+    expect(sed).toEqual([expect.objectContaining({ isError: true, content: expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining(reason) })]) })]);
     expect(reads).toHaveLength(1);
     expect(reads[0]).toBe(failure === "terminal");
     expect(await readFile(join(run.worktree, "no-write"), "utf8").catch(() => "absent")).toBe("absent");

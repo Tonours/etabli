@@ -75,6 +75,10 @@ const RG_EXEC_OPTION = /^--(?:pre|hostname-bin|search-zip)(?:=|$)|^-[^-]*z/;
 const GH_SHORT_WRITE_CLUSTER = /^-[^-]*[XfFw]/;
 const EXPANDING_DOLLAR = /^[A-Za-z_{@*#?!$0-9'[-]/;
 const ARGV_SENSITIVE_READERS = new Set(["diff", "rg", "uniq"]);
+const STDERR_REDIRECT = /2>(?:&1|\/dev\/null)(?=[ \t|;\n]|&&|$)/y;
+const SED_PRINT = /^sed[ \t]+-n[ \t]+(?:\d+(?:,\d+)?p|'\d+(?:,\d+)?p'|"\d+(?:,\d+)?p")(?:[ \t]+[\w./@+][\w./@+-]*)*$/;
+const SORT_STDIN = /^sort(?:[ \t]+-[bdfghinrsuVM]+)*$/;
+const NON_SHELL_BLANK = /[^\S \t\n]/;
 
 /** Split a simple shell pipeline while respecting quoted search expressions. */
 function splitReadOnlyPipeline(command) {
@@ -84,12 +88,14 @@ function splitReadOnlyPipeline(command) {
 	let current = "";
 	let quote = "";
 	let escaped = false;
+	let escapedIndex = -1;
 
 	for (let index = 0; index < value.length; index += 1) {
 		const character = value[index];
 		if (escaped) {
 			current += character;
 			escaped = false;
+			escapedIndex = index;
 			continue;
 		}
 		if (character === "\\" && quote !== "'") {
@@ -112,6 +118,13 @@ function splitReadOnlyPipeline(command) {
 			quote = character;
 			current += character;
 			continue;
+		}
+		if (current.trim() !== "" && /[ \t]/.test(value[index - 1]) && escapedIndex !== index - 1) {
+			STDERR_REDIRECT.lastIndex = index;
+			if (STDERR_REDIRECT.test(value)) {
+				index = STDERR_REDIRECT.lastIndex - 1;
+				continue;
+			}
 		}
 		// Two-char logical operators (&&, ||) join read-only segments.
 		if (
@@ -162,6 +175,7 @@ function splitShellWords(segment) {
 	let current = "";
 	let quote = "";
 	let escaped = false;
+	let inWord = false;
 
 	for (const character of segment.trim()) {
 		if (escaped) {
@@ -171,6 +185,7 @@ function splitShellWords(segment) {
 		}
 		if (character === "\\" && quote !== "'") {
 			escaped = true;
+			inWord = true;
 			continue;
 		}
 		if (quote) {
@@ -180,19 +195,22 @@ function splitShellWords(segment) {
 		}
 		if (character === "'" || character === '"') {
 			quote = character;
+			inWord = true;
 			continue;
 		}
 		if (/\s/.test(character)) {
-			if (current) {
+			if (inWord) {
 				words.push(current);
 				current = "";
+				inWord = false;
 			}
 			continue;
 		}
 		current += character;
+		inWord = true;
 	}
 	if (escaped || quote) return null;
-	if (current) words.push(current);
+	if (inWord) words.push(current);
 	return words;
 }
 
@@ -361,13 +379,8 @@ function isReadOnlyPipelineSegment(segment, allowGitFetch) {
 		]);
 		return !words.slice(1).some((word) => mutatingFindActions.has(word));
 	}
-	// sed and awk programs can write or execute without an in-place flag. The
-	// read-only agents already have Read/Grep, so deny them rather than parse
-	// their command languages here.
-	if (executable === "sed" || executable === "awk") return false;
-	// sort may spill temporary files or execute --compress-program. Deny it
-	// instead of maintaining a fragile option denylist.
-	if (executable === "sort") return false;
+	if (executable === "sed") return SED_PRINT.test(basenamed);
+	if (executable === "sort") return SORT_STDIN.test(basenamed);
 	if (executable === "diff") {
 		// `-l` (`--paginate`) pipes the output through `pr`.
 		return !hasPotentialWriteOption(basenamed, "o", "output") && !hasPotentialWriteOption(basenamed, "l", "paginate");
@@ -400,6 +413,7 @@ function isReadOnlyPipelineSegment(segment, allowGitFetch) {
 }
 
 export function isReadOnlyBashCommand(command, { allowGitFetch = true } = {}) {
+	if (NON_SHELL_BLANK.test(String(command || ""))) return false;
 	const segments = splitReadOnlyPipeline(command);
 	return Boolean(segments && segments.every((segment) => isReadOnlyPipelineSegment(segment, allowGitFetch)));
 }

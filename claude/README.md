@@ -100,6 +100,15 @@ ungoverned and outside the index gate.
   missing script or a crashed `node` blocks Bash too. A guard stalled past its
   10 s `timeout` is killed and blocks Bash (`onFailure: block`, Claude Code
   2.1.295 or later).
+  Four print-only forms pass under a closed grammar (ADR-0056): `sed -n N,Mp`
+  or `sed -n Np` with a bare, single- or double-quoted literal script and
+  operands made of letters, digits and `_ . / @ + -` that do not start with
+  `-`; `sort` with no operand and only flag clusters among `bdfghinrsuVM`;
+  the unquoted words `2>&1` and `2>/dev/null` after a segment's command word;
+  and, at command start only, `rtk proxy <cmd>` or `rtk bypass <cmd>`, read
+  as `<cmd>` without the `git fetch` exception (`rtk git|gh|ls|wc` stays read
+  as before, with spaces or tabs only after `rtk`). A command holding a blank other than space, tab or newline is
+  refused, since the shell keeps it inside a word.
   `tests/claude-hooks-smoke.sh` holds the accepted and refused cases.
 - `batch-reads-nudge.mjs` (`PreToolUse`, every tool; ADR-0055) never blocks. After
   three consecutive turns that were each one read-only call (`Read`, `Grep`,
@@ -107,7 +116,7 @@ ungoverned and outside the index gate.
   `additionalContext` reminder to batch independent reads, then repeats every
   third lone turn. Calls less than 1 s apart count as one turn; any other tool,
   a compound command or a pause over 180 s resets the run. Bash classification
-  reuses `read-only-bash.mjs` plus `sed -n 'N,Mp' file`. State is an
+  reuses `read-only-bash.mjs`, `sed` print forms included. State is an
   append-only log per session under `$TMPDIR/etabli-batch-reads-<uid>/` (owner-only
   directory, `O_NOFOLLOW`); every error exits 0 silently. Logic and cases: `workflow/runtime/batch-reads-nudge.mjs`,
   `tests/batch-reads-nudge.test.mjs`.

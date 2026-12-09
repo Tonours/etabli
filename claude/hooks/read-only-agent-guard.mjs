@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
-function commandForPolicy(command) {
-	return command.replace(/^rtk\s+(?=(?:git|gh|ls|wc)(?:\s|$))/, "");
-}
+const RTK_PASSTHROUGH = /^rtk[ \t]+(?:proxy|bypass)[ \t]+(?=[^\s-])/;
+const RTK_FILTER = /^rtk[ \t]+(?=(?:git|gh|ls|wc)(?:\s|$))/;
 
 function readInput() {
 	try {
@@ -43,13 +42,14 @@ if (toolName === "Bash" && command !== "") {
 	}
 	let readOnly = false;
 	try {
-		readOnly = isReadOnlyBashCommand(commandForPolicy(command));
+		const passthrough = RTK_PASSTHROUGH.test(command);
+		readOnly = isReadOnlyBashCommand(command.replace(passthrough ? RTK_PASSTHROUGH : RTK_FILTER, ""), { allowGitFetch: !passthrough });
 	} catch {
 		readOnly = false;
 	}
 	if (!readOnly) {
 		deny(
-			"This agent is read-only. Use Read/Grep/Glob or a proven read-only Bash/Git command; return to the parent for mutations and validation runs.",
+			"This agent is read-only. Use Read, rg or grep, sed -n N,Mp, or another proven read-only Bash/Git command; return to the parent for mutations and validation runs.",
 		);
 	}
 }

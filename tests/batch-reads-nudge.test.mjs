@@ -45,6 +45,15 @@ test("classifies lone read-only calls", () => {
   assert.equal(isLoneRead("Bash", undefined), false);
 });
 
+test("follows the read-only module's print forms", () => {
+  for (const command of ["sed -n 1p f", "cat a 2>/dev/null", "sort", "ls | sort", "rtk sort", "rtk sed -n 1p f", "rtk proxy cat f", "rtk bypass sed -n 1p f","cat a "]) {
+    assert.equal(isLoneRead("Bash", { command }), true, command);
+  }
+  for (const command of ["sed -n '1,$p' f", "grep -n 'a b' f", "uniq '' x", "cat a 2>&1"]) {
+    assert.equal(isLoneRead("Bash", { command }), false, command);
+  }
+});
+
 test("nudges on the fourth turn after three lone reads, once per turn", (t) => {
   const dir = session(t);
   const out = replay(dir, [[0, read()], [3000, read()], [3000, read()], [3000, read()], [3000, read()]]);

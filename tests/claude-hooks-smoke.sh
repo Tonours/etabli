@@ -22,6 +22,18 @@ assert_contains() {
 	esac
 }
 
+assert_not_contains() {
+	local text="$1"
+	local needle="$2"
+
+	case "$text" in
+	*"$needle"*)
+		printf 'expected output not to contain: %s\noutput was:\n%s\n' "$needle" "$text" >&2
+		exit 1
+		;;
+	esac
+}
+
 assert_empty() {
 	local text="$1"
 	local label="$2"
@@ -56,8 +68,13 @@ readonly_mutation_output="$(
 		node "$ROOT_DIR/claude/hooks/read-only-agent-guard.mjs"
 )"
 assert_contains "$readonly_mutation_output" '"permissionDecision":"deny"'
-assert_contains "$readonly_mutation_output" 'agent is read-only'
+assert_contains "$readonly_mutation_output" '"permissionDecisionReason":"This agent is read-only'
 assert_contains "$readonly_mutation_output" 'return to the parent'
+assert_contains "$readonly_mutation_output" 'Read'
+assert_contains "$readonly_mutation_output" 'rg or grep'
+assert_contains "$readonly_mutation_output" 'sed -n N,Mp'
+assert_not_contains "$readonly_mutation_output" 'Grep'
+assert_not_contains "$readonly_mutation_output" 'Glob'
 
 readonly_cases="$TMP_DIR/readonly-cases"
 readonly_case_count=0
@@ -205,6 +222,118 @@ done
 add_readonly_cases allow "gh repo view env/whatever" "gh pr list -R env-x/y" "gh api repos/o/r -q '.environment'"
 add_readonly_cases deny "${read_only_probes[@]}"
 add_readonly_cases allow "${read_only_controls[@]}"
+add_readonly_cases deny \
+	"git -C '' rm log" \
+	"git -C \"\" checkout status" \
+	"git -C '' fetch log" \
+	"git -C '' status" \
+	"rtk proxy git -C '' fetch log" \
+	"uniq '' x" \
+	"uniq a ''" \
+	"gh api --method '' GET x"
+add_readonly_cases allow \
+	"grep '' f" \
+	"grep -n \"\" f" \
+	"gh api --jq '' env"
+add_readonly_cases allow \
+	"sed -n 1,5p f" \
+	"sed -n '10,20p' src/a.ts" \
+	"git show HEAD:f | sed -n \"5p\"" \
+	"cat a 2>/dev/null" \
+	"git log -3 2>&1 | head" \
+	"git log -3 2>&1|head" \
+	"ls a 2>/dev/null || pwd" \
+	"cat a 2>&1 2>/dev/null" \
+	"grep '2>&1' f" \
+	"echo \"x 2>&1\"" \
+	"ls | sort" \
+	"git log --format=%an | sort | uniq -c | sort -rn" \
+	"rtk proxy git log --oneline -3" \
+	"rtk bypass grep -n x f | head -5" \
+	"rtk proxy sed -n 1,5p f" \
+	"git fetch" \
+	"rtk git fetch" \
+	"cat a" \
+	"grep -n 'a b' f"
+add_readonly_cases deny \
+	"sed -n 'w out' f" \
+	"sed -n '1p;w out' f" \
+	"sed -i -n '1p' f" \
+	"sed -n '1p' f -i" \
+	"sed -n '1p' --in f" \
+	"sed -n '1p' -f/dev/stdin" \
+	"sed -n -e '1p' -e 'w out' f" \
+	"sed '1,5p' f" \
+	"sed -n '/re/p' f" \
+	"sed -n '1,\$p' f" \
+	"sed -n \"1,\$p\" f" \
+	"sed -n '1p' *" \
+	"sed -n '1p' 'a b'" \
+	"sed -n '1p' ~/f" \
+	"sed -n '1,5p' f > out" \
+	"sed -n '1p' a|sh" \
+	"cat a 2>out" \
+	"cat a 2>>out" \
+	"cat a &>out" \
+	"cat a >/dev/null" \
+	"cat a 2>/dev/nullx" \
+	"cat a 2> /dev/null" \
+	"cat a 2>&1 >out" \
+	"cat a 2>&1>out" \
+	"cat a 2>/dev/null>out" \
+	"cat a >&out" \
+	"cat a 2>&out" \
+	"cat a 2>|out" \
+	"cat a 1>&2" \
+	"cat a 2>&-" \
+	"cat a 2>&1x" \
+	"cat a2>&1" \
+	"cat a\\ 2>&1" \
+	"cat a\\ 2>&1 b" \
+	"ls | 2>/dev/null" \
+	"ls && 2>&1" \
+	"ls; 2>/dev/null" \
+	"2>/dev/null cat a" \
+	"cat a 2>&1 &" \
+	"sort f" \
+	"sort -u f" \
+	"sort -o out" \
+	"sort -no out" \
+	"sort -u -o out" \
+	"sort --output=out" \
+	"sort --compress-program=sh" \
+	"sort -T dir" \
+	"sort -k 2" \
+	"sort -t: -k2" \
+	"sort -oout" \
+	"sort -" \
+	$'rtk\nproxy ls' \
+	$'rtk proxy\nls' \
+	"rtk proxy rm x" \
+	"rtk bypass --skip-env ls" \
+	"rtk bypass -- ls" \
+	"rtk proxy sed -i s/a/b/ f" \
+	"rtk proxy rtk run ls" \
+	"ls | rtk proxy cat a" \
+	"cd /tmp && rtk bypass ls" \
+	"rtk run ls" \
+	"rtk err ls" \
+	"rtk summary ls" \
+	"rtk proxy rtk git status" \
+	"rtk proxy git fetch" \
+	"rtk bypass git fetch" \
+	"rtk proxy 'ls -la'" \
+	"rtk bypass 'sed -i s/a/b/ f'" \
+	"rtk proxy sed\\ -i\\ s/a/b/\\ f" \
+	$'rtk\xc2\xa0ls 2>/dev/null' \
+	$'rtk\xc2\xa0git status' \
+	$'rtk\ngit status' \
+	$'sort\xc2\xa0' \
+	$'sort\xc2\xa0-n' \
+	$'sed -n 1p f\xc2\xa0' \
+	$'cat\xc2\xa0x' \
+	$'cat\rx' \
+	$'rtk proxy sort\xc2\xa0'
 ROOT_DIR="$ROOT_DIR" CASES="$readonly_cases" CASE_COUNT="$readonly_case_count" CWD="$TMP_DIR" node --input-type=module <<'NODE'
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -238,6 +367,10 @@ for (let i = 0; i + 1 < fields.length; i += 2) {
 if (checked !== Number(process.env.CASE_COUNT)) {
   console.error(`read-only guard checked ${checked} of ${process.env.CASE_COUNT} cases`);
   process.exit(1);
+}
+if (isReadOnlyBashCommand("rtk proxy ls")) {
+  console.error("read-only module must refuse rtk proxy ls on its own; only the hook unwraps rtk");
+  failed += 1;
 }
 if (failed) process.exit(1);
 NODE
