@@ -88,11 +88,25 @@ function onPath(name) {
   return (process.env.PATH ?? "").split(delimiter).map((dir) => resolve(dir || ".", name)).find(isExecutableFile);
 }
 
+function miseResolved(shimReal, name) {
+  if (basename(shimReal) !== "mise") return null;
+  const run = spawnSync(shimReal, ["which", name], { encoding: "utf8", timeout: 10_000 });
+  const path = run.status === 0 ? run.stdout.trim() : "";
+  try {
+    return path ? realpathSync(path) : null;
+  } catch {
+    return null;
+  }
+}
+
 function piShadow(homeDir) {
   const managed = join(homeDir, ".local/bin/pi");
   if (!isExecutableFile(managed)) return 0;
   const first = onPath("pi");
-  if (!first || realpathSync(first) === realpathSync(managed)) return 0;
+  if (!first) return 0;
+  const firstReal = realpathSync(first);
+  const managedReal = realpathSync(managed);
+  if (firstReal === managedReal || firstReal === miseResolved(managedReal, "pi")) return 0;
   emit("SHADOWED", `pi ${first} runs before ${managed}; remove it or put $HOME/.local/bin first on PATH`);
   return 1;
 }

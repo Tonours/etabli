@@ -659,6 +659,31 @@ grep -Fq "cwd-pi/pi runs before" "$TMP_DIR/pi-empty-entry.out" || {
   exit 1
 }
 
+mkdir -p "$TMP_DIR/mise-bin" "$TMP_DIR/mise-shims" "$TMP_DIR/mise-install"
+printf '#!/bin/sh\n[ "$1 $2" = "which pi" ] && cat "%s"\n' "$TMP_DIR/mise-which" >"$TMP_DIR/mise-bin/mise"
+printf '#!/bin/sh\n' >"$TMP_DIR/mise-install/pi"
+chmod +x "$TMP_DIR/mise-bin/mise" "$TMP_DIR/mise-install/pi"
+ln -s "$TMP_DIR/mise-bin/mise" "$TMP_DIR/mise-shims/pi"
+mv "$HOME_DIR/.local/bin/pi" "$TMP_DIR/managed-pi-stub"
+ln -s "$TMP_DIR/mise-shims/pi" "$HOME_DIR/.local/bin/pi"
+printf '%s\n' "$TMP_DIR/mise-install/pi" >"$TMP_DIR/mise-which"
+if ! pi_check "$HOME_DIR" "$TMP_DIR/mise-install:$HOME_DIR/.local/bin:$PATH" >"$TMP_DIR/pi-mise.out" 2>&1; then
+  printf 'check reported the pi a mise shim resolves to as shadowing it:\n' >&2
+  cat "$TMP_DIR/pi-mise.out" >&2
+  exit 1
+fi
+printf '%s\n' "$TMP_DIR/shadow-bin/pi" >"$TMP_DIR/mise-which"
+if pi_check "$HOME_DIR" "$TMP_DIR/mise-install:$HOME_DIR/.local/bin:$PATH" >"$TMP_DIR/pi-mise-other.out" 2>&1; then
+  printf 'check passed with a pi other than the one the mise shim resolves to\n' >&2
+  exit 1
+fi
+grep -Fq "SHADOWED       pi $TMP_DIR/mise-install/pi runs before" "$TMP_DIR/pi-mise-other.out" || {
+  cat "$TMP_DIR/pi-mise-other.out" >&2
+  exit 1
+}
+rm "$HOME_DIR/.local/bin/pi"
+mv "$TMP_DIR/managed-pi-stub" "$HOME_DIR/.local/bin/pi"
+
 # Check mode on a live home also runs the skill-load checks: healthy links with
 # invalid skill governance must fail, aggregated into the Summary line.
 LIVE_HOME="$TMP_DIR/live-home"
