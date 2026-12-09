@@ -49,7 +49,7 @@ if (toolName === "Bash" && command !== "") {
 	}
 	if (!readOnly) {
 		deny(
-			"This agent is read-only. Use Read/Grep/Glob or a proven read-only Bash/Git command; return to the parent for mutations and validation runs.",
+			"This agent is read-only. Use Read, rg or grep, sed -n N,Mp, or another proven read-only Bash/Git command; return to the parent for mutations and validation runs.",
 		);
 	}
 }

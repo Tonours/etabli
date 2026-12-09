@@ -22,6 +22,18 @@ assert_contains() {
 	esac
 }
 
+assert_not_contains() {
+	local text="$1"
+	local needle="$2"
+
+	case "$text" in
+	*"$needle"*)
+		printf 'expected output not to contain: %s\noutput was:\n%s\n' "$needle" "$text" >&2
+		exit 1
+		;;
+	esac
+}
+
 assert_empty() {
 	local text="$1"
 	local label="$2"
@@ -56,8 +68,13 @@ readonly_mutation_output="$(
 		node "$ROOT_DIR/claude/hooks/read-only-agent-guard.mjs"
 )"
 assert_contains "$readonly_mutation_output" '"permissionDecision":"deny"'
-assert_contains "$readonly_mutation_output" 'agent is read-only'
+assert_contains "$readonly_mutation_output" '"permissionDecisionReason":"This agent is read-only'
 assert_contains "$readonly_mutation_output" 'return to the parent'
+assert_contains "$readonly_mutation_output" 'Read'
+assert_contains "$readonly_mutation_output" 'rg or grep'
+assert_contains "$readonly_mutation_output" 'sed -n N,Mp'
+assert_not_contains "$readonly_mutation_output" 'Grep'
+assert_not_contains "$readonly_mutation_output" 'Glob'
 
 readonly_cases="$TMP_DIR/readonly-cases"
 readonly_case_count=0
