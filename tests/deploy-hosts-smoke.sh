@@ -33,19 +33,23 @@ git -C "$TMP_DIR/local" add -A
 git -C "$TMP_DIR/local" commit -q -m "chore: seed"
 git -C "$TMP_DIR/local" push -q origin main
 
-for host in ok wrong dirty ahead branch checkfail relative port pathlike; do
+for host in ok wrong dirty untracked clobber ahead branch checkfail relative port pathlike; do
 	git clone -q "$URL" "$TMP_DIR/$host" 2>/dev/null
 done
 git -C "$TMP_DIR/relative" remote set-url origin acme/etabli
 git -C "$TMP_DIR/port" remote set-url origin ssh://git@github.com:22/acme/etabli.git
 git -C "$TMP_DIR/pathlike" remote set-url origin github.com/acme/etabli
 git -C "$TMP_DIR/wrong" remote set-url origin git@github.com:other/etabli.git
-printf 'x\n' >"$TMP_DIR/dirty/stray.txt"
+printf 'x\n' >>"$TMP_DIR/dirty/.gitignore"
+printf 'x\n' >"$TMP_DIR/untracked/stray.txt"
+printf 'mine\n' >"$TMP_DIR/clobber/new.txt"
 git -C "$TMP_DIR/ahead" commit -q --allow-empty -m "chore: local only"
 git -C "$TMP_DIR/branch" checkout -q -b feature
 touch "$TMP_DIR/checkfail/.fail-check"
 
-git -C "$TMP_DIR/local" commit -q --allow-empty -m "feat: new"
+printf 'new\n' >"$TMP_DIR/local/new.txt"
+git -C "$TMP_DIR/local" add new.txt
+git -C "$TMP_DIR/local" commit -q -m "feat: new"
 git -C "$TMP_DIR/local" push -q origin main
 SHA=$(git -C "$TMP_DIR/local" rev-parse HEAD)
 ! git -C "$TMP_DIR/ok" cat-file -e "$SHA^{commit}" 2>/dev/null || fail "ok fixture must lack the approved SHA before the fetch"
@@ -79,7 +83,7 @@ export PATH="$TMP_DIR/bin:$PATH" SSH_LOG="$TMP_DIR/ssh.log"
 hosts="$TMP_DIR/hosts"
 {
 	printf '# fixture hosts\n\n'
-	for host in ok wrong dirty ahead branch checkfail relative port pathlike; do printf '%s %s\n' "$host" "$TMP_DIR/$host"; done
+	for host in ok wrong dirty untracked clobber ahead branch checkfail relative port pathlike; do printf '%s %s\n' "$host" "$TMP_DIR/$host"; done
 	printf 'down %s\n' "$TMP_DIR/nowhere"
 } >"$hosts"
 
@@ -92,6 +96,8 @@ expect() {
 expect ok "ok ${SHA:0:12}"
 expect wrong "refused: origin git@github.com:other/etabli.git"
 expect dirty "refused: checkout has uncommitted changes"
+expect untracked "ok ${SHA:0:12}"
+expect clobber "refused: fast-forward to $SHA refused"
 expect ahead "refused: checkout HEAD is ahead of or diverged"
 expect branch "refused: checkout is on feature"
 expect checkfail "failed: deploy-agent-workflow --check"
@@ -100,8 +106,10 @@ expect relative "refused: origin acme/etabli is not a github.com URL"
 expect port "ok ${SHA:0:12}"
 expect pathlike "refused: origin github.com/acme/etabli is not a github.com URL"
 [ "$(git -C "$TMP_DIR/ok" rev-parse HEAD)" = "$SHA" ] || fail "ok host must sit on the approved SHA"
+[ "$(cat "$TMP_DIR/untracked/stray.txt")" = x ] || fail "an untracked file must survive the deploy"
+[ "$(cat "$TMP_DIR/clobber/new.txt")" = mine ] || fail "an untracked file in the way must stay untouched"
 [ "$(cat "$TMP_DIR/ok/.deploy-calls")" = "$(printf -- '--apply\n--check')" ] || fail "ok host must run --apply then --check"
-for host in wrong dirty ahead branch relative pathlike; do
+for host in wrong dirty clobber ahead branch relative pathlike; do
 	[ ! -e "$TMP_DIR/$host/.deploy-calls" ] || fail "refused host $host must not run deploy-agent-workflow"
 done
 
