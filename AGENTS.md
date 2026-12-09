@@ -54,7 +54,8 @@ Full layout, scopes and managed surfaces: `docs/symlink-layout.md`.
   subsystem is built.
 - A new subsystem's ADR records a review date; still unused at that date, it is
   deleted.
-- ADR-0046 exempts only `durable/` from prior measurement and review-date deletion.
+- ADR-0046 reviews `durable/` on 2027-01-18 and freezes its new feature
+  slices until then (2026-12-09 amendment).
 - When deleting and adding both fix a problem, delete.
 
 ## Code
