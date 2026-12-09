@@ -53,3 +53,10 @@ writer's backup.
 - Review date: 2026-12-08. The whole list is deleted if an entry had to be
   struck to get work done, or if the 7-day audit shows a `cli` first-turn
   drop under 12k tokens.
+
+## Amendment (2026-12-09): Artifact allowed
+
+The owner struck `Artifact` from the fragment to use the tool; the other
+five entries stay. It stays on the writer allowlist so the fragment can
+add it back. Per the review rule above, an entry struck to get work done
+puts the whole list up for deletion; that is a separate owner decision.
