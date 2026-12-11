@@ -95,7 +95,7 @@ recur under these controls.
 | Surface | Observed effect | Proof to rerun |
 | --- | --- | --- |
 | Claude Code | Reviewer Bash wiring requires a short hook timeout and failure blocking. The guard admits known read-only commands and denies a fixture write. | `bash tests/claude-agents-smoke.sh`, `bash tests/claude-hooks-smoke.sh`, then send a JSON event for `git status --short` and one for `touch fixture.txt` to `node claude/hooks/read-only-agent-guard.mjs`. Expect no denial for the first, and a deny decision for the second. |
-| Pi | PR body and edit extensions check their own entry points. Subagent tests exercise tool and process setup. | `bun test pi/extensions/__tests__/{pr-body-guard,no-comments-extension,subagents}.test.ts` from the repo with frozen Pi dependencies. |
+| Pi | PR body and edit extensions check their own entry points. | `bun test pi/extensions/__tests__/{pr-body-guard,no-comments-extension}.test.ts` from the repo with frozen Pi dependencies. |
 | Codex | A caller-selected read-only sandbox admits a read and denies a local write. The PR body rule is part of the adapter's instructions. | In a disposable directory containing `fixture`, use `codex sandbox -c 'sandbox_mode="read-only"' -- cat fixture`. Repeat with a command writing to that file and require a nonzero exit and identical content. Use the shared body validator fixtures for the PR rule. |
 
 Prefer the checks exercised by the expected entry point. When diagnosing a

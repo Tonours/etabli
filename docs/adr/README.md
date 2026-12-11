@@ -59,3 +59,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0055](0055-nudge-batched-reads-with-a-context-only-hook.md) — Nudge batched reads with a context-only hook [accepted]
 - [0056](0056-accept-print-only-reads-in-the-read-only-agent-guard.md) — Accept print-only reads in the read-only agent guard [accepted]
 - [0057](0057-extract-durable-adapter-to-private-repo.md) — Extract the durable adapter to a private repository [accepted]
+- [0058](0058-retire-pi-subagents-and-workflow-tools.md) — Retire Pi `subagents.ts`, `workflow-tools.ts`, and `pi/agents/Explore.md` [accepted]

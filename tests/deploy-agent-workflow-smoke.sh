@@ -25,8 +25,9 @@ ln -s "$ROOT_DIR/claude/scopes/shared/commands/plan-loop.md" "$HOME_DIR/.claude/
 ln -s "$ROOT_DIR/pi/skills/retired-skill" "$HOME_DIR/.claude/skills/retired-skill"
 ln -s "$ROOT_DIR/claude/scopes/shared/skills/adr" "$HOME_DIR/.claude/skills/adr"
 ln -s "$TMP_DIR/external-skill" "$HOME_DIR/.claude/skills/pr"
-mkdir -p "$HOME_DIR/.pi/agent/skills"
+mkdir -p "$HOME_DIR/.pi/agent/skills" "$HOME_DIR/.pi/agent/agents"
 ln -s "$ROOT_DIR/pi/skills/verify" "$HOME_DIR/.pi/agent/skills/verify"
+ln -s "$ROOT_DIR/pi/agents/Explore.md" "$HOME_DIR/.pi/agent/agents/Explore.md"
 # Codex home: the live layout (adapter as a relative link to a real file in
 # skills/), a personal folder on a catalog name, a hidden folder, foreign links.
 mkdir -p "$HOME_DIR/.codex/skills/personal-codex" "$HOME_DIR/.codex/skills/linear-ticket-create" "$HOME_DIR/.codex/skills/.system"
@@ -375,7 +376,7 @@ assert_link "$HOME_DIR/.pi/scripts" "$ROOT_DIR/scripts"
 assert_link "$HOME_DIR/.pi/workflow" "$ROOT_DIR/workflow"
 assert_link "$HOME_DIR/.pi/agent/extensions" "$ROOT_DIR/pi/extensions"
 assert_absent "$HOME_DIR/.pi/agent/subagents.json"
-assert_link "$HOME_DIR/.pi/agent/agents/Explore.md" "$ROOT_DIR/pi/agents/Explore.md"
+assert_absent "$HOME_DIR/.pi/agent/agents/Explore.md"
 assert_link "$HOME_DIR/.pi/agent/skills/plan-loop" "$ROOT_DIR/skills/shared/plan-loop"
 assert_link "$HOME_DIR/.pi/agent/skills/pr" "$ROOT_DIR/skills/shared/pr"
 assert_absent "$HOME_DIR/.pi/agent/skills/verify"
@@ -521,6 +522,42 @@ grep -Fq 'Codex AGENTS.md missing' "$TMP_DIR/codex-drift.out" && grep -Fq 'Codex
   exit 1
 }
 ETABLI_SKIP_LIVE_CHECKS=1 "$DEPLOY_SCRIPT" --apply --home "$HOME_DIR" >/dev/null
+
+ln -s "$ROOT_DIR/pi/agents/Explore.md" "$HOME_DIR/.pi/agent/agents/Explore.md"
+if ETABLI_SKIP_LIVE_CHECKS=1 "$DEPLOY_SCRIPT" --check --home "$HOME_DIR" >"$TMP_DIR/explore-drift.out" 2>&1; then
+  printf 'check mode passed with retired Explore.md symlink\n' >&2
+  exit 1
+fi
+grep -Fq 'retired Pi agent Explore.md' "$TMP_DIR/explore-drift.out" || {
+  printf 'check mode did not report retired Pi agent Explore.md:\n' >&2
+  cat "$TMP_DIR/explore-drift.out" >&2
+  exit 1
+}
+assert_link "$HOME_DIR/.pi/agent/agents/Explore.md" "$ROOT_DIR/pi/agents/Explore.md"
+ETABLI_SKIP_LIVE_CHECKS=1 "$DEPLOY_SCRIPT" --apply --home "$HOME_DIR" >/dev/null
+assert_absent "$HOME_DIR/.pi/agent/agents/Explore.md"
+
+EXPLORE_PERSONAL_HOME="$TMP_DIR/explore-personal-home"
+mkdir -p "$EXPLORE_PERSONAL_HOME/.pi/agent/agents"
+printf 'personal explore agent\n' >"$EXPLORE_PERSONAL_HOME/.pi/agent/agents/Explore.md"
+ETABLI_SKIP_LIVE_CHECKS=1 "$DEPLOY_SCRIPT" --apply --home "$EXPLORE_PERSONAL_HOME" >/dev/null
+assert_file "$EXPLORE_PERSONAL_HOME/.pi/agent/agents/Explore.md"
+if [ -L "$EXPLORE_PERSONAL_HOME/.pi/agent/agents/Explore.md" ]; then
+  printf 'deploy replaced personal Explore.md with a symlink\n' >&2
+  exit 1
+fi
+[ "$(cat "$EXPLORE_PERSONAL_HOME/.pi/agent/agents/Explore.md")" = "personal explore agent" ] || {
+  printf 'deploy mutated personal non-managed Explore.md\n' >&2
+  exit 1
+}
+ETABLI_SKIP_LIVE_CHECKS=1 "$DEPLOY_SCRIPT" --check --home "$EXPLORE_PERSONAL_HOME" >/dev/null
+
+EXPLORE_FOREIGN_HOME="$TMP_DIR/explore-foreign-home"
+mkdir -p "$EXPLORE_FOREIGN_HOME/.pi/agent/agents"
+ln -s "$TMP_DIR/personal-agents/personal.md" "$EXPLORE_FOREIGN_HOME/.pi/agent/agents/Explore.md"
+ETABLI_SKIP_LIVE_CHECKS=1 "$DEPLOY_SCRIPT" --apply --home "$EXPLORE_FOREIGN_HOME" >/dev/null
+assert_link "$EXPLORE_FOREIGN_HOME/.pi/agent/agents/Explore.md" "$TMP_DIR/personal-agents/personal.md"
+ETABLI_SKIP_LIVE_CHECKS=1 "$DEPLOY_SCRIPT" --check --home "$EXPLORE_FOREIGN_HOME" >/dev/null
 
 wait "$DRY_RUN_PID"
 if [ -e "$DRY_HOME_DIR" ]; then
