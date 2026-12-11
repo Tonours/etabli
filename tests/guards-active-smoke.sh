@@ -232,7 +232,7 @@ node -e '
 const s = require(process.argv[1]);
 const cmds = [];
 for (const groups of Object.values(s.hooks)) for (const g of groups) for (const h of g.hooks || []) cmds.push(h.command);
-for (const want of ["no-comments-guard.mjs", "pr-body-guard.mjs", "batch-reads-nudge.mjs"]) {
+for (const want of ["no-comments-guard.mjs", "pr-body-guard.mjs"]) {
   if (!cmds.some((c) => c.includes(want))) { console.error("missing " + want); process.exit(1); }
 }' "$MG_HOME/.claude/settings.json" || fail "merged settings lack fragment hooks"
 node -e '
@@ -285,6 +285,28 @@ CLAUDE_CONFIG_DIR="$CONFIG_DIR_HOME/relocated" "$MERGE" >/dev/null || fail "merg
 if grep -q "proof-shadow" "$CONFIG_DIR_HOME/relocated/settings.json"; then
   fail "merge ignored CLAUDE_CONFIG_DIR"
 fi
+
+NUDGE_RETIRED_HOME="$TMP_DIR/nudge-retired-home"
+mkdir -p "$NUDGE_RETIRED_HOME/.claude/hooks"
+ln -s "$ROOT_DIR/claude/hooks/no-comments-guard.mjs" "$NUDGE_RETIRED_HOME/.claude/hooks/no-comments-guard.mjs"
+ln -s "$ROOT_DIR/claude/hooks/pr-body-guard.mjs" "$NUDGE_RETIRED_HOME/.claude/hooks/pr-body-guard.mjs"
+printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"Write|Edit|MultiEdit","hooks":[{"type":"command","command":"node \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/no-comments-guard.mjs\"","timeout":5}]},{"matcher":"Bash","hooks":[{"type":"command","command":"node \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/pr-body-guard.mjs\"","timeout":5},{"type":"command","command":"my-custom-hook","timeout":5}]},{"matcher":"*","hooks":[{"type":"command","command":"node \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/batch-reads-nudge.mjs\"","timeout":5}]}]}}' \
+  >"$NUDGE_RETIRED_HOME/.claude/settings.json"
+if "$HCHECK" --home "$NUDGE_RETIRED_HOME" >"$TMP_DIR/nudge-check-out.txt" 2>&1; then
+  fail "hooks check must fail while batch-reads-nudge.mjs is wired"
+fi
+grep -q "retired hook still wired: PreToolUse/\*" "$TMP_DIR/nudge-check-out.txt" || fail "batch-reads-nudge retired failure unexplained"
+"$MERGE" --home "$NUDGE_RETIRED_HOME" >/dev/null || fail "merge failed while retiring batch-reads-nudge.mjs"
+node -e '
+const s = require(process.argv[1]);
+const groups = s.hooks && s.hooks.PreToolUse || [];
+if (groups.some((g) => g.matcher === "*")) { console.error("emptied * group remained"); process.exit(1); }
+const cmds = groups.flatMap((g) => (g.hooks || []).map((h) => h.command));
+if (cmds.some((c) => c.includes("batch-reads-nudge.mjs"))) { console.error("batch-reads-nudge remained"); process.exit(1); }
+for (const keep of ["no-comments-guard.mjs", "pr-body-guard.mjs", "my-custom-hook"]) {
+  if (!cmds.some((c) => c.includes(keep))) { console.error("missing kept hook " + keep); process.exit(1); }
+}' "$NUDGE_RETIRED_HOME/.claude/settings.json" || fail "batch-reads-nudge retirement altered unexpected hooks"
+"$HCHECK" --home "$NUDGE_RETIRED_HOME" >/dev/null || fail "hooks check failed after retiring batch-reads-nudge.mjs"
 
 BAD_HOME="$TMP_DIR/bad-home"
 mkdir -p "$BAD_HOME/.claude"
