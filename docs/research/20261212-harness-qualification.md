@@ -75,7 +75,7 @@ The [November rollout](../plan/20261120-token-usage-levers.md) covered gromarchy
 
 ### Reconstructed windows on gromarchy
 
-The original private November 20 audit was unavailable. I replayed [the current audit](../../scripts/claude-usage-audit) on retained files in seven-day UTC windows, excluding the end date. For this replay only, I set the script's clock to midnight on each end date and replaced its one-hour future tolerance with a strict upper bound. The November 21 deployment falls between the first two windows. The figures describe the retained workload across projects. They cannot establish a saving per completed task.
+The original private November 20 audit was unavailable. I replayed [the current audit](../../scripts/claude-usage-audit) on retained files for the seven-day UTC periods below. Both dates in each row are inclusive. For this replay only, I set the audit clock to 00:00 UTC on the following day (November 20, November 29 and December 11, respectively) and excluded timestamps at or after that instant, removing the usual one-hour tolerance. The November 21 deployment falls between the first two windows. The figures describe the retained workload across projects. They cannot establish a saving per completed task.
 
 | UTC window in 2026 | Days represented | Main sessions | Assistant turns | Bash results over 15k chars / all Bash results | Auto compactions | Main turns over 200k | Input cache read |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
