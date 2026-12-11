@@ -1438,6 +1438,14 @@ describe("pi-agent-settings-sync", () => {
       JSON.stringify({ defaultTools: ["  "] }),
       JSON.stringify({ extensions: "-builtin:mcp" }),
       JSON.stringify({ extensions: [null] }),
+      JSON.stringify({ codemode: null }),
+      JSON.stringify({ codemode: [] }),
+      JSON.stringify({ codemode: "only" }),
+      JSON.stringify({ codemode: { mode: 1 } }),
+      JSON.stringify({ codemode: { mode: null } }),
+      JSON.stringify({ defaultThinkingLevel: 1 }),
+      JSON.stringify({ defaultThinkingLevel: null }),
+      JSON.stringify({ defaultThinkingLevel: [] }),
     ];
     for (const [index, raw] of badLocals.entries()) {
       const file = writeJson(`bad-local-${index}.json`, raw);
@@ -1468,6 +1476,15 @@ describe("pi-agent-settings-sync", () => {
       JSON.stringify({ ...trackedBase, defaultTools: [1] }),
       JSON.stringify({ ...trackedBase, extensions: "-builtin:mcp" }),
       JSON.stringify({ ...trackedBase, extensions: [42] }),
+      JSON.stringify({ ...trackedBase, codemode: null }),
+      JSON.stringify({ ...trackedBase, codemode: [] }),
+      JSON.stringify({ ...trackedBase, codemode: "only" }),
+      JSON.stringify({ ...trackedBase, codemode: {} }),
+      JSON.stringify({ ...trackedBase, codemode: { mode: "off" } }),
+      JSON.stringify({ ...trackedBase, codemode: { mode: 1 } }),
+      JSON.stringify({ ...trackedBase, defaultThinkingLevel: "turbo" }),
+      JSON.stringify({ ...trackedBase, defaultThinkingLevel: 1 }),
+      JSON.stringify({ ...trackedBase, defaultThinkingLevel: null }),
     ];
     for (const [index, raw] of badTrackedPayloads.entries()) {
       const local = writeJson(`good-local-${index}.json`, { packages: [] });
@@ -1600,5 +1617,179 @@ describe("pi-agent-settings-sync", () => {
     assert.deepEqual(JSON.parse(readFileSync(dangling, "utf8")).enabledModels, ["zai/glm-5.3-flash", "zai/glm-5.4"]);
     const danglingCheck = runSync(dangling, trackedWithMissingDefault, "1", "smoke", "check");
     assert.equal(danglingCheck.status, 0, danglingCheck.stdout + danglingCheck.stderr);
+  });
+
+  test("converges codemode.mode and defaultThinkingLevel across deploy, check, dry-run, and managed modes", () => {
+    const fresh = join(tmp, "codemode-fresh/settings.json");
+    const freshApply = runSync(fresh, trackedDefault, "0", "smoke", "managed");
+    assert.equal(freshApply.status, 0, freshApply.stderr);
+    const freshParsed = JSON.parse(readFileSync(fresh, "utf8"));
+    assert.deepEqual(freshParsed.codemode, { mode: "only" });
+    assert.equal(freshParsed.defaultThinkingLevel, "low");
+    assert.equal(runSync(fresh, trackedDefault, "1", "smoke", "check").status, 0);
+
+    const existing = writeJson("codemode-existing.json", {
+      packages: [],
+      defaultProvider: "custom",
+      defaultModel: "personal-1",
+      defaultThinkingLevel: "xhigh",
+      codemode: { mode: "on", inlineBudget: 4096 },
+    });
+    const beforeExisting = readFileSync(existing, "utf8");
+    const dry = runSync(existing, trackedDefault, "1", "dry");
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stdout, /WOULD_SYNC.*set codemode\.mode=only.*set defaultThinkingLevel=low/);
+    assert.equal(readFileSync(existing, "utf8"), beforeExisting);
+    assert.equal(readdirSync(tmp).filter((n) => n.startsWith("codemode-existing.json.bak.")).length, 0);
+
+    const drift = runSync(existing, trackedDefault, "1", "chk", "check");
+    assert.equal(drift.status, 1);
+    assert.match(drift.stdout, /^DRIFT.*set codemode\.mode=only.*set defaultThinkingLevel=low/);
+    assert.equal(readFileSync(existing, "utf8"), beforeExisting);
+    assert.equal(readdirSync(tmp).filter((n) => n.startsWith("codemode-existing.json.bak.")).length, 0);
+
+    const applied = runSync(existing, trackedDefault, "0", "apply1");
+    assert.equal(applied.status, 0, applied.stderr);
+    const parsedExisting = JSON.parse(readFileSync(existing, "utf8"));
+    assert.deepEqual(parsedExisting.codemode, { mode: "only", inlineBudget: 4096 });
+    assert.equal(parsedExisting.defaultThinkingLevel, "low");
+    assert.equal(parsedExisting.defaultProvider, "custom");
+    assert.equal(parsedExisting.defaultModel, "personal-1");
+    assert.equal(readdirSync(tmp).filter((n) => n.startsWith("codemode-existing.json.bak.")).length, 1);
+
+    const second = runSync(existing, trackedDefault, "0", "apply2");
+    assert.equal(second.status, 0, second.stderr);
+    assert.match(second.stdout, /^OK /);
+    assert.equal(readdirSync(tmp).filter((n) => n.startsWith("codemode-existing.json.bak.")).length, 1);
+    assert.equal(runSync(existing, trackedDefault, "1", "chk2", "check").status, 0);
+
+    const unknownStrings = writeJson("codemode-unknown-str.json", {
+      packages: [],
+      defaultThinkingLevel: "legacy-level",
+      codemode: { mode: "legacy-mode", inlineBudget: 2048 },
+    });
+    assert.equal(runSync(unknownStrings).status, 0);
+    const parsedUnknown = JSON.parse(readFileSync(unknownStrings, "utf8"));
+    assert.deepEqual(parsedUnknown.codemode, { mode: "only", inlineBudget: 2048 });
+    assert.equal(parsedUnknown.defaultThinkingLevel, "low");
+
+    const optOut = writeJson("codemode-optout.json", { packages: [], defaultTools: ["-codemode"], codemode: { mode: "on" } });
+    assert.equal(runSync(optOut).status, 0);
+    const parsedOptOut = JSON.parse(readFileSync(optOut, "utf8"));
+    assert.deepEqual(parsedOptOut.defaultTools, ["-codemode"]);
+    assert.deepEqual(parsedOptOut.codemode, { mode: "on" });
+    assert.equal(parsedOptOut.defaultThinkingLevel, "low");
+    assert.equal(runSync(optOut, trackedDefault, "1", "optchk", "check").status, 0);
+
+    const postDeployOptOut = writeJson("codemode-post-optout.json", {
+      packages: [],
+      defaultTools: ["-codemode"],
+      codemode: { mode: "only", inlineBudget: 4096 },
+    });
+    assert.equal(runSync(postDeployOptOut).status, 0);
+    const parsedPostOptOut = JSON.parse(readFileSync(postDeployOptOut, "utf8"));
+    assert.deepEqual(parsedPostOptOut.codemode, { inlineBudget: 4096 });
+    assert.equal(runSync(postDeployOptOut, trackedDefault, "1", "postchk", "check").status, 0);
+
+    const postDeployOptOutClean = writeJson("codemode-post-optout-clean.json", {
+      packages: [],
+      defaultTools: ["-codemode"],
+      codemode: { mode: "only" },
+    });
+    assert.equal(runSync(postDeployOptOutClean).status, 0);
+    const parsedPostOptOutClean = JSON.parse(readFileSync(postDeployOptOutClean, "utf8"));
+    assert.equal(Object.hasOwn(parsedPostOptOutClean, "codemode"), false);
+    assert.equal(runSync(postDeployOptOutClean, trackedDefault, "1", "postcleanchk", "check").status, 0);
+
+    const reEnabled = writeJson("codemode-reenabled.json", {
+      packages: [],
+      defaultTools: ["-codemode", "+codemode"],
+      codemode: { mode: "on" },
+    });
+    assert.equal(runSync(reEnabled).status, 0);
+    assert.deepEqual(JSON.parse(readFileSync(reEnabled, "utf8")).codemode, { mode: "only" });
+
+    const laterOptOut = writeJson("codemode-later-optout.json", {
+      packages: [],
+      defaultTools: ["+codemode", "-codemode"],
+      codemode: { mode: "only" },
+    });
+    assert.equal(runSync(laterOptOut).status, 0);
+    assert.equal(Object.hasOwn(JSON.parse(readFileSync(laterOptOut, "utf8")), "codemode"), false);
+
+    const mixedPlainOptOut = writeJson("codemode-mixed-plain-optout.json", {
+      packages: [],
+      defaultTools: ["read", "-codemode", "codemode"],
+      codemode: { mode: "only" },
+    });
+    assert.equal(runSync(mixedPlainOptOut).status, 0);
+    assert.equal(Object.hasOwn(JSON.parse(readFileSync(mixedPlainOptOut, "utf8")), "codemode"), false);
+    assert.equal(runSync(mixedPlainOptOut, trackedDefault, "1", "mixchk", "check").status, 0);
+
+    const emptyTools = writeJson("codemode-empty.json", { packages: [], defaultTools: [] });
+    assert.equal(runSync(emptyTools).status, 0);
+    const parsedEmpty = JSON.parse(readFileSync(emptyTools, "utf8"));
+    assert.deepEqual(parsedEmpty.defaultTools, []);
+    assert.equal(parsedEmpty.codemode, undefined);
+    assert.equal(parsedEmpty.defaultThinkingLevel, "low");
+    assert.equal(runSync(emptyTools, trackedDefault, "1", "empchk", "check").status, 0);
+
+    const trackedAlt = writeJson("tracked-alt.json", {
+      ...JSON.parse(readFileSync(trackedDefault, "utf8")),
+      codemode: { mode: "on" },
+      defaultThinkingLevel: "high",
+    });
+    const altLocal = writeJson("alt-local.json", { packages: [], codemode: { mode: "only" }, defaultThinkingLevel: "low" });
+    assert.equal(runSync(altLocal, trackedAlt).status, 0);
+    const parsedAlt = JSON.parse(readFileSync(altLocal, "utf8"));
+    assert.deepEqual(parsedAlt.codemode, { mode: "on" });
+    assert.equal(parsedAlt.defaultThinkingLevel, "high");
+
+    const trackedUnset = writeJson("tracked-unset.json", {
+      packages: [],
+      enabledModels: ["zai/glm-5.4"],
+      defaultProvider: "zai",
+      defaultModel: "glm-5.4",
+      skills: ["!deslop"],
+      defaultTools: ["+codemode"],
+    });
+    const keepLocal = writeJson("keep-local.json", { packages: [], codemode: { mode: "on" }, defaultThinkingLevel: "high" });
+    assert.equal(runSync(keepLocal, trackedUnset).status, 0);
+    const parsedKeep = JSON.parse(readFileSync(keepLocal, "utf8"));
+    assert.deepEqual(parsedKeep.codemode, { mode: "on" });
+    assert.equal(parsedKeep.defaultThinkingLevel, "high");
+
+    const linkTarget = writeJson("codemode-link-target.json", {
+      packages: [],
+      defaultProvider: "custom",
+      defaultModel: "personal-2",
+      defaultThinkingLevel: "high",
+      codemode: { mode: "on", inlineBudget: 1024 },
+    });
+    const linkPath = join(tmp, "codemode-managed-link.json");
+    symlinkSync(linkTarget, linkPath);
+    const linkDry = runSync(linkPath, trackedDefault, "1", "migdry", "managed");
+    assert.equal(linkDry.status, 0, linkDry.stderr);
+    assert.match(linkDry.stdout, /WOULD_MIGRATE\s+Pi agent settings symlink to local file/);
+    assert.equal(lstatSync(linkPath).isSymbolicLink(), true);
+
+    const migrated = runSync(linkPath, trackedDefault, "0", "mig", "managed");
+    assert.equal(migrated.status, 0, migrated.stderr);
+    assert.equal(lstatSync(linkPath).isFile(), true);
+    assert.equal(lstatSync(linkPath).mode & 0o777, 0o600);
+    const parsedMigrated = JSON.parse(readFileSync(linkPath, "utf8"));
+    assert.deepEqual(parsedMigrated.codemode, { mode: "only", inlineBudget: 1024 });
+    assert.equal(parsedMigrated.defaultThinkingLevel, "low");
+    assert.equal(parsedMigrated.defaultProvider, "custom");
+    assert.equal(parsedMigrated.defaultModel, "personal-2");
+    assert.equal(runSync(linkPath, trackedDefault, "1", "migchk", "check").status, 0);
+
+    const badLinkTarget = writeJson("codemode-bad-link-target.json", { packages: [], codemode: "only" });
+    const badLinkPath = join(tmp, "codemode-bad-managed-link.json");
+    symlinkSync(badLinkTarget, badLinkPath);
+    const badLinkRun = runSync(badLinkPath, trackedDefault, "0", "badmig", "managed");
+    assert.equal(badLinkRun.status, 1);
+    assert.match(badLinkRun.stderr, /local settings codemode must be an object/);
+    assert.equal(lstatSync(badLinkPath).isSymbolicLink(), true);
   });
 });
