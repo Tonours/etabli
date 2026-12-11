@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded by ADR-0060
+superseded_by: ADR-0060
 date: 2026-12-04
 tags: [hooks, tokens, claude]
 affected_components: [claude/hooks/batch-reads-nudge.mjs, workflow/runtime/batch-reads-nudge.mjs, claude/settings.workflow-hooks.json, claude/README.md]
