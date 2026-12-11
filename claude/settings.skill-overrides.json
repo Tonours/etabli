@@ -4,15 +4,6 @@
     "pr": ""
   },
   "autoMemoryEnabled": false,
-  "permissions": {
-    "deny": [
-      "SendFeedback",
-      "ShareOnboardingGuide",
-      "Agent(Explore)",
-      "Agent(Plan)",
-      "Agent(statusline-setup)"
-    ]
-  },
   "promptSuggestionEnabled": false,
   "awaySummaryEnabled": false,
   "env": {

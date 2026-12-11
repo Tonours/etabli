@@ -752,7 +752,6 @@ describe("settings writes", () => {
 describe("Claude managed env", () => {
   const sync = fileURLToPath(new URL("../scripts/lib/claude-settings-sync.mjs", import.meta.url));
   const secret = "SYNTHETIC_PRIVATE_VALUE_NEVER_LOG";
-  const trackedDeny = ["SendFeedback", "ShareOnboardingGuide", "Agent(Explore)", "Agent(Plan)", "Agent(statusline-setup)"];
   function fixture(env, local = { skillOverrides: {} }) {
     const bin = join(tmp, "bin");
     mkdirSync(bin, { recursive: true });
@@ -820,7 +819,7 @@ describe("Claude managed env", () => {
     assert.equal(settings.autoCompactWindow, 200000);
     assert.equal(settings.bashOutputMaxChars, 15000);
     assert.equal(settings.skillListingMaxDescChars, 400);
-    assert.deepEqual(settings.permissions, { deny: trackedDeny });
+    assert.equal(settings.permissions, undefined);
     for (const key of ["model", "effortLevel", "idleCompaction", "autoCompactEnabled"]) assert.equal(settings[key], undefined);
     assert.equal(lstatSync(f.settings).mode & 0o777, 0o600);
   });
@@ -828,7 +827,8 @@ describe("Claude managed env", () => {
     for (const extra of [
       { model: "haiku", env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "0" } },
       { env: { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "0" } },
-      ...["allow", "ask", "additionalDirectories"].map((key) => ({ permissions: { deny: ["Artifact"], [key]: ["Bash"] } })),
+      ...["allow", "ask", "additionalDirectories", "deny"].map((key) => ({ permissions: { [key]: ["Bash"] } })),
+      { permissions: { deny: ["SendFeedback"] } },
     ]) {
       const original = { skillOverrides: {}, env: { TOKEN: secret } };
       const f = fixture(undefined, original);
@@ -1067,21 +1067,20 @@ describe("Claude managed env", () => {
       assert.equal(existsSync(`${f.settings}.bak.first`), false);
     }
   });
-  test("permissions.deny merges by union, keeps local entries and keys, then settles", () => {
-    const original = { skillOverrides: {}, env: { TOKEN: secret }, permissions: { allow: ["Bash(ls:*)"], defaultMode: "default", deny: ["mcp__x", "Bash(rm:*)", "SendFeedback"] } };
-    const f = trackedFixture({ permissions: { deny: trackedDeny } }, original);
+  test("permissions.defaultMode merges while preserving local permissions keys and settles", () => {
+    const original = { skillOverrides: {}, env: { TOKEN: secret }, permissions: { allow: ["Bash(ls:*)"], deny: ["mcp__x", "Bash(rm:*)"] } };
+    const f = trackedFixture({ permissions: { defaultMode: "default" } }, original);
     const dry = f.run("dry", "1");
     assert.equal(dry.status, 0, dry.stderr);
-    assert.match(dry.stdout, /^WOULD_SYNC +Claude tracked settings.*0 skills, 5 settings keys/);
+    assert.match(dry.stdout, /^WOULD_SYNC +Claude tracked settings.*0 skills, 1 settings keys/);
     assert.deepEqual(JSON.parse(readFileSync(f.settings)), original);
     assert.equal(existsSync(`${f.settings}.bak.dry`), false);
     const first = f.run();
     assert.equal(first.status, 0, first.stderr);
-    assert.match(first.stdout, /SET +permissions\.deny \+= ShareOnboardingGuide\n/);
-    assert.doesNotMatch(first.stdout, /permissions\.deny \+= SendFeedback\n/);
-    assert.match(first.stdout, /0 skills, 5 settings keys/);
+    assert.match(first.stdout, /SET +permissions\.defaultMode -> default\n/);
+    assert.match(first.stdout, /0 skills, 1 settings keys/);
     assert.doesNotMatch(first.stdout + first.stderr, new RegExp(secret));
-    assert.deepEqual(JSON.parse(readFileSync(f.settings)), { ...original, permissions: { ...original.permissions, deny: ["mcp__x", "Bash(rm:*)", "SendFeedback", ...trackedDeny.slice(1)] } });
+    assert.deepEqual(JSON.parse(readFileSync(f.settings)), { ...original, permissions: { ...original.permissions, defaultMode: "default" } });
     assert.deepEqual(JSON.parse(readFileSync(`${f.settings}.bak.first`)), original);
     const bytes = readFileSync(f.settings, "utf8");
     const second = f.run("second");
@@ -1089,34 +1088,39 @@ describe("Claude managed env", () => {
     assert.match(second.stdout, /^OK +Claude tracked settings/);
     assert.equal(readFileSync(f.settings, "utf8"), bytes);
     assert.equal(existsSync(`${f.settings}.bak.second`), false);
+    const checkOk = f.run("checkok", "0", "check");
+    assert.equal(checkOk.status, 0, checkOk.stdout + checkOk.stderr);
+    writeFileSync(f.tracked, JSON.stringify({ skillOverrides: {}, permissions: { defaultMode: "plan" } }));
+    const drift = f.run("checkdrift", "0", "check");
+    assert.equal(drift.status, 1);
+    assert.match(drift.stdout, /^DRIFT/);
+    assert.equal(readFileSync(f.settings, "utf8"), bytes);
+    assert.equal(existsSync(`${f.settings}.bak.checkdrift`), false);
   });
-  test("refuses a tracked deny entry outside the allowlist or a malformed list before backup or write", () => {
-    for (const deny of [["Bash"], ["mcp__x"], ["Artifact", "Artifact"], ["Artifact", 1], "Artifact", [], null]) {
+  test("preserves local permissions.deny verbatim across real writes of other tracked keys", () => {
+    const original = { skillOverrides: {}, promptSuggestionEnabled: true, env: { TOKEN: secret }, permissions: { allow: ["Bash(ls:*)"], deny: ["mcp__x", "Bash(rm:*)"] } };
+    const f = trackedFixture({ promptSuggestionEnabled: false }, original);
+    const first = f.run();
+    assert.equal(first.status, 0, first.stderr);
+    assert.doesNotMatch(first.stdout + first.stderr, new RegExp(secret));
+    assert.deepEqual(JSON.parse(readFileSync(f.settings)), { ...original, promptSuggestionEnabled: false });
+    assert.deepEqual(JSON.parse(readFileSync(`${f.settings}.bak.first`)), original);
+  });
+  test("refuses tracked permissions.deny before backup or write", () => {
+    for (const deny of [["SendFeedback"], ["Artifact"], ["Bash"], [], null, "Artifact"]) {
       const f = trackedFixture({ permissions: { deny } }, { skillOverrides: {}, env: { TOKEN: secret } });
       const bytes = readFileSync(f.settings, "utf8");
       const child = f.run();
       assert.equal(child.status, 1, JSON.stringify(deny));
-      assert.match(child.stderr, /^claude-settings-sync: permissions\.deny/);
+      assert.match(child.stderr, /^claude-settings-sync: permissions\[deny\] is not allowed/);
       assert.doesNotMatch(child.stdout + child.stderr, new RegExp(secret));
       assert.equal(readFileSync(f.settings, "utf8"), bytes);
       assert.equal(existsSync(`${f.settings}.bak.first`), false);
     }
   });
-  test("check passes on a local deny superset and reports drift while a tracked entry is missing", () => {
-    const superset = trackedFixture({ permissions: { deny: trackedDeny } }, { skillOverrides: {}, permissions: { deny: ["Bash(rm:*)", ...[...trackedDeny].reverse()] } });
-    const pass = superset.run("check", "0", "check");
-    assert.equal(pass.status, 0, pass.stdout + pass.stderr);
-    const f = trackedFixture({ permissions: { deny: trackedDeny } }, { skillOverrides: {}, permissions: { deny: ["Bash(rm:*)", ...trackedDeny.slice(1)] } });
-    const bytes = readFileSync(f.settings, "utf8");
-    const drift = f.run("check", "0", "check");
-    assert.equal(drift.status, 1);
-    assert.match(drift.stdout, /^DRIFT/);
-    assert.equal(readFileSync(f.settings, "utf8"), bytes);
-    assert.equal(existsSync(`${f.settings}.bak.check`), false);
-  });
-  test("refuses malformed local permissions or deny before backup or write", () => {
-    for (const permissions of ["deny", ["Artifact"], null, { deny: "Artifact" }, { deny: null }, { deny: {} }, { deny: ["Bash(rm:*)", 1] }]) {
-      const f = trackedFixture({ permissions: { deny: trackedDeny } }, { skillOverrides: {}, env: { TOKEN: secret }, permissions });
+  test("refuses malformed local permissions before backup or write", () => {
+    for (const permissions of ["deny", ["Artifact"], null]) {
+      const f = trackedFixture({ permissions: { defaultMode: "default" } }, { skillOverrides: {}, env: { TOKEN: secret }, permissions });
       const bytes = readFileSync(f.settings, "utf8");
       const child = f.run();
       assert.equal(child.status, 1, JSON.stringify(permissions));
@@ -1126,13 +1130,13 @@ describe("Claude managed env", () => {
       assert.equal(existsSync(`${f.settings}.bak.first`), false);
     }
   });
-  test("permissions.deny merges with no claude on PATH while the gated keys skip", () => {
-    const f = trackedFixture({ ...fullTracked, permissions: { deny: trackedDeny } }, { skillOverrides: {} }, null);
+  test("permissions.defaultMode merges with no claude on PATH while the gated keys skip", () => {
+    const f = trackedFixture({ ...fullTracked, permissions: { defaultMode: "default" } }, { skillOverrides: {} }, null);
     const child = f.run();
     assert.equal(child.status, 0, child.stderr);
     assert.match(child.stderr, /WARN +env\.CLAUDE_CODE_SUBAGENT_MODEL skipped/);
     const settings = JSON.parse(readFileSync(f.settings));
-    assert.deepEqual(settings.permissions, { deny: trackedDeny });
+    assert.deepEqual(settings.permissions, { defaultMode: "default" });
     assert.equal(settings.env, undefined);
   });
   test("per-key gates skip only the keys above the probed version", () => {
