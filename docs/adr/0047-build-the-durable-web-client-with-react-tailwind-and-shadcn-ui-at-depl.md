@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded by ADR-0057
+superseded_by: ADR-0057
 date: 2026-11-17
 tags: [durable, web, build]
 affected_components: [durable/web, durable/web-src, durable/scripts/build-web.ts, deploy]

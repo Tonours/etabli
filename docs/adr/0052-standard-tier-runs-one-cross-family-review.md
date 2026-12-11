@@ -88,5 +88,8 @@ Measure:
 
 Durable exception. `durable/` keeps its own four-axis review until its own plan
 changes it. `workflow/spec.md` § Durable runs names it on the same line.
+(Amended 2026-12-11 by ADR-0057: `durable/` and `workflow/spec.md` § Durable runs
+moved to private `Tonours/etabli-durable`; the general standard-tier rule of this
+ADR remains active in `etabli`.)
 
 - Review date: 2026-12-21. Run the count above and apply the restore criterion.
