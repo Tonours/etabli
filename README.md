@@ -212,6 +212,9 @@ policy and how to report a leaked credential.
   ladder and verdicts for diagnosis.
 - [Research note (French)](docs/research/20261107-agent-self-improvement.md):
   source analysis of Skill Doctor, GEPA, Reflexion and ACE.
+- [Research note (French)](docs/research/20261211-single-tool-harness-etabli.md):
+  single-tool / Code Mode talk analysis, sanitized multi-host telemetry and
+  controlled Pi A/B/C benchmark.
 - [`workflow/spec.md`](workflow/spec.md): workflow entry, map and rules.
 - [`docs/symlink-layout.md`](docs/symlink-layout.md): every managed link,
   copy and merge.
