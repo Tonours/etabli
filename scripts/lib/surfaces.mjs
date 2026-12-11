@@ -391,10 +391,17 @@ function ensureAbsent(ctx, path, label) {
 
 function retireLink(ctx, path, label, retiredSource) {
   const stat = lstatOrNull(path);
-  if (stat?.isSymbolicLink() && readlinkSync(path) === retiredSource) {
-    report(ctx, "REMOVE", label, () => unlinkSync(path));
+  const current = stat?.isSymbolicLink() ? readLinkOrNull(path) : null;
+  if (current === retiredSource) {
+    report(ctx, "REMOVE", label, () => {
+      if (readLinkOrNull(path) !== retiredSource) {
+        throw new Error("path changed before removal");
+      }
+      unlinkSync(path);
+    });
   } else {
-    ok(ctx, stat ? `${label} unmanaged` : `${label} absent`, stat ? "KEEP" : "OK");
+    const present = stat && (!stat.isSymbolicLink() || current !== null);
+    ok(ctx, present ? `${label} unmanaged` : `${label} absent`, present ? "KEEP" : "OK");
   }
 }
 
@@ -528,6 +535,7 @@ function reconcilePi(ctx) {
     ensureLink(ctx, join(repoDir, template), join(agentDir, template), `Pi ${template}`);
   }
   retireLink(ctx, join(agentDir, "subagents.json"), "retired Pi subagents.json", join(repoDir, "pi/agent/subagents.json"));
+  retireLink(ctx, join(agentDir, "agents/Explore.md"), "retired Pi agent Explore.md", join(repoDir, "pi/agents/Explore.md"));
   ensureLink(ctx, join(repoDir, "pi/settings.json"), join(homeDir, ".pi/settings.json"), "Pi settings.json");
   for (const name of repoFiles(join(repoDir, "pi/agents"), ".md")) {
     ensureLink(ctx, join(repoDir, "pi/agents", name), join(agentDir, "agents", name), `Pi agent ${name}`);

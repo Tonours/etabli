@@ -60,7 +60,6 @@ pi_import_smoke() {
     "./extensions/prefer-ipv4-dns.ts",
     "./extensions/no-comments.ts",
     "./extensions/pr-body.ts",
-    "./extensions/workflow-tools.ts",
   ]) await import(path)'
 }
 

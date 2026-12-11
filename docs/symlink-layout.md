@@ -63,7 +63,7 @@ longer ships.
 - `~/.pi/agent/PLAN_TEMPLATE.md`, `PLAN_TEMPLATE_FULL.md` -> repo root templates
 - `~/.pi/agent/models.json` is not linked: each host keeps its own; `pi/models.json` stays as a tracked base for tests
 - `~/.pi/agent/extensions/` -> `pi/extensions/`
-- `~/.pi/agent/agents/<name>.md` -> `pi/agents/*.md`
+- `~/.pi/agent/agents/<name>.md` -> `pi/agents/*.md` (`pi/agents/` removed since `Explore.md` was retired in ADR-0058; skipped cleanly when absent)
 - `~/.pi/agent/skills/<name>/` -> only the `pi_core=1` rows of
   `skill-surface.tsv`
 - `~/.pi/agent/themes/<name>.json` and `~/.pi/themes/` -> `pi/themes/`
@@ -72,8 +72,11 @@ longer ships.
 - `pi/extensions/node_modules` (in the repo) -> `~/.pi/agent/npm/node_modules`,
   so the extensions resolve the packages Pi installs. A non-live home skips it.
 
-The deploy removes the retired `~/.pi/agent/subagents.json` link and requires
-`~/.pi/extensions` to be absent: that path makes Pi load every extension twice.
+The deploy removes the retired `~/.pi/agent/subagents.json` and
+`~/.pi/agent/agents/Explore.md` links (when their raw symlink target equals
+`<repoDir>/pi/agent/subagents.json` or `<repoDir>/pi/agents/Explore.md`) and
+requires `~/.pi/extensions` to be absent: that path makes Pi load every
+extension twice.
 
 ## Codex links
 

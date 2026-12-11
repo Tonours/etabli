@@ -13,7 +13,6 @@ const repositoryExtensions = [
 	"no-comments.ts",
 	"pr-body.ts",
 	"prefer-ipv4-dns.ts",
-	"workflow-tools.ts",
 ];
 
 function isScript(file: string) {
