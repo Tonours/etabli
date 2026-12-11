@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded by ADR-0059
+superseded_by: ADR-0059
 date: 2026-11-24
 tags: [settings, tokens, deploy]
 affected_components: [claude/settings.skill-overrides.json, scripts/lib/claude-settings-sync.mjs, claude/README.md]
