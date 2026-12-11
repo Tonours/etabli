@@ -1,6 +1,6 @@
 # Workflow Spec
 
-In projects containing this file, infer the smallest matching route from the request and actual repo state. This map wins on conflict across Claude Code, Codex, Pi and Durable. Open contracts at their trigger.
+In projects containing this file, infer the smallest matching route from the request and actual repo state. This map wins on conflict across Claude Code, Codex and Pi. Open contracts at their trigger.
 
 ## Routing rules
 
@@ -50,13 +50,7 @@ Require a goal, bounded scope, concrete steps, risky files/areas, checks, route,
 - For investigation follow `workflow/skills/investigation.md`; distinguish integrity, observed execution, proxy evidence and blocked surfaces. Report through `workflow/answer-quality.md`.
 - For orchestration use `workflow/skills/orchestration.md`. Bound autonomous loops by measurable outcome and iterations or time. Token totals are telemetry. Honor payload and billing limits. Two failures of the same fix hypothesis or three identical red checks without a new diff mean `blocked`: record eliminated hypotheses in the Decision Log.
 - Before changing a device or server, name target, control path, post-check and rollback. Scouts and reviewers stay read-only.
-- Write regression tests for behavior changes; reproduce bug fixes with a failing test first. Validate contracts by smoke or inspection. Mechanical failures name their remediation. Keep instruction files as maps (`workflow/skill-design.md`). Review recurring findings before adoption; at the third occurrence encode a project-native check. Reviewers flag correctness or requirement gaps. Finish started migrations or hand them off in the plan. Keep a single shared harness tree apart from ADR-0046.
-
-## Durable runs (ADR-0046)
-
-On personal gromarchy Durable runs, SQLite `EtabliPlanDoc` holds the plan, hashes, reviews, READY gate and handoff. Immutable final snapshots serve as the archive. See `workflow/plan-archive.md`.
-Shared contracts remain authoritative; this exception changes storage, and keeps its four-axis review until its own plan changes it (ADR-0052).
-The daemon stops at `blocked` or after push, PR creation and notification. It never merges.
+- Write regression tests for behavior changes; reproduce bug fixes with a failing test first. Validate contracts by smoke or inspection. Mechanical failures name their remediation. Keep instruction files as maps (`workflow/skill-design.md`). Review recurring findings before adoption; at the third occurrence encode a project-native check. Reviewers flag correctness or requirement gaps. Finish started migrations or hand them off in the plan. Keep a single shared harness tree.
 
 ## Human checkpoints
 

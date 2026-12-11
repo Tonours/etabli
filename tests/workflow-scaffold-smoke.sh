@@ -95,9 +95,11 @@ while IFS= read -r pin; do
   assert_contains "$NEW_PROJECT/workflow/spec.md" "$pin"
 done <<'PINS'
 - Review: Logic hunter then Spec hunter (standard: one cross-family Logic hunter, Spec in the parent), plus the Threat hunter on access,
-Shared contracts remain authoritative; this exception changes storage, and keeps its four-axis review until its own plan changes it (ADR-0052).
 work runs its tier's sequence (standard: one cross-family review, no adversary); a bounded fix needs no plan but a failing
 PINS
+if grep -Fq '## Durable runs' "$NEW_PROJECT/workflow/spec.md"; then
+  fail "removed Durable runs section must not remain in workflow/spec.md"
+fi
 while IFS= read -r pin; do
   assert_contains "$ROOT_DIR/skills/shared/adversary/SKILL.md" "$pin"
 done <<'PINS'

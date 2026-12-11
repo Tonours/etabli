@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded by ADR-0057
+superseded_by: ADR-0057
 date: 2026-11-15
 tags: [durable, harness, planning]
 affected_components: [durable, workflow, AGENTS.md]
