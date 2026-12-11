@@ -168,13 +168,15 @@ describe("Pi settings consistency", () => {
     expect(settingsSyncModule).not.toContain('"npm:@agwab/pi-workflow@0.8.1",');
   });
 
-  test("enables native Pi codemode by default alongside direct tools", () => {
+  test("enables native Pi codemode in only mode with low default thinking", () => {
     const typed = settings as typeof settings & {
       defaultTools?: string[];
       codemode?: { mode?: string };
+      defaultThinkingLevel?: string;
     };
     expect(typed.defaultTools).toEqual(["+codemode"]);
-    expect(typed.codemode?.mode).toBeUndefined();
+    expect(typed.codemode).toEqual({ mode: "only" });
+    expect(typed.defaultThinkingLevel).toBe("low");
   });
 
   test("enables the exact managed model set without retired aliases", () => {

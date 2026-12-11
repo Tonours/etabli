@@ -15,6 +15,8 @@ if (!localPath || !trackedPath || !["deploy", "check", "managed"].includes(mode)
 
 const ADDITIVE_TOOL_TOKEN = /^\+[a-z0-9_-]+$/i;
 const RETIRED_EXTENSIONS = new Set(["-builtin:mcp"]);
+const CODEMODE_MODES = new Set(["on", "only"]);
+const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 function fail(message) {
   console.error(`pi-agent-settings-sync: ${message}`);
@@ -150,6 +152,25 @@ if (trackedSettings.defaultTools !== undefined) {
   }
 }
 assertStringArray(trackedSettings.extensions, "tracked settings extensions");
+if (trackedSettings.codemode !== undefined) {
+  if (!isPlainObject(trackedSettings.codemode)) {
+    fail("tracked settings codemode must be an object");
+  }
+  if (
+    typeof trackedSettings.codemode.mode !== "string" ||
+    !CODEMODE_MODES.has(trackedSettings.codemode.mode)
+  ) {
+    fail(`tracked settings codemode.mode must be one of ${[...CODEMODE_MODES].join(", ")}`);
+  }
+}
+if (trackedSettings.defaultThinkingLevel !== undefined) {
+  if (
+    typeof trackedSettings.defaultThinkingLevel !== "string" ||
+    !THINKING_LEVELS.has(trackedSettings.defaultThinkingLevel)
+  ) {
+    fail(`tracked settings defaultThinkingLevel must be one of ${[...THINKING_LEVELS].join(", ")}`);
+  }
+}
 for (const entry of trackedSettings.packages ?? []) {
   const source = sourceOf(entry);
   if (source && isLegacySource(source)) {
@@ -225,6 +246,23 @@ assertStringArray(localSettings.enabledModels, "local settings enabledModels", {
 assertStringArray(localSettings.skills, "local settings skills", { nonEmpty: true });
 assertStringArray(localSettings.defaultTools, "local settings defaultTools", { nonEmpty: true });
 assertStringArray(localSettings.extensions, "local settings extensions");
+if (localSettings.codemode !== undefined) {
+  if (!isPlainObject(localSettings.codemode)) {
+    fail("local settings codemode must be an object");
+  }
+  if (
+    localSettings.codemode.mode !== undefined &&
+    typeof localSettings.codemode.mode !== "string"
+  ) {
+    fail("local settings codemode.mode must be a string");
+  }
+}
+if (
+  localSettings.defaultThinkingLevel !== undefined &&
+  typeof localSettings.defaultThinkingLevel !== "string"
+) {
+  fail("local settings defaultThinkingLevel must be a string");
+}
 
 const changes = [];
 const trackedPackages = Array.isArray(trackedSettings.packages)
@@ -344,6 +382,43 @@ if (
   changes.push("skills-key");
 }
 
+function isCodemodeOptOut(tools) {
+  if (!Array.isArray(tools)) return false;
+  if (tools.length === 0) return true;
+  let active = tools.includes("codemode");
+  for (const entry of tools) {
+    if (entry === "+codemode") active = true;
+    else if (entry === "-codemode") active = false;
+  }
+  return !active;
+}
+
+const localCodemodeOptOut = isCodemodeOptOut(nextDefaultTools);
+
+const trackedCodemodeMode = trackedSettings.codemode?.mode;
+let codemodeAction = null;
+if (trackedCodemodeMode !== undefined) {
+  if (localCodemodeOptOut) {
+    if (localSettings.codemode?.mode === "only") {
+      codemodeAction = "clear";
+      changes.push("clear codemode.mode");
+    }
+  } else if (localSettings.codemode?.mode !== trackedCodemodeMode) {
+    codemodeAction = "set";
+    changes.push(`set codemode.mode=${trackedCodemodeMode}`);
+  }
+}
+
+const trackedThinkingLevel = trackedSettings.defaultThinkingLevel;
+let thinkingLevelChanged = false;
+if (
+  trackedThinkingLevel !== undefined &&
+  localSettings.defaultThinkingLevel !== trackedThinkingLevel
+) {
+  thinkingLevelChanged = true;
+  changes.push(`set defaultThinkingLevel=${trackedThinkingLevel}`);
+}
+
 function applyChanges(target) {
   target.packages = localPackages;
   target.enabledModels = localModels;
@@ -354,6 +429,17 @@ function applyChanges(target) {
   }
   if (defaultToolsChanged) {
     target.defaultTools = nextDefaultTools;
+  }
+  if (codemodeAction === "set") {
+    target.codemode = { ...(target.codemode ?? {}), mode: trackedCodemodeMode };
+  } else if (codemodeAction === "clear" && isPlainObject(target.codemode)) {
+    const rest = { ...target.codemode };
+    delete rest.mode;
+    if (Object.keys(rest).length === 0) delete target.codemode;
+    else target.codemode = rest;
+  }
+  if (thinkingLevelChanged) {
+    target.defaultThinkingLevel = trackedThinkingLevel;
   }
 }
 

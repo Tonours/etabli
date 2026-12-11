@@ -471,9 +471,14 @@ if (!hasObjectSource("npm:@agwab/pi-workflow-helper")) {
 }
 
 if (settings.defaultProvider !== "kimi-for-coding" ||
-    settings.defaultModel !== "kimi-k2.6" ||
-    settings.defaultThinkingLevel !== "high") {
+    settings.defaultModel !== "kimi-k2.6") {
   throw new Error("local Pi defaults were overwritten");
+}
+if (settings.defaultThinkingLevel !== "low") {
+  throw new Error(`tracked defaultThinkingLevel did not converge to low: ${JSON.stringify(settings.defaultThinkingLevel)}`);
+}
+if (settings.codemode?.mode !== "only") {
+  throw new Error(`tracked codemode.mode did not converge to only: ${JSON.stringify(settings.codemode)}`);
 }
 
 const enabledModels = Array.isArray(settings.enabledModels) ? settings.enabledModels : [];

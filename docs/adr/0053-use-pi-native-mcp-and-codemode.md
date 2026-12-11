@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded by ADR-0061
+superseded_by: ADR-0061
 date: 2026-11-23
 tags: [pi, mcp, codemode, settings]
 affected_components: [pi/agent/settings.json, scripts/lib/pi-agent-settings-sync.mjs, scripts/deploy-agent-workflow, docs/mcp-strategy.md, docs/symlink-layout.md]

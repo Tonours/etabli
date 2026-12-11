@@ -120,7 +120,13 @@ drift for both Pi and Claude read-only without writing or creating backups.
   `enabledModels` and additive `defaultTools` (`["+codemode"]`, appended to
   unset, delta, or non-empty plain allowlists while preserving explicit
   `-codemode` opt-outs, existing `codemode` entries, and explicit empty `[]`
-  allowlists), drops legacy packages (including `npm:pi-mcp-adapter`, stripping
+  allowlists), converges tracked `codemode.mode` (`"only"`, ADR-0061; when local
+  `defaultTools` opts out in modifier order via `-codemode` or `[]`, skips
+  imposing `"only"` and clears a previously synced `"only"` back to Pi's default,
+  while preserving unrelated keys inside `codemode`) and
+  `defaultThinkingLevel` (`"low"`, while preserving personal
+  `defaultProvider`/`defaultModel` and per-model `modelThinkingLevels`), drops
+  legacy packages (including `npm:pi-mcp-adapter`, stripping
   stale `-builtin:mcp` from `extensions` in that same migration run while
   preserving deliberate `pi config` opt-outs afterwards) and retired models,
   and replaces the `skills` key.

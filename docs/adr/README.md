@@ -54,7 +54,7 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0050](0050-track-the-claude-usage-audit-script.md) — Track the Claude usage audit script [accepted]
 - [0051](0051-track-claude-code-token-usage-settings.md) — Track the Claude Code token-usage settings in the shared fragment [accepted]
 - [0052](0052-standard-tier-runs-one-cross-family-review.md) — Standard tier runs one cross-family review [accepted]
-- [0053](0053-use-pi-native-mcp-and-codemode.md) — Use Pi native MCP and codemode by default [accepted]
+- [0053](0053-use-pi-native-mcp-and-codemode.md) — Use Pi native MCP and codemode by default [superseded by ADR-0061]
 - [0054](0054-track-a-tool-deny-list-in-the-shared-fragment.md) — Track a tool deny list in the shared fragment [superseded by ADR-0059]
 - [0055](0055-nudge-batched-reads-with-a-context-only-hook.md) — Nudge batched reads with a context-only hook [superseded by ADR-0060]
 - [0056](0056-accept-print-only-reads-in-the-read-only-agent-guard.md) — Accept print-only reads in the read-only agent guard [accepted]
@@ -62,3 +62,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0058](0058-retire-pi-subagents-and-workflow-tools.md) — Retire Pi `subagents.ts`, `workflow-tools.ts`, and `pi/agents/Explore.md` [accepted]
 - [0059](0059-retire-tracked-claude-deny-list.md) — Retire tracked Claude `permissions.deny` from the shared fragment [accepted]
 - [0060](0060-retire-batch-reads-nudge-hook.md) — Retire the `batch-reads-nudge.mjs` Claude hook [accepted]
+- [0061](0061-use-pi-codemode-only-and-low-default-thinking.md) — Use Pi `codemode.mode: "only"` and `defaultThinkingLevel: "low"` by default [accepted]

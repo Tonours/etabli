@@ -14,6 +14,9 @@
   "defaultTools": [
     "+codemode"
   ],
+  "codemode": {
+    "mode": "only"
+  },
   "skills": [
     "!adonisjs-architecture",
     "!adonisjs-backend",
@@ -59,7 +62,7 @@
   "defaultProvider": "zai",
   "defaultModel": "glm-5.4",
   "theme": "catppuccin-mocha",
-  "defaultThinkingLevel": "medium",
+  "defaultThinkingLevel": "low",
   "editorPaddingX": 1,
   "hideThinkingBlock": true,
   "collapseChangelog": true,
