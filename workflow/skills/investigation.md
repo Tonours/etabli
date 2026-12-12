@@ -32,6 +32,9 @@ are separate.
    results in private artifacts; surface the command, exit code, decisive excerpts
    and artifact references. Preserve raw machine-consumed data and canonical
    review streams; never infer success from a shortened or empty result.
+   Check the full status and expected cases for skips and late failures.
+   If a narrow search misses a binding, follow imports and callers, widening
+   until the input, decision and effect are explained.
 5. When safe and authorized, change or isolate one mechanism and check whether
    the symptom changes as predicted. A failing/passing pair is acceptable.
 6. Emit one verdict and the smallest next evidence or implementation action.

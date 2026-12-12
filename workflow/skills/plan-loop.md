@@ -20,7 +20,7 @@ Resolve a missing full template at the same relative path in the active harness 
     Smallest changes in order. Name affected paths and cite the facts they depend on.
 
     ## Checks
-    Pair each criterion with an entry point, action, expected result and a failure the check must catch.
+    Pair each criterion with an entry point, action, expected result and a failure the check must catch. Trace checks back to criteria and flag missing coverage.
 
     ## Risks and decisions
     Assumptions, risks and decisions with evidence where applicable. Record none if empty.

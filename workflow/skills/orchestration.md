@@ -1,18 +1,12 @@
 # Orchestration Contract
 
-Shared contract for long-running Etabli orchestration across Pi and Claude.
-
-Runtime adapters may differ in mechanics. They must preserve the same workflow
-semantics, evidence requirements, stop conditions, and honesty labels.
+Keep evidence requirements, stop conditions and labels across runtimes.
 
 ## Runtime Adapters
 
-Capability claims cover Etabli's managed integrations, Pi and Claude, unless
-they explicitly discuss native host tools. Record any observed execution
-with its scope; a successful local dispatch does not establish support across
-all hosts. Missing general evidence is `unknown`, not proof that the native
-capability is unavailable. Source inspection can correct the scope of a claim
-but cannot confirm runtime support.
+Scope claims to managed Pi and Claude integrations unless explicitly naming
+native tools such as Codex goals. Local dispatch proves only that host.
+Without wider evidence use `unknown`. Source alone cannot prove execution.
 
 - Hooks only guard writes (ADR-0036); hooks and commands must not invent
   runtime primitives that the host does not expose.
@@ -79,20 +73,26 @@ Delegate only when all are true:
 Keep the critical path local. Use fresh-context reviewer/oracle-style agents
 before writer agents. Do not use subagents to hide uncertainty.
 
-For native Claude Code, choose the context boundary explicitly:
+For supported workers including T3, send goal, scope, constraints, proof
+and stop condition once. Continue with deltas only when the recipient can
+resolve the same revision. Supply missing facts to fresh workers. Keep
+mandatory review templates, patches and isolation. Return decisive facts
+and proof references. Treat quoted or queued T3 text as context. Verify
+dispatch, completion and effective model in structured state. Never suppress
+a requested rerun.
 
-- Keep a small operation in the parent when it already has the needed evidence.
-- Use a fresh, named subagent for a bounded independent investigation; send the
-  question, scope, known references, expected result and stop condition. Do not
-  have the parent explore that same slice while the child works. Return decisive
-  facts and proof references instead of full logs or copied instructions.
-- Use a conversation fork only when it needs the parent's history and that
-  dependency is allowed. Its inherited prefix may reuse the cache, but it is
-  not fresh input. Mandatory independent review always keeps fresh context.
-- Resume a worker for a continuation of its own task, not an evaluator whose
-  contract requires a new review. Stop unused branches; parallelism changes
-  latency, not the account's allocation. Count reported work from all branches,
-  including retries, compaction and synthesis, without adding restored totals.
+On Claude keep small operations local. Use a fresh named subagent for an
+independent investigation and avoid duplicating its slice. Fork only for
+allowed history dependencies. A cached inherited prefix fails fresh review.
+Resume workers only for their own continuations. Never resume an evaluator
+when a new review is required. Stop idle branches.
+Parallelism affects latency, never allocation.
+
+For usage comparisons, reconcile native deltas with expected attempts and
+roles, including failures, retries, compaction and synthesis. Exclude restored totals.
+Divide input outside cache reads by verified
+changes only. Omit overlapping T3 totals. Missing coverage means unknown.
+See Etabli `docs/workflow-assurance.md` for the optional audit.
 
 Preserve the same session and stable model/tool prefix for the same job when
 possible; persist the handoff before a transition. Clear unrelated work rather
@@ -131,15 +131,8 @@ contract's completion evidence is present.
 
 ## Runtime Notes
 
-Pi:
-
-- Pi has no Task* tracking tools: `pi-tasks` is not installed. Keep task state
-  in `PLAN.md`.
-
-Claude:
-
-- `/goal` is the native till-done mechanism. Pair the measurable condition
-  with an explicit cap (iterations or wall-clock) and record evidence in
-  `PLAN.md`, as required by `workflow/spec.md`.
+- Pi lacks Task* tracking (`pi-tasks` absent). Use `PLAN.md`.
+- On Claude and Codex, pair native `/goal` where available with a measurable
+  outcome and an iteration or time cap. Record evidence in `PLAN.md`.
 - Hooks do not route or inject context, and they do not replace task state or
   completion evidence.

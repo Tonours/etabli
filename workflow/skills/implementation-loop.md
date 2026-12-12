@@ -57,6 +57,11 @@ never downgrade mid-run.
   indispensable state may exceed the target with an explanation, never truncation.
   At a stable checkpoint, persist this packet before a session transition; the
   next session reads it and verifies the live plan status/ref before continuing.
+  Include a patch reference covering staged, unstaged and relevant untracked
+  content. A changed SHA invalidates prior proof until revalidated.
+  Even at the same HEAD, compare live bytes and check inputs. On drift
+  or inaccessible evidence, reopen affected checks and review per review-rounds.
+  Use accessible references across hosts. Carry decisive facts if links are local.
   No automatic clear, compaction or restart. Phase changes do not unload skills;
   do not replay old procedures as current work or erase their unresolved decisions.
 
@@ -107,6 +112,9 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     ranges on demand. Preserve raw machine-consumed data, canonical council
     streams and required review tables; summaries never replace decisive evidence
     or turn a failed command into success. No blanket output-rewriting hook.
+    Match actual executed cases to required checks on this patch. Account for
+    skips, empty runs, interrupts and late failures before claiming success.
+    A green exit alone cannot establish that the intended assertions ran.
     Small tier and bounded fix (no plan): run the surface's own focused checks instead —
     the checks named by the task or the touched surface's suite.
     Mutation probe (standard, bounded fix included, and high-risk tiers, diffs touching executable
@@ -131,6 +139,11 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
       command once, as residual risk;
     - `mutation: unavailable (<reason>)` when the tool cannot be resolved or
       run (no sandbox, refusal), as residual risk, never a block.
+    When mutation is unavailable or inconclusive, use an existing red
+    reproducer or a safe isolated counterexample for the critical assertion
+    where feasible. Show the expected failure and a passing control. Setup
+    errors and unrelated failures prove nothing. Keep the probe label and
+    residual risk, including any untested case. Never relax isolation.
 12b. Combined local pre-review pass once checks are green: run 12b+12c together,
     keeping both scopes and records. Simplify **this diff only**.
     Stop at the first rung that holds; delete or rewrite what a higher rung
@@ -171,7 +184,9 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     trigger fires, add the Threat hunter and write and run its attack tests
     (`workflow/skills/review.md` step 5b). Autonomous
     runs require fresh context (subagent reviewer or cross-model).
-    Record `reviewer_model` and whether deciding-code rows were complete. A
+    Record `reviewer_model` and whether deciding-code rows were complete.
+    Distinguish requested from effective model and family using runner evidence.
+    Mark missing provenance unknown. Separate corrected from escaped defects. A
     `GO` without runtime deciding-code is invalid: `blocked` / re-review.
     Missing eligible runner or required authorization: `blocked`.
 13b. Code-diff adversary per `workflow/skills/adversary.md`: **high-risk requires

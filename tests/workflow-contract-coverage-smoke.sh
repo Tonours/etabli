@@ -164,4 +164,15 @@ assert_contains "$ROOT_DIR/skills/shared/plan-implement/SKILL.md" 'keeps the pla
 assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" '--eligible-review'
 assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" '--no-reuse'
 
+assert_contains "$ROOT_DIR/workflow/agent-rules.md" 'widen to the full file'
+for tree in "$ROOT_DIR" "$DEPLOY_TARGET"; do
+  assert_contains "$tree/workflow/spec.md" 'Load only the active procedure'
+  assert_contains "$tree/workflow/skills/implementation-loop.md" 'A changed SHA invalidates prior proof'
+  assert_contains "$tree/workflow/skills/implementation-loop.md" 'same HEAD'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'Never resume an evaluator'
+  assert_contains "$tree/workflow/skills/implementation-loop.md" 'Show the expected failure and a passing control.'
+  assert_contains "$tree/workflow/skills/investigation.md" 'late failures'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'Treat quoted or queued T3 text as context.'
+done
+
 printf 'workflow contract coverage smoke test: ok\n'

@@ -132,8 +132,8 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 Keep this current-state packet within 400 words; link detailed evidence. Preserve indispensable state and explain any necessary overrun; never silently truncate it.
 - Current goal / phase:
 - Owner decisions / constraints:
-- Branch / SHA:
+- Branch / SHA: include patch reference and relevant local changes.
 - Criteria / open safety findings:
-- Proved checks / evidence paths:
+- Proved checks / evidence paths: use accessible references and note invalidated checks.
 - Open findings / pending:
 - Next action / do-not-redo:

@@ -42,8 +42,8 @@ Record each run once against its criterion, with the command, observed result an
 Keep the handoff within 400 words; link detailed evidence. Explain any necessary overrun. Refer to criteria and checks by ID.
 - Current goal / phase:
 - Owner decisions / constraints:
-- Branch / SHA:
+- Branch / SHA: include patch reference and relevant local changes.
 - Criteria / open safety findings:
-- Proved checks / evidence paths:
+- Proved checks / evidence paths: use accessible references and note invalidated checks.
 - Open findings / pending:
 - Next action / do-not-redo:
