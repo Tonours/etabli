@@ -213,9 +213,8 @@ refused before any backup or write (never silently clamped). Existing local
 env values remain untouched. `scripts/deploy-agent-workflow --check` on a
 live home reports tracked-settings drift as an unresolved issue naming
 `--apply`, without writing.
-Council launchers exclude user settings but do not scrub an inherited process
-env: a model-less descendant can receive this default from a Claude caller.
-Explicit reviewer models, effort and turn limits stay unchanged. Plugin
+The PR council launches both readers in empty directories with explicit models,
+no tools and the inherited process environment. Use trusted local CLI installs. Plugin
 `model: inherit` remains explicit. No measured token saving is established.
 
 ## Token usage and session continuity
@@ -344,8 +343,8 @@ reported directory for an override. RTK and its hook are owner-installed
 
 ## PR autoreview
 
-Review usage and timing share `~/.claude/logs/pr-review-usage.log`. The target
-field is `repo#PR@<40-character-head-SHA>` across council, watcher verification,
+Automatic review usage and timing share `~/.claude/logs/pr-review-usage.log`. The target
+field is `repo#PR@<40-character-head-SHA>` across watcher verification,
 delta and autoreview, so runs on different commits stay distinct. Legacy rows
 without a SHA remain unbound; never infer one. Compare native input/cache-write/
 cache-read/output categories and task outcomes on matching scopes. These logs can
@@ -384,7 +383,7 @@ Name the owner before fixing: a failure goes to the layer whose check fails.
 | Claude skill missing or ungoverned | Etabli skill governance | `scripts/claude-skill-load-check --fix` |
 | Pi skill block wrong, stale backup loaded | Etabli Pi surface | `scripts/pi-skill-load-check`, then fix what each `FAIL` line names |
 | Hook missing or settings drift on a live home | Etabli settings sync | `scripts/deploy-agent-workflow --apply`, then `scripts/claude-hooks-check` |
-| Council run fails, vetoes (exit 3) or ends incomplete (exit 4) | work-scope council script | rerun `~/.claude/scripts/pr-council-review/run.sh <N>` on the same head |
+| Council returns findings (1), uncertainty or incomplete coverage (4) | work-scope council script | inspect private `report.json` and `usage.jsonl`, check any attempted post on GitHub |
 | Fleet daemon, thread or herdr pane failure | Fleet or herdr, outside this repo | `scripts/deploy-agent-workflow --check` green on that host clears Etabli; fix it in its own repo |
 | Runtime bug in Claude Code, Pi or Codex | the runtime | `scripts/verify-agentic-infra core` green clears Etabli; report it upstream |
 
