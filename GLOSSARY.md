@@ -53,5 +53,5 @@ The files an agent reads before routing (`AGENTS.md`, `workflow/spec.md`, `workf
 _Avoid_: hot context, hot chain
 
 **PR council**:
-The three-pass review of one GitHub PR run by the explicit command `/pr-council-review`; the multi-model routing council is gone (ADR-0013).
+The explicit `/pr-council-review` command runs two independent readers on one pinned PR and verifies their candidates.
 _Avoid_: council (alone), review council

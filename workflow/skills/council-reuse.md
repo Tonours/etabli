@@ -1,8 +1,8 @@
-# Reuse a completed council phase A
+# Reuse council evidence
 
 ## Record before archive
 
-Only an eligible clean final round can supply phase A: two fresh-context reviews plus a cross-family pass with effective-model provenance on the same acceptance criteria. The recorder packages bytes; the caller verifies those conditions. Commit the reviewed patch and fetch the base. Before the plan archive run one of:
+Only an eligible clean final round can supply evidence. Require two fresh-context reviews plus a cross-family pass with effective-model provenance on the same acceptance criteria. The recorder packages bytes; the caller verifies those conditions. Commit the reviewed patch and fetch the base. Before the plan archive run one of:
 
 ```sh
 ~/.claude/scripts/pr-council-review/run.sh --record-review origin/<base> <complete-round-report> <reuse-file>
@@ -13,6 +13,6 @@ Use a private explicit destination outside the checkout or ignored. Check the ex
 
 ## Consume
 
-`--reuse-review <file>` (or `PR_COUNCIL_REUSE_REVIEW`) supplies the exact report when its fingerprint matches. `run.sh --reuse-sha origin/<base>` prints that fingerprint for a clean eligible checkout. Additions of regular 100644 archive files under `docs/plan/` are excluded. Dirty or untracked changes, masked index flags, unsafe Git overrides or a submodule checkout refuse recording. Fix the reported condition or run full phase A.
+Both readers always run. The intent reader receives `--reuse-review <file>` as advisory evidence only on a matching fingerprint. Print it with `run.sh --reuse-sha origin/<base>`. It excludes additions of regular 100644 archives under `docs/plan/`. Recording refuses dirty or masked files and unsafe Git overrides. On `--post` without an explicit file the runner also looks for an eligible receipt in `~/.pr-council-reuse/` matching the checkout, base and patch, at most an hour old. Missing, mismatched and oversized reports (over 16,000 bytes) add no evidence.
 
-A posted round using the full validator, with reuse enabled and no explicit file, can discover an eligible record in `~/.pr-council-reuse/`. It must match the checkout, base and patch and be at most one hour old. Legacy explicit files stay manual. On missing, mismatched, unsafe or expired evidence, run full phase A. A previously reviewed head defaults to phase-A-only verification. `--with-validator` selects the full validator. Reuse never bypasses the validator gate. Use `--no-reuse` for fresh passes, including comparisons with different models or effort.
+For a small documentation follow-up, pass `--since <private-report.json>` from a trusted local full GO run. The runner requires an owner-only v2 file, the same PR, merge base, base tip, engine, intent, links, prior evidence and path set, and an ancestor head. Only a modification of one regular Markdown file under `docs/` with at most 40 added and removed lines combined qualifies. A delta never seeds another delta. Other cases get a full review. Use `--no-reuse` to disable both forms of reuse.

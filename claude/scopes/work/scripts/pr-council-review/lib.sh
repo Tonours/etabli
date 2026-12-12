@@ -3,12 +3,9 @@
 PR_REVIEW_USAGE_LOG="${PR_REVIEW_USAGE_LOG:-$HOME/.claude/logs/pr-review-usage.log}"
 REVIEW_VETO_RC=3
 REVIEW_INCOMPLETE_RC=4
-VERIFY_UNCONFIGURED_RC=5
 CLAUDE_PASS_TIMEOUT="${PR_REVIEW_PASS_TIMEOUT:-2700}"
 CLAUDE_PASS_IDLE="${PR_REVIEW_PASS_IDLE:-900}"
 [[ "$CLAUDE_PASS_IDLE" =~ ^[0-9]+$ ]] || CLAUDE_PASS_IDLE=900
-CODEX_PASS_TIMEOUT="${PR_COUNCIL_CODEX_TIMEOUT:-600}"
-[[ "$CODEX_PASS_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || CODEX_PASS_TIMEOUT=600
 CLAUDE_MAX_TURNS="${PR_REVIEW_MAX_TURNS:-200}"
 CLAUDE_MAX_BUDGET_USD="${PR_REVIEW_MAX_BUDGET_USD:-25}"
 STOP_GRACE_SECONDS="${PR_REVIEW_STOP_GRACE:-10}"
@@ -17,52 +14,10 @@ AUTO_PROFILE=(--permission-mode auto --permission-prompts none)
 LEAN_DENY='Workflow,ListAgents,ShareOnboardingGuide,Agent(Explore),Agent(Plan),Agent(statusline-setup)'
 READ_ONLY_PROFILE=("${AUTO_PROFILE[@]}" "--disallowedTools=Edit,Write,NotebookEdit,$LEAN_DENY")
 ISOLATED_SETTINGS=(--settings '{"disableAllHooks":true}' --strict-mcp-config --setting-sources project,local)
-# The validator pass keeps the user settings, whose autoCompactWindow can sit below its peak
-# context: a compaction mid-run costs over a minute and drops what it read.
-VALIDATOR_SETTINGS=(--settings '{"autoCompactWindow":500000}')
 USAGE_TARGET="${USAGE_TARGET:-}"
 export GIT_TERMINAL_PROMPT=0
 . "$(dirname "${BASH_SOURCE[0]}")/../claude-bin.sh"
 CLAUDE="${PR_COUNCIL_CLAUDE:-$CLAUDE}"
-CODEX="${PR_COUNCIL_CODEX:-}"
-if [ -z "$CODEX" ]; then
-  for candidate in "$HOME/.local/share/fnm/aliases/default/bin/codex" "$HOME/.local/bin/codex" "$(command -v codex 2>/dev/null)"; do
-    [ -n "$candidate" ] && [ -x "$candidate" ] && { CODEX="$candidate"; break; }
-  done
-fi
-# The fix-verification skill is machine-local: PR_COUNCIL_VERIFY_SKILL, else the first line of
-# ~/.config/pr-council-review/verify-skill. Prints `/<name>`; fails when unset or malformed.
-verify_skill() {
-  local name="${PR_COUNCIL_VERIFY_SKILL:-}"
-  [ -n "$name" ] || name="$(head -1 "$HOME/.config/pr-council-review/verify-skill" 2>/dev/null)"
-  name="${name#"${name%%[![:space:]]*}"}"
-  name="${name%"${name##*[![:space:]]}"}"
-  name="${name#/}"
-  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9:_-]*$ ]] || return 1
-  printf '/%s' "$name"
-}
-
-# Enable only the configured skill's plugin namespace from trusted user settings.
-# Keep hooks disabled and never import user permissions, env or MCP configuration.
-verify_settings() {
-  local skill="${1#/}" settings="$HOME/.claude/settings.json"
-  if [[ "$skill" != *:* ]] || [ ! -e "$settings" ]; then
-    printf '%s\n' '{"disableAllHooks":true}'
-    return
-  fi
-  jq -cse --arg namespace "${skill%%:*}" '
-    if length != 1 then error("settings must contain one JSON object") else .[0] end
-    | if type != "object" then error("settings must be an object") else . end
-    | (.enabledPlugins // {})
-    | if type != "object" then error("enabledPlugins must be an object") else . end
-    | with_entries(select(.value == true and (.key | split("@")[0]) == $namespace))
-    | if length == 0 then {disableAllHooks:true}
-      else {disableAllHooks:true,enabledPlugins:.} end' "$settings" || {
-    echo "cannot read verify plugin settings from trusted user settings; repair the JSON before retrying" >&2
-    return 1
-  }
-}
-
 AUTHOR_CONFIG_PATHS=(CLAUDE.md CLAUDE.local.md AGENTS.md AGENTS.override.md .mcp.json .claude .codex ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/AGENTS.md' ':(glob)**/AGENTS.override.md' ':(glob)**/.claude/**' ':(glob)**/.codex/**')
 
 render_template() {
@@ -264,26 +219,24 @@ try {
 NODE
 }
 
-patch_id() { git diff --binary "$1" "$2" | git patch-id --verbatim | cut -d' ' -f1; }
+pid_tree() {
+  local child
+  echo "$1"
+  for child in $(pgrep -P "$1" 2>/dev/null); do
+    pid_tree "$child"
+  done
+}
 
-# same_patch <base ref> <old sha> <new sha>: both carry the same changes on their
-# own merge base with the base ref (a rebase or a base merge without new work).
-same_patch() {
-  local old_id new_id
-  old_id="$(patch_id "$(git merge-base "$1" "$2")" "$2")" && new_id="$(patch_id "$(git merge-base "$1" "$3")" "$3")" \
-    && [ -n "$old_id" ] && [ "$old_id" = "$new_id" ]
+kill_tree() {
+  local signal="${2:-TERM}" member
+  for member in $(pid_tree "$1"); do
+    kill "-$signal" -- "-$member" 2>/dev/null || kill "-$signal" "$member" 2>/dev/null
+  done
 }
 
 stop_group() {
   kill -TERM -- "-$1" 2>/dev/null
   perl -e 'my ($g, $t) = @ARGV; for (1 .. 10 * $t) { kill(0, -$g) or exit; select(undef, undef, undef, 0.1) } kill "KILL", -$g' "$1" "$STOP_GRACE_SECONDS"
-}
-
-stop_children() {
-  local child
-  for child in $(pgrep -P $$); do
-    kill_tree "$child" TERM
-  done
 }
 
 # run_with_timeout [--idle <seconds> <file>] <timeout> <command...>: runs the command in its own
@@ -336,55 +289,6 @@ run_with_timeout() {
   return "$rc"
 }
 
-LINKED_PR_TIMEOUT="${PR_COUNCIL_LINKED_TIMEOUT:-20}"
-LINKED_PR_MAX_LINES="${PR_COUNCIL_LINKED_MAX_LINES:-5000}"
-linked_gh() { run_with_timeout "$LINKED_PR_TIMEOUT" "${GH:-gh}" "$@" 2>/dev/null; }
-
-validator_checkout() {
-  local dest="$1" root origin head
-  root="$(repo_root)" && origin="$(git remote get-url origin)" && head="$(git rev-parse HEAD)" || return 1
-  git clone -q --shared --no-checkout "$root" "$dest" && git -C "$dest" remote set-url origin "$origin" \
-    && git -C "$dest" checkout -q --detach "$head" || return 1
-  [ ! -f "$root/.claude/settings.local.json" ] || { mkdir -p "$dest/.claude" && cp "$root/.claude/settings.local.json" "$dest/.claude/"; }
-}
-
-linked_section() {
-  local linked
-  mkdir -p "$3" && linked="$(linked_prs "$1" "$2" "$3")" && [ -n "$linked" ] || return 0
-  echo "=== linked: $(cut -f1 <<< "$linked" | paste -sd' ' -)" >&2
-  render_template "$(dirname "${BASH_SOURCE[0]}")/linked-prompt.md" \
-    LINKED_LIST="$(awk -F'\t' '{ printf "- `%s` at `%s`: %s. Diff: `%s`\n", $1, $2, $4, $3 }' <<< "$linked")"
-}
-
-linked_prs() {
-  local repo="$1" pr="$2" dir="$3" body ticket ref r n meta state member base head title file kept=0
-  body="$(linked_gh pr view "$pr" --repo "$repo" --json body --jq '.body // ""')"
-  ticket="$(printf '%s\n' "$body" | grep -ioE '(^|[^A-Za-z])(fix(es|ed)?|close[sd]?|resolve[sd]?|refs?)[: ]+[A-Za-z][A-Za-z0-9]*-[0-9]+' \
-    | head -1 | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+$' | tr '[:lower:]' '[:upper:]')"
-  {
-    linked_gh api "repos/$repo/issues/$pr/timeline?per_page=100" \
-      --jq '.[] | select(.event == "cross-referenced" and .source.issue.pull_request != null) | "\(.source.issue.repository.full_name)#\(.source.issue.number)"'
-    printf '%s\n' "$body" | grep -oE '(github\.com/)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(#|/pull/)[0-9]+' | sed -E 's#^github\.com/##; s#/pull/#\##'
-    [ -z "$ticket" ] || linked_gh search prs "$ticket" --owner "${repo%%/*}" --state open --limit 10 \
-      --json repository,number --jq '.[] | "\(.repository.nameWithOwner)#\(.number)"'
-  } | awk -v self="$repo#$pr" -v owner="${repo%%/*}/" '{ k = tolower($0) }
-      /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[0-9]+$/ && index(k, tolower(owner)) == 1 && k != tolower(self) && !seen[k]++' \
-    | head -8 | while IFS= read -r ref && [ "$kept" -lt 5 ]; do
-      r="${ref%#*}" n="${ref##*#}"
-      meta="$(linked_gh api "repos/$r/pulls/$n" --jq '[.state, (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")), .base.sha, .head.sha, (.title | gsub("[\\t\\n\\r]"; " "))] | @tsv')" || continue
-      IFS=$'\t' read -r state member base head title <<< "$meta"
-      [ "$state" = open ] && [ "$member" = true ] && [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [[ "$head" =~ ^[0-9a-f]{40}$ ]] || continue
-      file="$dir/${r//\//_}_$n.diff"
-      if linked_gh api -H 'Accept: application/vnd.github.diff' "repos/$r/compare/$base...$head" >"$file" && [ -s "$file" ] \
-        && [ "$(wc -l <"$file")" -le "$LINKED_PR_MAX_LINES" ]; then
-        printf '%s\t%s\t%s\t%s\n' "$r#$n" "$head" "$file" "$title"
-        kept=$((kept + 1))
-      else
-        rm -f "$file"
-      fi
-    done
-}
-
 # claude_pass <label> <session json> <read-only|auto> <prompt> [flags]: prints the result; returns 0,
 # REVIEW_VETO_RC on a denial, REVIEW_INCOMPLETE_RC on an error or cap hit, else the claude exit code
 # (1 when claude exited 0 without a session envelope).
@@ -427,26 +331,6 @@ claude_pass() {
   [ "$rc" -eq 0 ] || return "$rc"
 }
 
-# codex_pass <worktree> <report> <model> <effort> <prompt>: one read-only codex exec run
-# without user config (MCP servers, profiles); its final message goes to the report.
-codex_pass() {
-  local tree="$1" report="$2" model="$3" effort="$4" prompt="$5" rc=0 started=$SECONDS
-  run_with_timeout "$CODEX_PASS_TIMEOUT" "$CODEX" exec --cd "$tree" --sandbox read-only \
-    --ignore-user-config --ephemeral --color never --model "$model" \
-    -c model_reasoning_effort="\"$effort\"" --output-last-message "$report" "$prompt" \
-    </dev/null >"$report.log" 2>&1 || rc=$?
-  record_timing codex "$started" "$rc"
-  if [ "$rc" -eq 0 ] && [ ! -s "$report" ]; then
-    echo "=== codex: exited 0 without a final message" >&2
-    rc=1
-  fi
-  if [ "$rc" -ne 0 ]; then
-    echo "=== codex: exited $rc; log tail:" >&2
-    tail -n 20 "$report.log" >&2
-  fi
-  return "$rc"
-}
-
 acquire_lock() {
   local lock="$1" holder_pattern="$2" holder
   for _ in 1 2; do
@@ -465,25 +349,6 @@ acquire_lock() {
   return 1
 }
 
-pid_tree() {
-  local child
-  echo "$1"
-  for child in $(pgrep -P "$1" 2>/dev/null); do
-    pid_tree "$child"
-  done
-}
-
-kill_tree() {
-  local signal="${2:-TERM}" member
-  for member in $(pid_tree "$1"); do
-    kill "-$signal" -- "-$member" 2>/dev/null || kill "-$signal" "$member" 2>/dev/null
-  done
-}
-
-strip_control_chars() {
-  LC_ALL=C tr -d '\000-\010\013-\037\177'
-}
-
 purge_old_dirs() {
   local parent="$1" pattern="$2" days="$3"
   find "$parent" -maxdepth 1 -type d -name "$pattern" -mtime "+$days" -exec rm -rf {} + 2>/dev/null
@@ -494,70 +359,4 @@ notify() {
     osascript -e "display notification \"${2//\"/}\" with title \"${1//\"/}\"" >/dev/null 2>&1
   fi
   return 0
-}
-
-phase_b_output() {
-  awk '/^=== phase B: / { count++; next } count { text = text $0 "\n" }
-    END { if (count == 1) printf "%s", text; else exit 1 }' "$1" 2>/dev/null
-}
-
-validator_run_findings() {
-  local marker
-  marker="$(validator_marker_json "$1" "$2")" || return 1
-  printf '%s' "$marker" | jq -r .findings
-}
-
-validator_marker_json() {
-  local lines line raw marker markers='' blocker
-  lines="$(phase_b_output "$1")" || { echo "validator report needs exactly one phase-B header" >&2; return 1; }
-  while IFS= read -r line; do
-    case "$line" in '<!-- claudine:v1 '*|'=== run marker: claudine:v1 '*) ;; *) continue ;; esac
-    raw="$(printf '%s' "$line" | sed -E 's/^(<!-- claudine:v1 |=== run marker: claudine:v1 )//; s/[[:space:]]*--(>)?[[:space:]]*$//')"
-    # Streaming paths preserve duplicate keys that ordinary JSON parsing drops.
-    if ! printf '%s' "$raw" | jq --stream -ne 'reduce inputs as $e ({done:{}, duplicate:false};
-  if ($e|length)==2 then
-    $e[0] as $p | .done as $done
-    | .duplicate = (.duplicate or any(range(1; ($p|length)+1); . as $n | $done[($p[:$n]|tojson)] == true))
-    | .done[($p|tojson)] = true
-  else .done[($e[0][:-1]|tojson)] = true end)
-| select(.duplicate|not)' >/dev/null; then
-      echo "validator marker has duplicate keys or malformed JSON" >&2
-      return 1
-    fi
-    marker="$(printf '%s' "$raw" | jq -cse 'select(length == 1 and (.[0] | type) == "object") | .[0]')" || {
-      echo "validator marker must contain exactly one JSON object" >&2; return 1;
-    }
-    printf '%s' "$marker" | jq -e --arg sha "$2" '.kind == "run" and .sha == $sha' >/dev/null || continue
-    markers="$markers$marker"$'\n'
-  done <<<"$lines"
-  [ -n "$markers" ] || { echo "no validator run marker for ${2:0:8}" >&2; return 1; }
-  blocker="$(printf '%s' "$markers" | jq -sr '
-    if any(.[]; has("lenses") | not) then "run marker has no lenses"
-    elif any(.[]; ((.lenses | type) != "object" and (.lenses | type) != "array")) then "validator lenses are malformed"
-    elif any(.[]; (.lenses | length) == 0 or any(.lenses[]; type != "string")) then "validator lenses are malformed"
-    elif any(.[]; (.security | type) != "string") then "validator security is missing or malformed"
-    elif any(.[]; .security | test("\\S") | not) then "validator security is blank"
-    elif any(.[]; .security | ascii_downcase | gsub("^\\s+|\\s+$"; "") == "ticketed") then "a security finding waits on a ticket"
-    elif any(.[]; .security | ascii_downcase | gsub("^\\s+|\\s+$"; "") | IN("pending", "failed", "error")) then "the security pass is incomplete"
-    elif any(.[]; ([.lenses[] | ascii_downcase | gsub("^\\s+|\\s+$"; "")] | index("pending")) != null) then "a validator lens is still pending"
-    elif any(.[]; [.lenses[] | ascii_downcase | gsub("^\\s+|\\s+$"; "")] | any(. == "failed" or . == "error")) then "a validator lens failed"
-    elif any(.[]; .run | if type == "string" then test("\\S") | not else true end) then "validator run identity is missing or malformed"
-    elif any(.[]; .floor | if type == "string" then test("\\S") | not else true end) then "validator floor is missing or malformed"
-    elif any(.[]; (.suppressed | type) != "number") then "validator suppressed count is invalid"
-    elif any(.[]; .suppressed < 0 or .suppressed != (.suppressed | floor)) then "validator suppressed count is invalid"
-    elif any(.[]; (.findings | type) != "number") then "validator finding count is invalid"
-    elif any(.[]; .findings < 0 or .findings != (.findings | floor)) then "validator finding count is invalid"
-    else empty end')" || return 1
-  [ -z "$blocker" ] || { printf '%s\n' "$blocker" >&2; return 1; }
-  printf '%s' "$markers" | jq -cs 'max_by(.findings)'
-}
-
-validator_approval_body() {
-  local marker findings
-  marker="$(validator_marker_json "$1" "$2")" || return 1
-  findings="$(printf '%s' "$marker" | jq -r .findings)"
-  [ "$findings" = 0 ] || { echo "validator posted $findings findings" >&2; return 1; }
-  printf 'Approved after /validator run %s: nothing at or above `%s` posted, %s suppressed.\n<!-- claudine:v1 %s -->' \
-    "$(printf '%s' "$marker" | jq -r .run)" "$(printf '%s' "$marker" | jq -r .floor)" \
-    "$(printf '%s' "$marker" | jq -r .suppressed)" "$marker"
 }
