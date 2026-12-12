@@ -65,6 +65,8 @@ Your agent routes every request to the smallest route that fits it
 
 To check routing, guard behavior and skill load across the adapters, use the
 [workflow assurance exercises](docs/workflow-assurance.md).
+For Claude, Codex and Pi, compare [input per verified change](docs/workflow-assurance.md#input-per-verified-change)
+including failed attempts, child work and reviews.
 
 A planned run goes through these steps:
 

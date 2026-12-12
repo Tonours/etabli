@@ -163,3 +163,66 @@ owner, and verify the latest success, failure and missed slots in the board
 using a disposable launchd job. Set `[sources] routines` in an isolated Fleet
 config to the temporary records root. Verify alerts with the mock transport
 before activating any real recipient. [Record contract](routines.md)
+
+## Input per verified change
+
+Use the optional stdin mode from the Etabli checkout. It opens no session
+files. Run once per task and condition. Keep samples private and small.
+
+1. Before scoring, list every attempt, including failures. From dispatch and
+   native event records, list expected units by unique opaque ID, owner
+   (`main`, `child`, `review`) and native source. Include retries, synthesis
+   and compaction under their owner. Every attempt needs a main unit.
+2. Match each unit to one exclusive usage delta. Use one granularity, for
+   example a Codex `turn.completed` **or** its constituent response records.
+   Deduplicate streamed updates. Exclude cumulative, restored, inclusive parent
+   and overlapping T3 totals. Project just the counters below. Set `complete`
+   true only after reconciling all branches. A missing branch absent from
+   both lists or overlap under distinct IDs cannot be detected by the tool.
+3. Mark `verified` true once per accepted change, after independent behavior,
+   required checks and review on the actual patch. A completed run can fail.
+   Leave an unknown outcome unset. Use false for a known unsuccessful attempt.
+
+```sh
+scripts/claude-usage-audit --verified-usage <<'JSON'
+{
+  "complete": true,
+  "attempts": [
+    {"id":"try1","verified":false,"units":[{"id":"a","role":"main","source":"codex"}]},
+    {"id":"try2","verified":true,"units":[
+      {"id":"b","role":"main","source":"claude"},
+      {"id":"c","role":"child","source":"pi"},
+      {"id":"d","role":"review","source":"codex"}]}
+  ],
+  "deltas": [
+    {"id":"a","usage":{"input_tokens":90,"cached_input_tokens":60,"output_tokens":10}},
+    {"id":"b","usage":{"input_tokens":10,"cache_read_input_tokens":20,"cache_creation_input_tokens":5,"output_tokens":5}},
+    {"id":"c","usage":{"input":5,"cacheRead":2,"cacheWrite":3,"output":1}},
+    {"id":"d","usage":{"input_tokens":7,"cached_input_tokens":3,"output_tokens":2}}
+  ]
+}
+JSON
+```
+
+The example spends 57 fresh tokens per verified change, including 30 from
+the failed attempt. `fresh` equals input less cache reads. Codex input
+already includes reads and its output includes reasoning. Optional Codex
+fields are `total_tokens`, `reasoning_output_tokens` and
+`cache_write_input_tokens`. Without the latter the write breakdown is null.
+Claude and Pi add reads and writes to ordinary input. Claude's
+`cache_creation` with both `ephemeral_5m_input_tokens` and
+`ephemeral_1h_input_tokens` can replace the aggregate write field.
+If both are present they must agree.
+Pi accepts `totalTokens`. Use nonnegative safe integers and explicit zeros.
+
+Exit 0 gives totals, roles and `freshPerVerified` (null for zero verified).
+Exit 1 returns `unknown` for incomplete scope, missing outcomes or missing
+expected deltas. Exit 2 rejects malformed counters, duplicate IDs and extra
+records. Exit 3 signals an input or output error. Omit identifiers, paths and transcript text from reports.
+
+For paired comparisons freeze the fixtures, hidden oracle, proof requirements,
+order and run limits first. Keep model, effort, tools and client fixed.
+Verify loaded rules and score blind to condition. Check tool events for
+rereads and omitted evidence. Stop on a false success, missed proof or new
+blocker. Report per-task outcomes, cache, elapsed time, interventions and
+known costs separately. Three pairs detect gross failures only.

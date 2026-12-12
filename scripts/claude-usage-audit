@@ -4,13 +4,41 @@
 // No message content or tool input is printed: only counts, token sums and labels. Every printed
 // label goes through one of the class functions below; free-form identifiers (tool names, subagent
 // types, project basenames) print only when they look like identifiers.
-import { promises as fs } from 'node:fs';
+import { readFileSync, writeFileSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
+if (args.includes('--verified-usage')) {
+  if (args.length !== 1) {
+    console.error('Use --verified-usage alone with a JSON sample on stdin.');
+    process.exit(2);
+  }
+  const { verifiedUsage } = await import('./lib/verified-usage.mjs');
+  let input;
+  try {
+    input = readFileSync(0, 'utf8');
+  } catch {
+    console.error('Cannot read the usage sample from stdin.');
+    process.exit(3);
+  }
+  let report;
+  try {
+    report = verifiedUsage(JSON.parse(input));
+  } catch {
+    console.error('Invalid usage sample. Check IDs, roles and native counters in docs/workflow-assurance.md.');
+    process.exit(2);
+  }
+  try {
+    writeFileSync(1, JSON.stringify(report) + '\n');
+  } catch {
+    console.error('Cannot write the usage report to stdout.');
+    process.exit(3);
+  }
+  process.exit(report.status === 'complete' ? 0 : 1);
+}
 if (args.includes('-h') || args.includes('--help')) {
-  console.log('Usage: claude-usage-audit [--days N] [--claude-dir DIR] [--seven-day-used-pct N]\nPrints one JSON object of token, cache, subagent, session, tool-result and carried-versus-used aggregates over the last N days (default 7).\n--seven-day-used-pct records the statusline rate_limits.seven_day.used_percentage read at the reset.\nThe output names project basenames, tool names and subagent types: keep it private.');
+  console.log('Usage: claude-usage-audit [--days N] [--claude-dir DIR] [--seven-day-used-pct N]\n       claude-usage-audit --verified-usage < sample.json (stdin only, see docs/workflow-assurance.md)\nPrints one JSON object of token, cache, subagent, session, tool-result and carried-versus-used aggregates over the last N days (default 7).\n--seven-day-used-pct records the statusline rate_limits.seven_day.used_percentage read at the reset.\nThe output names project basenames, tool names and subagent types: keep it private.');
   process.exit(0);
 }
 const FLAGS = new Set(['--days', '--claude-dir', '--seven-day-used-pct']);

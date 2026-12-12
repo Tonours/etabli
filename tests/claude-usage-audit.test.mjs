@@ -1,7 +1,7 @@
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -231,5 +231,128 @@ describe("claude-usage-audit j_carriedVsUsed", () => {
       assert.deepEqual(out.j_carriedVsUsed.sessionsStarted, { "(unknown)": { sessions: 1, withToolSnapshot: 0 }, cli: { sessions: 1, withToolSnapshot: 0 } }, label);
       assert.deepEqual(out.j_carriedVsUsed.builtinToolsByEntrypoint, { cli: { Explore: row(0, 1, 1) } }, label);
     }
+  });
+});
+
+describe("exclusive usage per verified change", () => {
+  function sample() {
+    return {
+      complete: true,
+      attempts: [
+        { id: "failed", verified: false, units: [{ id: "a", role: "main", source: "codex" }] },
+        { id: MARKER, verified: true, units: [
+          { id: "b", role: "main", source: "claude" },
+          { id: "c", role: "child", source: "pi" },
+          { id: "d", role: "review", source: "codex" },
+        ] },
+      ],
+      deltas: [
+        { id: "a", usage: { input_tokens: 90, cached_input_tokens: 60, output_tokens: 10, reasoning_output_tokens: 4, total_tokens: 100 } },
+        { id: "c", usage: { input: 5, cacheWrite: 3, cacheRead: 2, output: 1, totalTokens: 11 } },
+        { id: "b", usage: { input_tokens: 10, cache_read_input_tokens: 20, cache_creation_input_tokens: 5,
+          cache_creation: { ephemeral_5m_input_tokens: 2, ephemeral_1h_input_tokens: 3 }, output_tokens: 5 } },
+        { id: "d", usage: { input_tokens: 7, cached_input_tokens: 3, output_tokens: 2 } },
+      ],
+    };
+  }
+
+  function run(data, ...args) {
+    const child = spawnSync(process.execPath, [script, "--verified-usage", ...args], {
+      input: typeof data === "string" ? data : JSON.stringify(data), encoding: "utf8",
+    });
+    assert.ok(!(child.stdout + child.stderr).includes(MARKER));
+    return child;
+  }
+
+  test("includes retries, failures, children, reviews and writes once", () => {
+    const data = sample();
+    const child = run(data);
+    assert.equal(child.status, 0, child.stderr);
+    const report = JSON.parse(child.stdout);
+    assert.deepEqual(report.total, { input: 142, cached: 85, fresh: 57, output: 18, writes: null });
+    assert.equal(report.attempts, 2);
+    assert.equal(report.verified, 1);
+    assert.equal(report.freshPerVerified, 57);
+    assert.equal(report.roles.review.fresh, 4);
+    assert.equal(report.roles.child.fresh, 8);
+    data.attempts[0].verified = true;
+    assert.equal(JSON.parse(run(data).stdout).freshPerVerified, 28.5);
+    for (const a of data.attempts) a.verified = false;
+    const none = JSON.parse(run(data).stdout);
+    assert.equal(none.freshPerVerified, null);
+    assert.deepEqual(none.total, report.total);
+  });
+
+  test("keeps a cache write breakdown when known and counts compaction under its owner", () => {
+    const data = sample();
+    delete data.deltas[2].usage.cache_creation;
+    data.deltas[0].usage.cache_write_input_tokens = 1;
+    data.deltas[3].usage.cache_write_input_tokens = 0;
+    data.attempts[1].units.push({ id: "compact", role: "main", source: "pi" });
+    data.deltas.push({ id: "compact", usage: { input: 5, cacheWrite: 0, cacheRead: 10, output: 1 } });
+    const report = JSON.parse(run(data).stdout);
+    assert.deepEqual(report.total, { input: 157, cached: 95, fresh: 62, output: 19, writes: 9 });
+  });
+
+  test("accepts split writes alone and refuses a contradictory aggregate", () => {
+    const data = sample();
+    const usage = data.deltas[2].usage;
+    delete usage.cache_creation_input_tokens;
+    assert.equal(JSON.parse(run(data).stdout).total.fresh, 57);
+    usage.cache_creation_input_tokens = 99;
+    assert.equal(run(data).status, 2);
+  });
+
+  test("distinguishes an unwritable output from malformed JSON", () => {
+    const fd = openSync(script, "r");
+    let child;
+    try {
+      child = spawnSync(process.execPath, [script, "--verified-usage"], {
+        encoding: "utf8", input: '{"complete":false}', stdio: ["pipe", fd, "pipe"],
+      });
+    } finally {
+      closeSync(fd);
+    }
+    assert.equal(child.status, 3);
+    assert.match(child.stderr, /write/i);
+  });
+
+  test("incomplete scope or missing unit yields no savings figure", () => {
+    for (const change of [d => d.complete = false, d => d.deltas.pop(), d => delete d.attempts[0].verified]) {
+      const data = sample();
+      change(data);
+      const child = run(data);
+      assert.equal(child.status, 1);
+      assert.deepEqual(JSON.parse(child.stdout), { status: "unknown" });
+    }
+  });
+
+  test("rejects ambiguous scope, invalid counts and mixed modes privately", () => {
+    for (const change of [
+      d => d.attempts.push(d.attempts[0]),
+      d => d.attempts[1].units.push(d.attempts[0].units[0]),
+      d => d.deltas.push(d.deltas[0]),
+      d => d.deltas[0].usage.restored = true,
+      d => d.deltas[0].usage.reasoning_output_tokens = 11,
+      d => d.deltas[0].usage.cache_write_input_tokens = 31,
+      d => d.attempts[1].units[2].role = "unknown",
+      d => d.deltas.push({ id: "extra", usage: {} }),
+      d => d.attempts[0].units[0].role = "child",
+      d => d.attempts[0].units[0].source = "t3",
+      d => d.deltas[0].usage.cached_input_tokens = 91,
+      d => d.deltas[0].usage.total_tokens = 99,
+      d => d.deltas[1].usage.totalTokens = 10,
+      d => delete d.deltas[1].usage.cacheWrite,
+      d => d.deltas[2].usage.cache_creation.ephemeral_5m_input_tokens = -1,
+      d => d.deltas[3].usage.input_tokens = Number.MAX_SAFE_INTEGER,
+      d => d.deltas[0].usage.output_tokens = "10",
+      d => d.deltas[2].usage.output_tokens = 1.5,
+    ]) {
+      const data = sample();
+      change(data);
+      assert.equal(run(data).status, 2, String(change));
+    }
+    assert.equal(run(MARKER).status, 2);
+    assert.equal(run(sample(), "--days", "1").status, 2);
   });
 });

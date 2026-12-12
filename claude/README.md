@@ -318,6 +318,11 @@ its value. Tracked `permissions.deny` sync was retired in ADR-0059; the writer
 rejects `permissions.deny` in tracked fragments and leaves any local
 `permissions.deny` entries untouched.
 
+For mixed-client comparisons use [the stdin-only audit](../docs/workflow-assurance.md#input-per-verified-change)
+with `--verified-usage`. Reassess that optional mode on 2027-01-09 and remove
+it if unused. The transcript audit keeps its [ADR-0050](../docs/adr/0050-track-the-claude-usage-audit-script.md)
+review date of 2027-02-20.
+
 Measure with `scripts/claude-usage-audit --days 7` before and seven days
 after a settings change (ADR-0050): one JSON object of aggregates over the
 transcript tree, never message content, kept on the host because it names
