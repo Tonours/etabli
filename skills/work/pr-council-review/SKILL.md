@@ -1,28 +1,27 @@
 ---
 name: pr-council-review
 description: Runs the cross-family council on a GitHub PR. Use on request, dry-run unless --post.
-argument-hint: "<PR number or URL> [owner/repo] [--post] [--phase-a-model <alias>] [--no-codex] [--codex-model <model>] [--reuse-review <file>]"
+argument-hint: "<PR number or URL> [owner/repo] [--post] [--since FILE] [--reuse-review FILE|--no-reuse]"
 allowed-tools: [Bash, Read, Glob, Grep]
 ---
 
 # Run a PR council
 
-From the PR repository run `~/.claude/scripts/pr-council-review/run.sh <PR> [owner/repo] [flags]` once with the requested flags. Default is a dry run. Use `--post` when asked to publish. The script owns the passes, linked-PR checks, GitHub writes and retryable failures. It requires an open PR and the deployed `thermo-nuclear-code-quality-review` skill.
+From the repository with the open PR on origin run `~/.claude/scripts/pr-council-review/run.sh <PR> [owner/repo] [flags]` once. Default is a dry run. Use `--post` only when asked to publish. Never approve. Check that sharing this code with both configured providers is allowed.
+
+Git supplies changed lines, base conventions and a lexical sample of callers and tests. Pi (GLM 5.4 with `--thinking off`, which can still incur reasoning tokens) traces behavior without the PR rationale. Claude (Sonnet 5.5) checks intent, linked changes, design and tests. Both run without tools. Only candidates trigger a fresh Sonnet check on nearby hunks and sampled declarations, without source labels or prior verdicts. Sampling can miss indirect calls. For supplemental context the runner checks up to five same-owner references in the body and the first 500 timeline events. It reads open collaborator PRs in this repo or a public sibling up to 16,000 bytes each. Ordinary issues add no context. Report sampling limits (`sample`, `linkLimits`) separately from failures (`gaps`). Deterministic limits allow a verdict on the target patch. Failed lookups block publication. See `workflow/skills/council-reuse.md` for evidence and delta rules. Use `--no-reuse` for fresh comparisons.
 
 ## Read the result
 
-Preserve stdout and stderr unchanged in a private run log and capture the council exit code. If the harness files Bash output, use its log. Extract phase B first:
+Read the terminal JSON and exit status together. Keep the directory printed on stderr private. Report the PR, head, coverage gaps, decisions, post id and report location. The OS temporary directory holds raw responses until cleaned. Remove the private directory after use unless keeping it for a follow-up. Treat missing output or a status mismatch as incomplete.
 
-```sh
-bash -c '. ~/.claude/scripts/pr-council-review/lib.sh && phase_b_output "$1"' _ "<log-file>"
-```
+- `INCOMPLETE` (4) covers failed calls, timeouts, changed targets and write errors. A publication marked `attempted` may already exist. Check GitHub manually after any ambiguous write. Never retry a write automatically.
+- `UNCERTAIN` (4) blocks publication even alongside confirmed findings.
+- `FINDINGS` (1) retains confirmed issues. Only `--post` can submit one COMMENT review pinned to that head. Read `withheld` on dry runs. Unsupported comment text (mentions, links or provider names) and lines outside the remote patch require manual handling. The final head check and the write cannot be atomic.
+- Only `GO` (0) satisfies delivery. Invalid arguments exit 2.
 
-If output stays inline, read phase B in that stream. A nonzero exit or failed extraction means the run is incomplete. Report retained findings separately from confirmed posts. Process exit zero is not approval. Check the validator verdict, denials and run marker. Open phase A for disputed or missing evidence. Report the PR, findings per phase, surviving count, posting status and report paths.
+## Replay
 
-## Branches
+Run `run.sh --replay BASE HEAD --intent-file FILE` with full commit IDs and a merge base. This reads Git objects locally and calls the models. Publication is disabled. Limits are 80 paths, 256 KiB of annotated patch, 512 KiB per prompt and 300 seconds per call.
 
-- Phase A runs parallel read-only code, maintainability and Codex reviews. Claim cross-family only when the Codex pass succeeded. Phase B investigates candidates, checks linked PR dependencies and owns the verdict. Posted comments by a viewer do not prove approval.
-- With a completed validator review on this head the script runs phase A and verifies its findings. It can post a COMMENT and leaves approval to the validator. `--phase-a-only` needs a configured validator login; `--with-validator` forces phase B.
-- To record or consume an eligible prior round, follow `workflow/skills/council-reuse.md` (workspace or harness home). For explicitly fresh phase A use `--no-reuse`.
-- A permission denial vetoes the round (exit 3). Incomplete model session: exit 4. A stalled phase A pass leaves the gate to report the gap; a stalled validator exits 124. Inspect the last event/tool in the kept log. Rerun an interrupted round or changed head with the same script.
-- Council effort defaults to high. `PR_COUNCIL_VALIDATOR_EFFORT=medium` opts in for phase B only; `--effort` takes precedence. Phase-A-only forces high. Use `run.sh --help` for supported overrides. Per-pass usage is logged in `~/.claude/logs/pr-review-usage.log`.
+For paired comparisons freeze the inputs, controls and known issues before running. Compare each reader, their union and the verified decisions in `report.json` by trigger and consequence. Check novel issues against the snapshot and count unknowns and incomplete runs separately. Use `usage.jsonl` for native input, cache writes, cache reads, output and elapsed time per attempt. Missing counters are unknown. Keep samples, reports and raw responses out of the repository.
