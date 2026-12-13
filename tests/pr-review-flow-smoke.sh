@@ -324,10 +324,13 @@ case_record_review() {
   (cd "$repo" && PATH="$TMP_DIR/race-bin:$PATH" RACE_REAL_CAT=/bin/cat RACE_OUTPUT="$TMP_DIR/race.out" /bin/bash "$script" --record-review main "$TMP_DIR/review report.md" "$TMP_DIR/race.out") >"$TMP_DIR/record.stdout" 2>"$TMP_DIR/record.err" || rc=$?
   check "record: concurrent directory refuses with no hidden artifact" eval '[ "$rc" != 0 ] && [ -d "$TMP_DIR/race.out" ] && [ -z "$(ls -A "$TMP_DIR/race.out")" ]'
   python3 - "$repo" "$script" "$TMP_DIR/large-review.md" "$TMP_DIR/record.out" <<'PY'
-import pathlib,resource,subprocess,sys
+import pathlib,resource,signal,subprocess,sys
 report=pathlib.Path(sys.argv[3]);report.write_bytes(b"evidence\n"*4096)
 limit=report.stat().st_size
-result=subprocess.run(["/bin/bash",sys.argv[2],"--record-review","main",str(report),sys.argv[4]],cwd=sys.argv[1],stdout=subprocess.PIPE,stderr=subprocess.PIPE,preexec_fn=lambda:resource.setrlimit(resource.RLIMIT_FSIZE,(limit,limit)))
+def limit_fsize():
+  signal.signal(signal.SIGXFSZ,signal.SIG_IGN)
+  resource.setrlimit(resource.RLIMIT_FSIZE,(limit,limit))
+result=subprocess.run(["/bin/bash",sys.argv[2],"--record-review","main",str(report),sys.argv[4]],cwd=sys.argv[1],stdout=subprocess.PIPE,stderr=subprocess.PIPE,preexec_fn=limit_fsize)
 sys.exit(0 if result.returncode != 0 and result.stdout == b"" else 1)
 PY
   check "record: I/O failure preserves prior valid record" cmp -s "$TMP_DIR/expected-record" "$TMP_DIR/record.out"
