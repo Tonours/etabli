@@ -95,6 +95,10 @@ describe("no-comments detector", () => {
 		).toEqual(["/* helper */"]);
 	});
 
+	test("treats a null replacement as empty text", () => {
+		expect(addedCommentLines("// removed", null, "clike")).toEqual([]);
+	});
+
 	test("preserves comments already present", () => {
 		const previous = "export const n = 1; // keep\n";
 		const next = "export const n = 2; // keep\n";
