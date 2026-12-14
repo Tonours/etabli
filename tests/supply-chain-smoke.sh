@@ -36,10 +36,15 @@ if grep -Eq 'uses:[[:space:]]+actions/cache@[0-9a-f]{40}[[:space:]]+# v[1-4]([.]
   fail "actions/cache must use a Node.js 24-compatible major version"
 fi
 
+# council-typescript aliases typescript@5.9.3 for its JS compiler API: the pinned
+# typescript 7 dev dependency is the native compiler and exposes no JS API. Require
+# the exact alias, strip the npm:typescript@ prefix, then apply the universal check.
 jq -e '
   (.dependencies["@earendil-works/pi-coding-agent"] | type) == "string" and
-  ([.dependencies, .devDependencies, .overrides] | map(. // {} | to_entries[].value) |
-    length > 0 and all(type == "string" and test("^[0-9]+[.][0-9]+[.][0-9]+$")))
+  (.devDependencies["council-typescript"] == "npm:typescript@5.9.3") and
+  ((.devDependencies["council-typescript"] |= ltrimstr("npm:typescript@")) |
+    ([.dependencies, .devDependencies, .overrides] | map(. // {} | to_entries[].value) |
+      length > 0 and all(type == "string" and test("^[0-9]+[.][0-9]+[.][0-9]+$"))))
 ' "$PACKAGE" >/dev/null || fail "every Pi dependency, dev dependency and override must pin an exact x.y.z version (no range)"
 
 dependabot_pairs="$(awk '
