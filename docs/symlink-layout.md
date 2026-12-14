@@ -98,6 +98,25 @@ A link you make deeper into `~/.codex/skills` (a nested folder, a single
 `SKILL.md`, a Pi settings skill path) is not checked; the folder it reaches
 moves to `~/.codex/skills.bak/` and Pi then loads the catalog skill.
 
+## Antigravity links
+
+Managed when `~/.gemini/config` exists, skipped otherwise (ADR-0062).
+
+- `~/.gemini/config/AGENTS.md` -> `workflow/agent-rules.md`
+- `~/.gemini/config/skills.json` -> `antigravity/skills.json`, whose one entry
+  names `~/.claude/skills`. agy 1.5.30 lists skills linked under
+  `~/.gemini/config/skills/` but refuses to read them, so that folder is not
+  used and not managed.
+
+These two are the exception to the move-aside rule above: the deploy creates a
+missing link and never touches an existing file or link, installer included.
+Your own `skills.json` passes once its entries hold
+`{ "path": "~/.claude/skills" }`, and your `AGENTS.md` when it leads to the
+shared rules. Anything else is reported unresolved. This covers the Antigravity
+links only: with `~/.codex` pointing at this directory, the Codex links keep the
+move-aside rule. When a link leads to
+`~/.gemini/config`, the deploy reports it and writes nothing there.
+
 ## Shared links
 
 `~/.local/bin/fix-links`, `deploy-workflow` and `security-audit-glm` ->

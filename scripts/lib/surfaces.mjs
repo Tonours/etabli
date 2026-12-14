@@ -5,6 +5,7 @@ import {
   copyFileSync,
   existsSync,
   fchmodSync,
+  fstatSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
@@ -570,6 +571,65 @@ function reconcileCodex(ctx) {
   }
 }
 
+function readRegularFile(path) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error(`${path} is not a regular file`);
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function leadsTo(path, source) {
+  return existsSync(path) && existsSync(source) && realpath(path) === realpath(source);
+}
+
+function declaresClaudeSkills(ctx, manifest) {
+  const skills = join(ctx.homeDir, CLAUDE_SKILLS);
+  const namesSkills = (path) => path === skills || leadsTo(path, skills);
+  try {
+    const paths = JSON.parse(readRegularFile(manifest)).entries.map(({ path }) => path.replace(/^~(?=\/)/, () => ctx.homeDir).replace(/\/+$/, ""));
+    return paths.some((path) => path.startsWith("/") && namesSkills(path));
+  } catch {
+    return false;
+  }
+}
+
+function linkOnce(ctx, source, dest, label, accepted, remedy) {
+  if (accepted) ok(ctx, label);
+  else if (lstatOrNull(dest)) unresolved(ctx, "WARN", `${label} is personal and left alone; ${remedy}`);
+  else if (!existsSync(source)) unresolved(ctx, ctx.mode === "check" ? "WARN" : "MISSING", `${label} source missing (expected ${source})`);
+  else report(ctx, "LINK", `${label} missing (expected ${source})`, () => symlinkSync(source, dest));
+}
+
+function reconcileAntigravity(ctx) {
+  const configDir = join(ctx.homeDir, ".gemini/config");
+  ctx.emit("SECTION", "Antigravity");
+  const physical = physicalPath(configDir);
+  if (physical !== configDir) {
+    const reason = physical === null ? `cannot resolve ${configDir}` : `${configDir} is reached through a link`;
+    unresolved(ctx, "WARN", `Antigravity links skipped: ${reason}`);
+    return;
+  }
+  if (!isDir(configDir)) {
+    ok(ctx, `Antigravity links: no ${configDir}`, "SKIP");
+    return;
+  }
+  const source = join(ctx.repoDir, "workflow/agent-rules.md");
+  const rules = join(configDir, "AGENTS.md");
+  const manifest = join(configDir, "skills.json");
+  linkOnce(ctx, source, rules, "Antigravity AGENTS.md", leadsTo(rules, source), `remove ${rules} and deploy again for the shared rules`);
+  linkOnce(
+    ctx,
+    join(ctx.repoDir, "antigravity/skills.json"),
+    manifest,
+    "Antigravity skills.json",
+    declaresClaudeSkills(ctx, manifest),
+    `add { "path": "~/${CLAUDE_SKILLS}" } to its entries, or remove ${manifest} and deploy again`,
+  );
+}
+
 function reconcileClaudeHooks(ctx) {
   const hooksDir = join(ctx.repoDir, "claude/hooks");
   for (const suffix of [".mjs", ".sh"]) {
@@ -628,6 +688,7 @@ export function reconcile(options, emit) {
   if (!ctx.claudeOnly) {
     reconcilePi(ctx);
     reconcileCodex(ctx);
+    reconcileAntigravity(ctx);
   }
   reconcileSkills(ctx);
   reconcileClaude(ctx);

@@ -63,3 +63,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0059](0059-retire-tracked-claude-deny-list.md) — Retire tracked Claude `permissions.deny` from the shared fragment [accepted]
 - [0060](0060-retire-batch-reads-nudge-hook.md) — Retire the `batch-reads-nudge.mjs` Claude hook [accepted]
 - [0061](0061-use-pi-codemode-only-and-low-default-thinking.md) — Use Pi `codemode.mode: "only"` and `defaultThinkingLevel: "low"` by default [accepted]
+- [0062](0062-deploy-antigravity-through-a-skills-manifest.md) — Deploy Antigravity through a skills manifest [accepted]

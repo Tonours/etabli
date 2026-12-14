@@ -405,6 +405,211 @@ describe("reconcile", () => {
     assert.ok(!isLink(override) && !existsSync(join(home, ".codex/AGENTS.md")));
   });
 
+  describe("Antigravity", () => {
+    const home = () => join(tmp, "home");
+    const config = () => join(home(), ".gemini/config");
+    const manifest = () => join(config(), "skills.json");
+    const tracked = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../antigravity/skills.json"), "utf8");
+
+    function antigravityRepo() {
+      const repo = vendorRepo();
+      mkdirSync(join(repo, "antigravity"));
+      writeFileSync(join(repo, "antigravity/skills.json"), tracked);
+      writeFileSync(join(repo, "workflow/agent-rules.md"), "rules\n");
+      return repo;
+    }
+
+    const antigravityLines = ({ lines }) => lines.filter((line) => line.includes("Antigravity "));
+
+    test("the tracked manifest names the Claude skills directory", () => {
+      assert.deepEqual(JSON.parse(tracked), { entries: [{ path: "~/.claude/skills" }] });
+    });
+
+    test("apply links the rules and the manifest, then converges", () => {
+      const repo = antigravityRepo();
+      link(join(repo, "skills/shared/core-one"), join(config(), "skills/core-one"));
+      run(repo, home());
+      assert.equal(readlinkSync(join(config(), "AGENTS.md")), join(repo, "workflow/agent-rules.md"));
+      assert.equal(readlinkSync(manifest()), join(repo, "antigravity/skills.json"));
+      assert.ok(existsSync(join(home(), ".claude/skills/core-one/SKILL.md")));
+      assert.deepEqual(antigravityLines(run(repo, home())), ["OK Antigravity AGENTS.md", "OK Antigravity skills.json"]);
+      assert.deepEqual(readdirSync(config()).sort(), ["AGENTS.md", "skills", "skills.json"]);
+      assert.deepEqual(readdirSync(join(config(), "skills")), ["core-one"]);
+    });
+
+    test("a host without its config directory, and a Claude-only pass, get nothing", () => {
+      const repo = antigravityRepo();
+      assert.ok(antigravityLines(run(repo, home()))[0].startsWith("SKIP"));
+      assert.ok(!existsSync(join(home(), ".gemini")));
+      mkdirSync(config(), { recursive: true });
+      run(repo, home(), { claudeOnly: true });
+      assert.deepEqual(readdirSync(config()), []);
+    });
+
+    test("check reports drift without writing, and --fix repairs it", () => {
+      const repo = antigravityRepo();
+      mkdirSync(config(), { recursive: true });
+      const drift = antigravityLines(run(repo, home(), { mode: "check", apply: false }));
+      assert.deepEqual(drift.map((line) => line.split(" ", 3).join(" ")), ["WARN Antigravity AGENTS.md", "WARN Antigravity skills.json"]);
+      assert.deepEqual(readdirSync(config()), []);
+      run(repo, home(), { mode: "check", apply: true });
+      assert.ok(isLink(manifest()) && isLink(join(config(), "AGENTS.md")));
+    });
+
+    const withEntry = '{"metadata":{"id":9007199254740993},"entries":[{"path":"~/mine"},{"path":"~/.claude/skills"}]}';
+    for (const [label, content, status] of [
+      ["naming the Claude skills", withEntry, "OK"],
+      ["naming them with a trailing slash", '{"entries":[{"path":"~/.claude/skills/"}]}', "OK"],
+      ["naming a relative path", '{"entries":[{"path":".claude/skills"}]}', "WARN"],
+      ["without them", '{"entries":[{"path":"~/mine"}]}', "WARN"],
+      ["that is malformed", "{", "WARN"],
+      ["with an invalid entry first", '{"entries":[null,{"path":"~/.claude/skills"}]}', "WARN"],
+      ["with an invalid entry last", '{"entries":[{"path":"~/.claude/skills"},{}]}', "WARN"],
+      ["naming them through a missing directory", '{"entries":[{"path":"~/removed/../.claude/skills"}]}', "WARN"],
+    ]) {
+      for (const install of [false, true]) {
+        test(`a personal manifest ${label} is never touched (install: ${install})`, () => {
+          const repo = antigravityRepo();
+          mkdirSync(config(), { recursive: true });
+          writeFileSync(manifest(), content);
+          const file = run(repo, home(), { install });
+          assert.equal(readFileSync(manifest(), "utf8"), content);
+          assert.ok(antigravityLines(file)[1].startsWith(`${status} Antigravity skills.json`));
+          rmSync(manifest());
+          writeFileSync(join(tmp, "dotfiles.json"), content);
+          symlinkSync(join(tmp, "dotfiles.json"), manifest());
+          const linked = run(repo, home(), { install });
+          assert.equal(readlinkSync(manifest()), join(tmp, "dotfiles.json"));
+          assert.equal(linked.counts.unresolved, file.counts.unresolved);
+          assert.deepEqual(readdirSync(config()).sort(), ["AGENTS.md", "skills.json"]);
+        });
+      }
+    }
+
+    test("a personal manifest may name the Claude skills by absolute path", () => {
+      mkdirSync(config(), { recursive: true });
+      writeFileSync(manifest(), JSON.stringify({ entries: [{ path: join(home(), ".claude/skills") }] }));
+      assert.equal(antigravityLines(run(antigravityRepo(), home()))[1], "OK Antigravity skills.json");
+    });
+
+    test("a personal manifest link into the checkout is kept", () => {
+      const repo = antigravityRepo();
+      writeFileSync(join(repo, "mine.json"), withEntry);
+      link(join(repo, "mine.json"), manifest());
+      run(repo, home(), { install: true });
+      assert.equal(readlinkSync(manifest()), join(repo, "mine.json"));
+    });
+
+    test("a named pipe in place of the manifest is reported without blocking", () => {
+      mkdirSync(config(), { recursive: true });
+      assert.equal(spawnSync("mkfifo", [manifest()]).status, 0);
+      const deploy = join(dirname(fileURLToPath(import.meta.url)), "../scripts/deploy-agent-workflow");
+      const child = spawnSync(process.execPath, [deploy, "--dry-run", "--home", home()], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
+      assert.equal(child.signal, null);
+      assert.match(child.stdout, /WARN +Antigravity skills\.json is personal/);
+    });
+
+    test("personal rules are never moved, and an indirect link to the shared rules passes", () => {
+      const repo = antigravityRepo();
+      const rules = join(config(), "AGENTS.md");
+      mkdirSync(config(), { recursive: true });
+      writeFileSync(rules, "mine\n");
+      assert.ok(antigravityLines(run(repo, home(), { install: true }))[0].startsWith("WARN Antigravity AGENTS.md"));
+      assert.equal(readFileSync(rules, "utf8"), "mine\n");
+      assert.deepEqual(readdirSync(config()).sort(), ["AGENTS.md", "skills.json"]);
+      rmSync(rules);
+      link(join(repo, "workflow/agent-rules.md"), join(home(), "alias.md"));
+      symlinkSync(join(home(), "alias.md"), rules);
+      assert.equal(antigravityLines(run(repo, home()))[0], "OK Antigravity AGENTS.md");
+      assert.equal(readlinkSync(rules), join(home(), "alias.md"));
+    });
+
+    test("a personal manifest may reach the Claude skills through an alias", () => {
+      const repo = antigravityRepo();
+      mkdirSync(config(), { recursive: true });
+      run(repo, home());
+      rmSync(manifest());
+      link(join(home(), ".claude/skills"), join(home(), "alias"));
+      writeFileSync(manifest(), '{"entries":[{"path":"~/alias"}]}');
+      assert.equal(antigravityLines(run(repo, home()))[1], "OK Antigravity skills.json");
+    });
+
+    test("a broken link spelled like the shared rules is reported", () => {
+      const repo = antigravityRepo();
+      link(`${join(repo, "workflow/agent-rules.md")}/`, join(config(), "AGENTS.md"));
+      assert.ok(antigravityLines(run(repo, home()))[0].startsWith("WARN Antigravity AGENTS.md"));
+    });
+
+    test("a missing source creates no link", () => {
+      const repo = antigravityRepo();
+      rmSync(join(repo, "workflow/agent-rules.md"));
+      rmSync(join(repo, "antigravity"), { recursive: true });
+      mkdirSync(config(), { recursive: true });
+      const lines = antigravityLines(run(repo, home()));
+      assert.ok(lines.length === 2 && lines.every((line) => line.startsWith("MISSING Antigravity")));
+      assert.deepEqual(readdirSync(config()), []);
+    });
+
+    test("a file created during the repair wins over the link", () => {
+      const repo = antigravityRepo();
+      mkdirSync(config(), { recursive: true });
+      const lines = [];
+      const options = { repoDir: repo, homeDir: home(), claudeRoot: join(home(), ".claude"), claudeOnly: false, scopes: ["shared"], records: skillRecords(repo), mode: "check", apply: true, timestamp: "smoke", live: false };
+      reconcile(options, (status, message) => {
+        lines.push(`${status} ${message}`);
+        const name = status === "WARN" && message.match(/^Antigravity (AGENTS\.md|skills\.json) missing/)?.[1];
+        if (name) writeFileSync(join(config(), name), "mine\n");
+      });
+      for (const name of ["AGENTS.md", "skills.json"]) {
+        assert.equal(readFileSync(join(config(), name), "utf8"), "mine\n");
+        assert.ok(lines.some((line) => line.startsWith(`FAIL Antigravity ${name}`)));
+      }
+    });
+
+    test("a Codex home linked to the Antigravity config keeps its adapter", () => {
+      const repo = antigravityRepo();
+      mkdirSync(join(repo, "codex"));
+      writeFileSync(join(repo, "codex/AGENTS.md"), "codex\n");
+      mkdirSync(config(), { recursive: true });
+      link(config(), join(home(), ".codex"));
+      for (let pass = 0; pass < 2; pass += 1) {
+        assert.ok(antigravityLines(run(repo, home()))[0].startsWith("WARN Antigravity AGENTS.md"));
+        assert.equal(readFileSync(join(home(), ".codex/AGENTS.md"), "utf8"), "codex\n");
+      }
+    });
+
+    test("an unreadable parent is reported as such, not as a link", { skip: ROOT_SKIP }, () => {
+      mkdirSync(config(), { recursive: true });
+      chmodSync(join(home(), ".gemini"), 0o000);
+      try {
+        assert.ok(antigravityLines(run(antigravityRepo(), home()))[0].startsWith("WARN Antigravity links skipped: cannot resolve"));
+      } finally {
+        chmodSync(join(home(), ".gemini"), 0o700);
+      }
+    });
+
+    test("a dangling personal manifest link is reported and kept", () => {
+      mkdirSync(config(), { recursive: true });
+      symlinkSync(join(tmp, "offline.json"), manifest());
+      assert.ok(antigravityLines(run(antigravityRepo(), home()))[1].startsWith("WARN Antigravity skills.json"));
+      assert.equal(readlinkSync(manifest()), join(tmp, "offline.json"));
+    });
+
+    for (const component of [".gemini", ".gemini/config"]) {
+      test(`a link at ${component} is reported and nothing is written through it`, () => {
+        const repo = antigravityRepo();
+        const other = join(tmp, "other");
+        mkdirSync(join(other, "config"), { recursive: true });
+        link(component === ".gemini" ? other : join(other, "config"), join(home(), component));
+        const [line] = antigravityLines(run(repo, home()));
+        assert.ok(line.startsWith("WARN Antigravity links skipped"));
+        assert.deepEqual(readdirSync(join(other, "config")), []);
+        rmSync(other, { recursive: true });
+        assert.ok(antigravityLines(run(repo, home()))[0].startsWith("WARN Antigravity links skipped"));
+      });
+    }
+  });
+
   test("install mode replaces a foreign link but still backs up a file", () => {
     const repo = vendorRepo();
     const home = join(tmp, "home");

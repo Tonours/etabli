@@ -6,7 +6,8 @@
 Etabli gives your coding agents one way of working. Pi and Claude Code read the
 same rules, follow the same plan-then-build loop and run the same guards, so a
 task behaves the same whichever agent picks it up. Codex is pointed at the same
-rules and skills, without the guards (ADR-0043).
+rules and skills, without the guards (ADR-0043), and so is Antigravity
+(ADR-0062).
 
 *Établi* is French for a craftsman's workbench: one bench, the same tools, put
 back in the same place every time.
@@ -177,6 +178,7 @@ has the details and the known blind spots.
 | `workflow/` | Routing, plans, guards, loops, validation contracts |
 | `pi/`, `claude/` | Runtime adapters: settings, extensions, hooks, agents |
 | `codex/` | Codex adapter, linked as `~/.codex/AGENTS.md` |
+| `antigravity/` | Antigravity skills manifest, linked as `~/.gemini/config/skills.json` |
 | `skills/` | First-party skills, one tree for every runtime |
 | `vendor/`, `skills-lock.json` | Vendored skills, pinned by `UPSTREAM_SHA` and locked |
 | `extras/` | Skills tracked but not deployed |
