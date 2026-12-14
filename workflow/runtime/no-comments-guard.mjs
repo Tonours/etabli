@@ -365,6 +365,7 @@ export function collectCommentLines(text, family) {
 }
 
 export function addedCommentLines(previousText, nextText, family) {
+	if (family === "clike" && typeof nextText === "string" && !nextText.includes("//") && !nextText.includes("/*")) return [];
 	const previous = collectCommentLines(previousText, family);
 	const next = collectCommentLines(nextText, family);
 	if (previous === null || next === null) return [];
