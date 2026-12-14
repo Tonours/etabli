@@ -24,7 +24,7 @@ skips only the skill-load and settings-drift checks of `--check`, for
 link-only test fixtures.
 
 A foreign file sitting on a managed name is moved aside to
-`<name>.bak.<stamp>` (under `skills.bak/` for a skill), never deleted. A
+`<name>.bak.<stamp>.<pid>` (under `skills.bak/` for a skill), never deleted. A
 foreign symlink is moved aside the same way, except under `scripts/install.sh`,
 which replaces it. Settings
 files get a timestamped copy before each write, and the newest 5 of those are

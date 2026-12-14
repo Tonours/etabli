@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -300,7 +301,7 @@ describe("reconcile", () => {
     link(`${repo}/../personal-skill`, join(claude, "alpha"));
     link(`${repo}/skills/../../personal-skill`, join(claude, "personal"));
     run(repo, home, { mode: "check" });
-    assert.equal(readlinkSync(join(home, ".claude/skills.bak/alpha.bak.smoke")), `${repo}/../personal-skill`);
+    assert.equal(readlinkSync(join(home, `.claude/skills.bak/alpha.bak.smoke.${process.pid}`)), `${repo}/../personal-skill`);
     assert.equal(readlinkSync(join(claude, "alpha")), join(repo, "vendor/suiteA/skills/alpha"));
     assert.ok(isLink(join(claude, "personal")));
   });
@@ -311,7 +312,7 @@ describe("reconcile", () => {
     symlinkSync(join(tmp, "outside/missing"), join(repo, "alias"));
     link("../../../repo/alias/alpha", join(home, ".claude/skills/alpha"));
     run(repo, home);
-    assert.equal(readlinkSync(join(home, ".claude/skills.bak/alpha.bak.smoke")), "../../../repo/alias/alpha");
+    assert.equal(readlinkSync(join(home, `.claude/skills.bak/alpha.bak.smoke.${process.pid}`)), "../../../repo/alias/alpha");
   });
 
   test("a link through an unreadable in-repo directory is foreign and moved aside", { skip: ROOT_SKIP }, () => {
@@ -326,7 +327,7 @@ describe("reconcile", () => {
     } finally {
       chmodSync(join(repo, "private"), 0o755);
     }
-    assert.equal(readlinkSync(join(home, ".claude/skills.bak/alpha.bak.smoke")), "../../../repo/private/alias/alpha");
+    assert.equal(readlinkSync(join(home, `.claude/skills.bak/alpha.bak.smoke.${process.pid}`)), "../../../repo/private/alias/alpha");
   });
 
   test("a failed backup leaves the user entry in place and counts as unresolved", { skip: ROOT_SKIP }, () => {
@@ -618,8 +619,8 @@ describe("reconcile", () => {
     writeFileSync(join(home, ".claude/skills/beta"), "mine\n");
     run(repo, home, { install: true });
     assert.equal(readlinkSync(join(home, ".claude/skills/alpha")), join(repo, "vendor/suiteA/skills/alpha"));
-    assert.ok(!existsSync(join(home, ".claude/skills.bak/alpha.bak.smoke")));
-    assert.ok(lstatSync(join(home, ".claude/skills.bak/beta.bak.smoke")).isFile());
+    assert.ok(!existsSync(join(home, `.claude/skills.bak/alpha.bak.smoke.${process.pid}`)));
+    assert.ok(lstatSync(join(home, `.claude/skills.bak/beta.bak.smoke.${process.pid}`)).isFile());
   });
 
   test("a host-owned Pi models.json stays a regular file even when the repo ships one", () => {
@@ -681,6 +682,47 @@ describe("reconcile", () => {
     assert.equal(readlinkSync(dest), join(repo, "skills/shared/core-one"));
     assert.deepEqual(readdirSync(join(home, ".claude/skills")), ["core-one"]);
   });
+
+  for (const kind of ["file", "directory"]) {
+    test(`a personal ${kind} keeps its backup when another deploy replaces it just before the move`, () => {
+      const repo = vendorRepo();
+      const home = join(tmp, "home");
+      const dest = join(home, ".claude/skills/alpha");
+      if (kind === "directory") writeSkill(dest, "name: mine");
+      else {
+        mkdirSync(dirname(dest), { recursive: true });
+        writeFileSync(dest, "mine\n");
+      }
+      const content = (path) => readFileSync(kind === "directory" ? join(path, "SKILL.md") : path, "utf8");
+      const personal = content(dest);
+      const other = [
+        `const { reconcile, skillRecords } = await import(${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), "../scripts/lib/surfaces.mjs"))});`,
+        `const [repo, home] = ${JSON.stringify([repo, home])};`,
+        'reconcile({ repoDir: repo, homeDir: home, claudeRoot: `${home}/.claude`, claudeOnly: true, scopes: ["shared"], records: skillRecords(repo), mode: "deploy", apply: true, timestamp: "smoke", live: false }, () => {});',
+      ].join("\n");
+      const rename = fs.renameSync;
+      let otherPid;
+      fs.renameSync = (from, to) => {
+        if (from === dest && otherPid === undefined) {
+          const child = spawnSync(process.execPath, ["--input-type=module", "-e", other], { encoding: "utf8" });
+          assert.equal(child.status, 0, child.stderr);
+          otherPid = child.pid;
+        }
+        rename(from, to);
+      };
+      syncBuiltinESMExports();
+      let lines;
+      try {
+        ({ lines } = run(repo, home));
+      } finally {
+        fs.renameSync = rename;
+        syncBuiltinESMExports();
+      }
+      assert.equal(content(join(home, `.claude/skills.bak/alpha.bak.smoke.${otherPid}`)), personal);
+      assert.equal(readlinkSync(dest), join(repo, "vendor/suiteA/skills/alpha"));
+      assert.ok(!lines.some((line) => line.startsWith("FAIL")));
+    });
+  }
 
   test("dry run reports drift without touching the home", () => {
     const repo = vendorRepo();

@@ -304,7 +304,7 @@ export function writeJsonAtomic(path, value) {
 }
 
 function moveAside(ctx, path) {
-  const backup = backupPath(path, ctx.timestamp);
+  const backup = backupPath(path, `${ctx.timestamp}.${process.pid}`);
   mkdirSync(dirname(backup), { recursive: true });
   renameSync(path, backup);
   ctx.emit("BACKUP", backup);
