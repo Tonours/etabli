@@ -17,11 +17,17 @@ const repoPattern = /^[\w-]+\/[\w.-]+$/;
 function args() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { post: flag, replay: flag, 'intent-file': value, since: value, 'reuse-review': value, 'no-reuse': flag },
+    options: { post: flag, replay: flag, 'intent-file': value, since: value, 'reuse-review': value, 'no-reuse': flag,
+      model: value, effort: value },
   });
-  for (const key of ['intent-file', 'reuse-review', 'since']) {
+  for (const key of ['intent-file', 'reuse-review', 'since', 'model', 'effort']) {
     if (values[key] === '') throw Error();
-    if (values[key]) values[key] = absolute(values[key]);
+    if (values[key] && key !== 'model' && key !== 'effort') values[key] = absolute(values[key]);
+  }
+  // Older callers still send the retired validator routing flags. The readers
+  // use fixed models, so accept them instead of failing the whole run.
+  if (values.model || values.effort) {
+    console.error('warning: ignoring retired --model/--effort; the readers use fixed models');
   }
   const [ref, other] = positionals;
   if (values.replay) {
