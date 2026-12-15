@@ -129,6 +129,59 @@ without trusting prose alone:
 Autonomous implementation loops are complete only when the implementation-loop
 contract's completion evidence is present.
 
+## Hybrid local execution and SOTA advisory
+
+- **Model & Pi profile**: `basalt-local/qwen4-35b-a3b-abliterated`
+  (`family: qwen`, `workflow/runtime/model-routing.json` `hybrid_plan_local_impl`),
+  compatible with ADR-0061 `codemode.mode: "only"` +
+  `defaultThinkingLevel: "low"` (empirically calibrated 2/2 in 4-6s, keeping
+  `no-comments` and `pr-body` guards active).
+- **5 objective triggers**:
+  - `FAILED_HYPOTHESIS_2X` — 2 failed attempts on the same fix hypothesis;
+  - `IDENTICAL_RED_3X` — 3 identical red check runs without a new diff;
+  - `PLAN_DRIFT` — observed fact contradicts `PLAN.md` or an edit requires a
+    file outside declared `Files / symbols`;
+  - `SLICE_BUDGET` — > 12 tool turns on one atomic slice without passing
+    `Verify`;
+  - `POLICY_OR_GUARD_BLOCK` — write guard block, temptation to weaken
+    tests/types, or an unaddressed high-risk/public-API/security decision.
+- **Escalation packet**: compact input containing `Goal`/`AC`/`Slice`,
+  `Trigger` code, live `git diff` + decisive `file:line`, failing command +
+  exit code + decisive error lines, eliminated hypotheses, and the specific
+  question.
+- **4 closed verdicts**:
+  - `CONTINUE_WITH_FIX` — resume local slice with the targeted fix (forbidden
+    on material `PLAN_DRIFT`);
+  - `AMEND_PLAN` — parent ONLY writes `PLAN.md`, sets `Status: CHALLENGED`,
+    and re-approves to `READY` per tier before resuming;
+  - `ESCALATE_IMPLEMENTER` — SOTA takes slice ownership;
+  - `ASK_USER` — human checkpoint.
+- **Caps & failure states**: max `2` verdicts per slice and `3` per run; cap
+  exhausted -> `blocked` uniformly across T3 and Pi CLI (matches
+  `workflow/spec.md` § Rules). Unavailable (`exit 2`) or timed-out (`exit 3`)
+  advisory calls do not spend a verdict slot and retry once on the next
+  eligible route; if all routes fail -> `blocked`. If the local endpoint drops
+  mid-slice, preserve the working tree (`git diff` intact, never silently
+  reset), record partial state in `PLAN.md` § Notes / Handoff, and hand off to
+  an eligible fallback implementer.
+- **Advisor authorship & cross-family intersection guard**: `AMEND_PLAN` and
+  `ESCALATE_IMPLEMENTER` add the advisor/fallback family to `Author families`
+  (using `RUNNER` + `REQUESTED_MODEL` conservatively when `EFFECTIVE_MODEL` is
+  `unknown`). Advisory never counts as an independent cross-family review.
+  Before accepting `AMEND_PLAN`, `ESCALATE_IMPLEMENTER`, or a fallback
+  implementer, verify that the intersection of `author_family_routes` across
+  `Author families ∪ {candidate}` remains non-empty; reject any candidate that
+  empties the intersection and stop `blocked` if no eligible route remains.
+- **Transports & script lookup**: in T3 Code, the SOTA parent adjudicates
+  directly or via read-only `delegate_task`; in standalone Pi CLI, resolve
+  `scripts/sota-advise` → `~/.pi/scripts/sota-advise` → `sota-advise` on
+  `PATH` (absent -> `ADVISORY_UNAVAILABLE`). Log every advisory call in
+  `PLAN.md` § Decision Log as
+  `[advisory] slice=<N> trigger=<CODE> model=<effective> verdict=<VERDICT>`.
+- **Work-org confidentiality**: per shared agent rules, work-org PRs,
+  commits, Linear tickets and review comments never name `qwen` or
+  `basalt-local`.
+
 ## Runtime Notes
 
 - Pi lacks Task* tracking (`pi-tasks` absent). Use `PLAN.md`.

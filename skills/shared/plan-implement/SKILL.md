@@ -9,6 +9,8 @@ allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion, Agent, Ski
 
 Plan with `workflow/skills/plan-loop.md` when the task lacks a covering READY plan. Then follow `workflow/skills/implementation-loop.md` for its tier, checks, review and archive. Resolve missing contracts in the active harness home (Codex: `~/.codex/`), then remaining `~/.pi/agent/` and `~/.claude/` copies. If absent, stop with `SHARED_CONTRACT_MISSING`. An explicit `/plan-implement` invocation keeps the plan gate. Continue from READY without confirmation.
 
+In `Execution: hybrid`, execute local slices via a single foreground T3 `delegate_task` on `qwen4-local` (SOTA parent owns `PLAN.md` and advisory) or via CLI handoff to a standalone Pi parent session using `sota-advise`.
+
 Before archiving a clean final round that meets council evidence requirements (same criteria, two fresh-context reviews plus a cross-family pass with effective-model provenance), record it per `workflow/skills/council-reuse.md`.
 
 ## Delivery

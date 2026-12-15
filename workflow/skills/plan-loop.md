@@ -32,7 +32,7 @@ Under Risks and decisions, use `### Decision Log` and `### Review Changes` when 
 1. Inspect Git state and decisive sources. Separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source freshness, conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
 2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
 3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name.
-4. Verify the smallest end-to-end slice and its environment. Apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
+4. Verify the smallest end-to-end slice and its environment. Apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY. When `Execution: hybrid` targets `qwen4-local`, READY requires every local slice to be atomic and self-contained with exact `Files / symbols`, `Contract / invariants`, executable `Verify` command (success + failure case), and slice `Owner` (`qwen4-local` or `sota`).
 
 ## Completion Evidence
 

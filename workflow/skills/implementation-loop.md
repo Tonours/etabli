@@ -94,6 +94,11 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
    when it saves substantial intermediate reads/edits/tests: its configured
    Sonnet/medium defaults apply. Delegation stays optional. Codex may use its
    available native worker when authorized; Pi keeps execution parent-only.
+   In `Execution: hybrid`, bounded `qwen4-local` slices run either in a
+   standalone Pi parent session from the `READY` plan handoff or as a single
+   foreground T3 `delegate_task` worker on provider `pi`
+   (`basalt-local/qwen4-35b-a3b-abliterated`), preserving single-writer
+   ownership and parent-only `PLAN.md` edits.
    Give only the slice, relevant files/invariants and proof commands; the
    parent verifies the diff and results before updating the plan.
    The parent remains the only `PLAN.md` writer and reads every integrated diff: a worker report locates the work,
@@ -102,7 +107,11 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
    Material plan facts require reconciliation and fresh approval.
 10. If facts materially invalidate route, scope, checks, or required evidence,
     stop as `plan drift detected`; update `PLAN.md` and do not continue until it
-    is refreshed to `READY`.
+    is refreshed to `READY`. When `Execution: hybrid` hits an objective advisory
+    trigger (`workflow/skills/orchestration.md` § Hybrid local execution and
+    SOTA advisory), invoke read-only SOTA advisory before `blocked`;
+    `AMEND_PLAN` or material `PLAN_DRIFT` transitions `PLAN.md` to `CHALLENGED`
+    (parent-only write) and requires tier `READY` re-approval before resuming.
 11. For product-flow changes, exercise the affected flows through existing
     tests or a direct run. Human-only legs stay `blocked`.
 12. Re-run the plan's focused checks after the product-flow check and each

@@ -20,8 +20,30 @@ const modelRouting = JSON.parse(
 ) as {
   pi_enabled_models: string[];
   pi_default: string;
-  models: Record<string, { family: string; harness: string; provider?: string; model: string }>;
+  models: Record<string, {
+    family: string;
+    harness: string;
+    provider?: string;
+    model: string | null;
+    host_local?: boolean;
+  }>;
   author_family_routes: Record<string, string[]>;
+  tasks: {
+    hybrid_plan_local_impl: {
+      plan: string;
+      implement: string;
+      advisory: string[];
+      fallback: string[];
+      triggers: string[];
+      limits: {
+        failed_attempts: number;
+        identical_red_checks: number;
+        slice_turns: number;
+        max_advisory_per_slice: number;
+        max_advisory_per_run: number;
+      };
+    };
+  };
 };
 
 const adversaryPolicy = JSON.parse(
@@ -87,6 +109,13 @@ function installCoreSkills(): string[] {
 function packageSources(): string[] {
   return settings.packages.map((entry) =>
     typeof entry === "string" ? entry : entry.source,
+  );
+}
+
+function intersectAuthorFamilyRoutes(families: [string, ...string[]]): string[] {
+  const [first, ...others] = families;
+  return modelRouting.author_family_routes[first].filter((alias) =>
+    others.every((family) => modelRouting.author_family_routes[family].includes(alias)),
   );
 }
 
@@ -207,6 +236,56 @@ describe("Pi settings consistency", () => {
     expect(actual).toHaveLength(expected.length);
   });
 
+  test("registers local Qwen with the configured cross-family review routes", () => {
+    const localModel = modelRouting.models.qwen4_local;
+    expect(localModel).toEqual({
+      family: "qwen",
+      harness: "pi",
+      provider: "basalt-local",
+      model: "qwen4-35b-a3b-abliterated",
+      host_local: true,
+    });
+    expect(modelRouting.author_family_routes.qwen).toEqual(["sol", "astra", "opus", "glm"]);
+    expect(adversaryPolicy.frontier_pool.some(
+      ({ family, model }) => family === localModel.family || model === localModel.model,
+    )).toBe(false);
+    expect(modelRouting.pi_enabled_models).not.toContain("qwen4_local");
+  });
+
+  test("pins the hybrid plan and implementation routing contract", () => {
+    const { plan, implement, advisory, fallback, triggers, limits } =
+      modelRouting.tasks.hybrid_plan_local_impl;
+    expect(plan).toBe("opusplan");
+    expect(implement).toBe("qwen4_local");
+    expect(advisory).toEqual(["opus", "sol"]);
+    expect(fallback).toEqual(["sonnet", "glm"]);
+    const modelAliases = Object.keys(modelRouting.models);
+    for (const alias of [plan, implement, ...advisory, ...fallback]) {
+      expect(modelAliases).toContain(alias);
+    }
+    expect(triggers).toEqual([
+      "FAILED_HYPOTHESIS_2X",
+      "IDENTICAL_RED_3X",
+      "PLAN_DRIFT",
+      "SLICE_BUDGET",
+      "POLICY_OR_GUARD_BLOCK",
+    ]);
+    expect(limits).toEqual({
+      failed_attempts: 2,
+      identical_red_checks: 3,
+      slice_turns: 12,
+      max_advisory_per_slice: 2,
+      max_advisory_per_run: 3,
+    });
+  });
+
+  test("detects when hybrid authorship exhausts cross-family review routes", () => {
+    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen"])).toEqual(["sol", "astra", "glm"]);
+    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "openai"])).toEqual(["glm"]);
+    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "zai"])).toEqual(["sol", "astra"]);
+    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "openai", "zai"])).toEqual([]);
+  });
+
   test("registers the managed GLM default with vision and supported thinking levels", () => {
     expect(piModels.providers.zai.models).toContainEqual(expect.objectContaining({
       id: modelRouting.models[modelRouting.pi_default].model,
@@ -228,6 +307,6 @@ describe("Pi settings consistency", () => {
     );
     const model = modelRouting.models[modelRouting.pi_default];
     expect(model.provider).toBe(typed.defaultProvider);
-    expect(typed.defaultModel).toBe(model.model);
+    expect(model.model).toBe(typed.defaultModel);
   });
 });
