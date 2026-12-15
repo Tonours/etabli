@@ -247,7 +247,14 @@ describe("Pi settings consistency", () => {
     });
     expect(modelRouting.author_family_routes.qwen).toEqual(["sol", "astra", "opus", "glm"]);
     expect(adversaryPolicy.frontier_pool.some(
-      ({ family, model }) => family === localModel.family || model === localModel.model,
+      ({ family, model, routes }) =>
+        family === localModel.family ||
+        model === localModel.model ||
+        routes.some(
+          (route) =>
+            route.model === localModel.model ||
+            route.model === `${localModel.provider}/${localModel.model}`,
+        ),
     )).toBe(false);
     expect(modelRouting.pi_enabled_models).not.toContain("qwen4_local");
   });
