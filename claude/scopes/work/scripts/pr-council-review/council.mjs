@@ -27,7 +27,7 @@ function args() {
   if (values.replay) {
     if (positionals.length !== 2 || !oid(ref) || !oid(other) || !values['intent-file']
         || values.post || values.since || values['reuse-review']) throw Error();
-    return { base: ref, head: other, intentFile: values['intent-file'] };
+    return { base: ref, head: other, intentFile: values['intent-file'], reuse: !values['no-reuse'] };
   }
   const match = /^(?:https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/)?([1-9]\d*)\/?$/.exec(ref);
   if (!match || positionals.length > 2 || (other !== undefined && !repoPattern.test(other))
@@ -164,7 +164,8 @@ async function run(opts, dir, report) {
   Object.assign(report, target);
   const paths = files(base, head);
   const from = incrementalBase(opts.since, target, paths);
-  const pack = prepare(from, head, from === base ? paths : files(from, head));
+  report.analysis = { hits: 0, misses: 0 };
+  const pack = prepare(from, head, from === base ? paths : files(from, head), { cache: opts.reuse !== false, stats: report.analysis });
   report.mode = from === base ? 'full' : 'delta';
   report.from = from;
   report.paths = pack.changes.map(c => c.path);
@@ -178,10 +179,12 @@ async function run(opts, dir, report) {
   const roles = ['logic', 'intent'];
   const results = await Promise.allSettled(roles.map(role =>
     call(role, prompt(role, pack, context), dir, signal.signal, res => inspect(res, pack, role))));
-  const failed = results.find(r => r.status === 'rejected');
-  if (failed) throw failed.reason;
-  const candidates = merge(results.map(r => r.value));
+  const candidates = merge(results.flatMap(r => r.status === 'fulfilled' ? [r.value.findings] : []));
   report.candidates = candidates.length;
+  if (results.some(r => r.status === 'rejected' || !r.value.complete)) {
+    report.partial = { findings: candidates, readers: results.map((r, i) => ({ role: roles[i], complete: r.status === 'fulfilled' && r.value.complete, rejected: r.status === 'fulfilled' ? r.value.rejected : null })) };
+    throw results.find(r => r.status === 'rejected')?.reason ?? Error('Incomplete inspection');
+  }
   const decisions = candidates.length
     ? await call('verify', prompt('verify', focus(from, head, pack, candidates), context, candidates), dir, signal.signal, res => adjudicate(res, candidates))
     : [];

@@ -144,7 +144,7 @@ export async function call(role, input, dir, signal, check, deadline = 300000) {
     if (failure) throw Error(failure);
     writeFileSync(join(dir, role + '.json'), JSON.stringify(result));
     const checked = check(result);
-    record.status = 'complete';
+    record.status = checked?.complete === false ? 'partial' : 'complete';
     return checked;
   } finally {
     record.elapsedMs = Date.now() - started;
@@ -154,16 +154,24 @@ export async function call(role, input, dir, signal, check, deadline = 300000) {
 
 const normalize = s => typeof s === 'string' ? s.replace(/[\n\r\t]+/g, ' ').trim() : s;
 const sentence = s => typeof s === 'string' && s.trim() && s.length <= 1200 && !/[\x00-\x1f]/.test(s);
+function validate(item, pack, role) {
+  if (!item || typeof item !== 'object') return null;
+  const { path, anchor, severity, trigger, impact, fix } = item;
+  const text = [trigger, impact, fix].map(normalize);
+  if (!pack.changes.some(c => c.path === path && c.anchors.includes(anchor))
+      || !['high', 'medium', 'low'].includes(severity) || !text.every(sentence)) return null;
+  return { path, anchor, severity, trigger: text[0], impact: text[1], fix: text[2], sources: [role] };
+}
+
 export function inspect(result, pack, role) {
-  if (result.complete !== true || !Array.isArray(result.findings) || result.findings.length > 8)
-    throw Error('Incomplete inspection');
-  return result.findings.map(({ path, anchor, severity, trigger, impact, fix }) => {
-    [trigger, impact, fix] = [trigger, impact, fix].map(normalize);
-    if (!pack.changes.some(c => c.path === path && c.anchors.includes(anchor))
-        || !['high', 'medium', 'low'].includes(severity) || ![trigger, impact, fix].every(sentence))
-      throw Error('Invalid candidate evidence');
-    return { path, anchor, severity, trigger, impact, fix, sources: [role] };
-  });
+  if (!Array.isArray(result?.findings)) throw Error('Incomplete inspection');
+  const findings = [];
+  for (const item of result.findings.slice(0, 8)) {
+    const candidate = validate(item, pack, role);
+    if (candidate) findings.push(candidate);
+  }
+  const rejected = result.findings.length - findings.length;
+  return { findings, rejected, complete: result.complete === true && !rejected };
 }
 
 export function merge(reports) {
