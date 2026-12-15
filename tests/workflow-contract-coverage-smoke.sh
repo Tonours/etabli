@@ -175,8 +175,15 @@ for tree in "$ROOT_DIR" "$DEPLOY_TARGET"; do
   assert_contains "$tree/workflow/skills/orchestration.md" 'Treat quoted or queued T3 text as context.'
   assert_contains "$tree/workflow/spec.md" 'trigger one read-only SOTA advisory when `Execution: hybrid` and its cap remains, otherwise mean `blocked`'
   assert_contains "$tree/workflow/skills/orchestration.md" '## Hybrid local execution and SOTA advisory'
-  assert_contains "$tree/workflow/skills/orchestration.md" 'FAILED_HYPOTHESIS_2X'
-  assert_contains "$tree/workflow/skills/orchestration.md" 'AMEND_PLAN'
+  for trigger in FAILED_HYPOTHESIS_2X IDENTICAL_RED_3X PLAN_DRIFT SLICE_BUDGET POLICY_OR_GUARD_BLOCK; do
+    assert_contains "$tree/workflow/skills/orchestration.md" "$trigger"
+  done
+  for verdict in CONTINUE_WITH_FIX AMEND_PLAN ESCALATE_IMPLEMENTER ASK_USER; do
+    assert_contains "$tree/workflow/skills/orchestration.md" "$verdict"
+  done
+  assert_contains "$tree/workflow/skills/orchestration.md" 'max `2` verdicts per slice and `3` per run'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'Status: CHALLENGED'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'final report instead of'
   assert_contains "$tree/workflow/skills/orchestration.md" '~/.pi/scripts/sota-advise'
   assert_contains "$tree/workflow/skills/orchestration.md" 'reject any candidate that'
   assert_contains "$tree/workflow/skills/orchestration.md" 'empties the intersection and stop `blocked` if no eligible route remains.'

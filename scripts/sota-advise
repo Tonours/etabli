@@ -153,6 +153,7 @@ if [ ! -f "$PACKET_FILE" ] || [ ! -r "$PACKET_FILE" ] || [ ! -s "$PACKET_FILE" ]
 fi
 command -v "$RUNNER" >/dev/null 2>&1 || unavailable "$RUNNER not on PATH"
 command -v node >/dev/null 2>&1 || unavailable "node not on PATH"
+command -v perl >/dev/null 2>&1 || unavailable "perl not on PATH"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/etabli-advise.XXXXXX")" || unavailable "cannot create a work directory"
 WATCHDOG_PID=""
@@ -320,10 +321,10 @@ function decodeCodex(events) {
 const { body, effective } = runner === 'claude' ? decodeClaude(readEvents()) : decodeCodex(readEvents());
 if (typeof body !== 'string' || !body.trim()) reject('empty advisory body');
 const lines = body.trimEnd().split('\n');
-const verdicts = lines.filter(line => /^VERDICT: (CONTINUE_WITH_FIX|AMEND_PLAN|ESCALATE_IMPLEMENTER|ASK_USER)$/.test(line));
+const verdicts = lines.filter(line => /^VERDICT: (CONTINUE_WITH_FIX|AMEND_PLAN|ESCALATE_IMPLEMENTER|ASK_USER) *$/.test(line));
 if (verdicts.length !== 1) reject(`expected exactly one verdict, got ${verdicts.length}`);
 const finalLine = body.split('\n').filter(line => line.trim()).at(-1);
-if (finalLine !== 'STATUS: complete') reject('advisory does not end with STATUS: complete');
+if (!/^STATUS: complete *$/.test(finalLine ?? '')) reject('advisory does not end with STATUS: complete');
 process.stdout.write(`RUNNER: ${runner}\nREQUESTED_MODEL: ${requested}\nEFFECTIVE_MODEL: ${effective ?? 'unknown'}\n\n${lines.join('\n')}\n`);
 JS
 cat "$WORK_DIR/report"

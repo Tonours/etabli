@@ -118,6 +118,7 @@ case "${FAKE_MODE:-ok}" in
   no-verdict) body=$'Thoughts\nSTATUS: complete\n' ;;
   decorated) body=$'**VERDICT: ASK_USER**\nSTATUS: complete\n' ;;
   crlf) body=$'VERDICT: ASK_USER\r\nSTATUS: complete\n' ;;
+  trailing-space) body=$'Read the caller first.\nVERDICT: CONTINUE_WITH_FIX   \nSTATUS: complete  \n' ;;
   conflict) body=$'VERDICT: CONTINUE_WITH_FIX\nVERDICT: ASK_USER\nSTATUS: complete\n' ;;
   duplicate) body=$'VERDICT: ASK_USER\nVERDICT: ASK_USER\nSTATUS: complete\n' ;;
   truncated) body=$'VERDICT: CONTINUE_WITH_FIX\nand then\n' ;;
@@ -194,9 +195,18 @@ expect_advisory codex gpt-6.2-sol from-session
 advise 0 codex fallback
 expect_advisory codex gpt-6.2-sol gpt-6.2-sol-effective
 advise 0 codex noisy
+advise 0 codex trailing-space
 for mode in empty malformed no-verdict decorated crlf conflict duplicate truncated trailing nonzero; do
   advise 2 codex "$mode"
 done
+
+mkdir "$TMP_DIR/no-perl"
+for tool in bash cat mkdir mktemp node rm sleep tail; do
+  ln -s "$TMP_DIR/tools/$tool" "$TMP_DIR/no-perl/$tool"
+done
+ln -s "$TMP_DIR/bin/codex" "$TMP_DIR/no-perl/codex"
+run 2 "missing perl" env PATH="$TMP_DIR/no-perl" "$HELPER" --packet "$PACKET" --runner codex
+grep -q 'perl not on PATH' "$ERR" || fail "missing perl: expected perl diagnostic"
 
 advise 0 claude ok --model opus --effort medium
 expect_advisory claude opus claude-final
