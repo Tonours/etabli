@@ -7,7 +7,7 @@ allowed-tools: [Bash, Read, Glob, Grep]
 
 # Run a PR council
 
-From the repository with the open PR on origin run `~/.claude/scripts/pr-council-review/run.sh <PR> [owner/repo] [flags]` once. Default is a dry run. Use `--post` only when asked to publish. Never approve. Check that sharing this code with both configured providers is allowed.
+From the repository with the open PR on origin run `~/.claude/scripts/pr-council-review/run.sh <PR> [owner/repo] [flags]` once. Default is a dry run. Use `--post` only when asked to publish. Never approve. Check that sharing this code with both configured providers is allowed. Older callers may still pass `--model <alias> --effort <level>`; the runner accepts and ignores them because both readers use fixed models.
 
 Git supplies changed lines, base conventions and a lexical sample of callers and tests. Pi (GLM 5.4 with `--thinking off`, which can still incur reasoning tokens) traces behavior without the PR rationale. Claude (Sonnet 5.5) checks intent, linked changes, design and tests. Both run without tools. Only candidates trigger a fresh Sonnet check on nearby hunks and sampled declarations, without source labels or prior verdicts. Sampling can miss indirect calls. For supplemental context the runner checks up to five same-owner references in the body and the first 500 timeline events. It reads open collaborator PRs in this repo or a public sibling up to 16,000 bytes each. Ordinary issues add no context. Report sampling limits (`sample`, `linkLimits`) separately from failures (`gaps`). Deterministic limits allow a verdict on the target patch. Failed lookups block publication. See `workflow/skills/council-reuse.md` for evidence and delta rules. Use `--no-reuse` for fresh comparisons.
 

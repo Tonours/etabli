@@ -137,7 +137,7 @@ function fixture(t, bundle = false) {
     const file = join(dir, 'report.json');
     assert.equal(statSync(file).mode & 0o077, 0);
     assert.deepEqual(report, JSON.parse(readFileSync(file)));
-    return { report, file, posts, calls: rows(join(home, 'calls')), usage: rows(join(dir, 'usage.jsonl')) };
+    return { report, file, posts, calls: rows(join(home, 'calls')), usage: rows(join(dir, 'usage.jsonl')), stderr: child.stderr };
   }
   return { home, env, write, commit, run, replay: () => ['--replay', env.BASE, env.HEAD, '--intent-file', 'guide.md'] };
 }
@@ -169,6 +169,17 @@ test('two isolated readers receive pinned evidence, with rationale only for inte
     }
   }
   assert.deepEqual(usage.find(x => x.role === 'intent').usage, { input: 6, write: 8, read: 0, output: 4 });
+});
+
+test('older callers can still pass the retired model and effort routing flags', t => {
+  const { run } = fixture(t);
+  const { report, calls, stderr } = run('clean', ['7', '--post', '--model', 'opus', '--effort', 'high'], 0);
+  assert.equal(report.verdict, 'GO');
+  assert.equal(calls.length, 2);
+  assert.match(stderr, /ignoring retired --model\/--effort/);
+  assert.equal(run('clean', ['7', '--model'], 2), undefined);
+  assert.equal(run('clean', ['7', '--effort'], 2), undefined);
+  assert.equal(run('clean', ['7', '--phase-a-only'], 2), undefined);
 });
 
 test('one blinded adjudication, explicit COMMENT only, pinned commit and validated response', t => {

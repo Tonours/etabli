@@ -74,7 +74,7 @@
     "work/pr-council-review": {
       "source": "local",
       "sourceType": "repo",
-      "computedHash": "548f9314f4f2c0a11f9ba7415a9f58c3bfc1b58d8754ca5ceed41d1d9f074830"
+      "computedHash": "fcd653236a2e11ddeb8801b92cc093b7603f96999083852a209effb6a3c25b07"
     },
     "security-audit": {
       "source": "local",

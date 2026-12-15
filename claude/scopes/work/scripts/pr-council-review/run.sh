@@ -3,6 +3,7 @@ set -uo pipefail
 
 usage() {
   echo "usage: run.sh <PR> [owner/repo] [--post] [--since FILE] [--reuse-review FILE|--no-reuse]" >&2
+  echo "       --model <alias> and --effort <level> are accepted for older callers and ignored" >&2
   echo "       run.sh --replay BASE HEAD --intent-file FILE" >&2
   echo "       run.sh --reuse-sha <base-ref>   print the --reuse-review fingerprint of HEAD" >&2
   echo "       run.sh --record-review <base-ref> <report-file> [<output-file> | --eligible-review]   atomically package a completed eligible review" >&2
