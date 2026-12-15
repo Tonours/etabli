@@ -70,7 +70,8 @@
   "doubleEscapeAction": "tree",
   "enabledModels": [
     "zai/glm-5.4",
-    "zai/glm-5.3-flash"
+    "zai/glm-5.3-flash",
+    "basalt-local/qwen4-35b-a3b-abliterated"
   ],
   "showHardwareCursor": false,
   "treeFilterMode": "default",

@@ -55,7 +55,7 @@ const adversaryPolicy = JSON.parse(
 const piModels = JSON.parse(
   readFileSync(new URL("../../models.json", import.meta.url), "utf-8"),
 ) as {
-  providers: { zai: { models: unknown[] } };
+  providers: Record<string, { apiKey?: string; models: unknown[] }>;
 };
 
 const installScript = readFileSync(
@@ -218,8 +218,11 @@ describe("Pi settings consistency", () => {
       return `${model.provider}/${model.model}`;
     });
     expect(enabledModels).toEqual(expected);
-    expect(enabledModels).toEqual(["zai/glm-5.4", "zai/glm-5.3-flash"]);
-    expect(enabledModels.every((model) => model.startsWith("zai/"))).toBe(true);
+    expect(enabledModels).toEqual([
+      "zai/glm-5.4",
+      "zai/glm-5.3-flash",
+      "basalt-local/qwen4-35b-a3b-abliterated",
+    ]);
   });
 
   test("keeps the adversary pool aligned with the author-family routes", () => {
@@ -256,7 +259,7 @@ describe("Pi settings consistency", () => {
             route.model === `${localModel.provider}/${localModel.model}`,
         ),
     )).toBe(false);
-    expect(modelRouting.pi_enabled_models).not.toContain("qwen4_local");
+    expect(modelRouting.pi_enabled_models).toContain("qwen4_local");
   });
 
   test("pins the hybrid plan and implementation routing contract", () => {
@@ -300,6 +303,30 @@ describe("Pi settings consistency", () => {
       contextWindow: 1_000_000,
       maxTokens: 131_072,
       thinkingLevelMap: expect.objectContaining({ low: "low", medium: "high", high: "high", max: "max" }),
+    }));
+  });
+
+  test("registers local Basalt Qwen4 with native thinking levels and drops retired providers", () => {
+    expect(Object.keys(piModels.providers).sort()).toEqual(["basalt-local", "zai"]);
+    expect(piModels.providers["basalt-local"].apiKey).toBe("$BASALT_API_KEY");
+    expect(piModels.providers["basalt-local"].models).toContainEqual(expect.objectContaining({
+      id: modelRouting.models.qwen4_local.model,
+      input: ["text", "image"],
+      contextWindow: 262_144,
+      maxTokens: 16_384,
+      compat: expect.objectContaining({
+        supportsReasoningEffort: true,
+        thinkingFormat: "chat-template",
+        sendSessionAffinityHeaders: true,
+      }),
+      thinkingLevelMap: {
+        minimal: null,
+        low: "low",
+        medium: null,
+        high: "high",
+        xhigh: "xhigh",
+        max: null,
+      },
     }));
   });
 
