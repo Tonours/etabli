@@ -177,7 +177,9 @@ contract's completion evidence is present.
   `scripts/sota-advise` → `~/.pi/scripts/sota-advise` → `sota-advise` on
   `PATH` (absent -> `ADVISORY_UNAVAILABLE`). Log every advisory call in
   `PLAN.md` § Decision Log as
-  `[advisory] slice=<N> trigger=<CODE> model=<effective> verdict=<VERDICT>`.
+  `[advisory] slice=<N> trigger=<CODE> model=<effective> verdict=<VERDICT>`
+  (log only the verdict and cited `file:line`, never raw secret-bearing
+  excerpts).
 - **Work-org confidentiality**: per shared agent rules, work-org PRs,
   commits, Linear tickets and review comments never name `qwen` or
   `basalt-local`.
