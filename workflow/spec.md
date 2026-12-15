@@ -22,7 +22,7 @@ reproducer, focused checks and one fresh-context review. A review-only request
 returns findings and stops; host-restricted effects follow § Human checkpoints.
 
 Without a plan-route match, non-semantic editorial edits on any repo
-surface take `answer`, self-review and core checks. For exclusions and other tiers see `workflow/skills/implementation-loop.md` § Risk tiers. In-flight delta escalation follows `workflow/skills/review-rounds.md`.
+surface take `answer`, self-review and core checks. For exclusions and other tiers see `workflow/skills/implementation-loop.md` § Risk tiers. In-flight delta escalation follows `workflow/skills/review-rounds.md`. `small` and `bounded-fix` tasks (exploration, framed fixes, tests, mechanical refactors) may run on `qwen4-local` in Pi with SOTA advisory escalation per `workflow/skills/orchestration.md` and fresh-context SOTA review for `bounded-fix`.
 
 Choose the narrowest matching exposed project skill, otherwise local sources. No per-prompt injection.
 
@@ -46,7 +46,7 @@ Require a goal, bounded scope, concrete steps, risky files/areas, checks, route,
 - Review: Logic hunter then Spec hunter (standard: one cross-family Logic hunter, Spec in the parent), plus the Threat hunter on access,
   trust-boundary or public-API changes. Use `workflow/skills/review.md` and `workflow/review-rubric.md`. Autonomous final review requires fresh context. Runtime GO requires a filled deciding-code table. On findings, re-review or post-review CI commits use `workflow/skills/review-rounds.md`. For a defect escaping GO fill `workflow/templates/escaped-defect.md`.
 - For investigation follow `workflow/skills/investigation.md`; distinguish integrity, observed execution, proxy evidence and blocked surfaces. Report through `workflow/answer-quality.md`.
-- For orchestration use `workflow/skills/orchestration.md`. Bound loops by measurable outcome and iterations or time. Tokens are telemetry. Respect payload and billing limits. Two failures of the same fix hypothesis or three identical red checks without a new diff mean `blocked`: record eliminated hypotheses in the Decision Log.
+- For orchestration use `workflow/skills/orchestration.md`. Bound loops by measurable outcome and iterations or time. Tokens are telemetry. Respect payload and billing limits. Two failures of the same fix hypothesis or three identical red checks without a new diff trigger one read-only SOTA advisory when `Execution: hybrid` and its cap remains, otherwise mean `blocked`: record eliminated hypotheses in the Decision Log.
 - Before changing a device or server, name target, control path, post-check and rollback. Scouts and reviewers stay read-only.
 - Write regression tests for behavior changes; reproduce bug fixes with a failing test first. Validate contracts by smoke or inspection. Mechanical failures name their remediation. Keep instruction files as maps (`workflow/skill-design.md`). Review recurring findings before adoption; at the third occurrence encode a project-native check. Reviewers flag correctness or requirement gaps. Finish started migrations or hand them off in the plan. Keep a single shared harness tree.
 

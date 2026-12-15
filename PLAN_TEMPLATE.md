@@ -15,6 +15,8 @@ What will the user be able to do?
 - Route:
 - Role:
 - Tier:
+- Execution: single | hybrid (plan: <sota>, impl: qwen4-local, advisory: <sota>) (optional; default `single`)
+- Author families: (optional; incremental list, e.g. `anthropic (plan), qwen (impl)`, used by cross-family review)
 - Stop condition and iteration or time cap:
 - Required evidence:
 
@@ -29,6 +31,7 @@ What will the user be able to do?
 For changed behavior, pair the success case with a failure the check should catch. For persistent state, consider what happens when a saved identity or its name changes.
 
 ## Steps
+(In `hybrid` mode, each slice specifies exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`.)
 1.
 
 ## Checks

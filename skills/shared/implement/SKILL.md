@@ -17,3 +17,4 @@ Rules:
 - Do not create `REVIEW.md`.
 - The READY plan must cover the requested task; if the request names another
   task, run plan-loop first (implementation-loop.md steps 1–2).
+- In `Execution: hybrid`, run bounded `qwen4-local` slices in Pi (standalone or foreground T3 `delegate_task`) and escalate objective triggers to read-only SOTA advisory per `workflow/skills/orchestration.md`.

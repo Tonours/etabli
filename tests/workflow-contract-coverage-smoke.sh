@@ -173,6 +173,27 @@ for tree in "$ROOT_DIR" "$DEPLOY_TARGET"; do
   assert_contains "$tree/workflow/skills/implementation-loop.md" 'Show the expected failure and a passing control.'
   assert_contains "$tree/workflow/skills/investigation.md" 'late failures'
   assert_contains "$tree/workflow/skills/orchestration.md" 'Treat quoted or queued T3 text as context.'
+  assert_contains "$tree/workflow/spec.md" 'trigger one read-only SOTA advisory when `Execution: hybrid` and its cap remains, otherwise mean `blocked`'
+  assert_contains "$tree/workflow/skills/orchestration.md" '## Hybrid local execution and SOTA advisory'
+  for trigger in FAILED_HYPOTHESIS_2X IDENTICAL_RED_3X PLAN_DRIFT SLICE_BUDGET POLICY_OR_GUARD_BLOCK; do
+    assert_contains "$tree/workflow/skills/orchestration.md" "$trigger"
+  done
+  for verdict in CONTINUE_WITH_FIX AMEND_PLAN ESCALATE_IMPLEMENTER ASK_USER; do
+    assert_contains "$tree/workflow/skills/orchestration.md" "$verdict"
+  done
+  assert_contains "$tree/workflow/skills/orchestration.md" 'max `2` verdicts per slice and `3` per run'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'Status: CHALLENGED'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'final report instead of'
+  assert_contains "$tree/workflow/skills/orchestration.md" '~/.pi/scripts/sota-advise'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'reject any candidate that'
+  assert_contains "$tree/workflow/skills/orchestration.md" 'empties the intersection and stop `blocked` if no eligible route remains.'
+  assert_contains "$tree/workflow/skills/adversary.md" 'In `Execution: hybrid`, `Author families` includes'
+done
+for template in PLAN_TEMPLATE.md PLAN_TEMPLATE_FULL.md; do
+  for field in 'Execution:' 'Author families:'; do
+    assert_contains "$ROOT_DIR/$template" "$field"
+    assert_contains "$DEPLOY_TARGET/$template" "$field"
+  done
 done
 
 printf 'workflow contract coverage smoke test: ok\n'

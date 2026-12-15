@@ -1002,6 +1002,8 @@ describe("Claude managed env", () => {
   function fixture(env, local = { skillOverrides: {} }) {
     const bin = join(tmp, "bin");
     mkdirSync(bin, { recursive: true });
+    const sleepBin = ["/bin/sleep", "/usr/bin/sleep"].find((p) => existsSync(p));
+    if (sleepBin && !existsSync(join(bin, "sleep"))) symlinkSync(sleepBin, join(bin, "sleep"));
     const claude = join(bin, "claude");
     writeFileSync(claude, "#!/bin/sh\nprintf '%s\\n' '2.1.251 (Claude Code)'\n");
     chmodSync(claude, 0o755);
@@ -1010,7 +1012,7 @@ describe("Claude managed env", () => {
     writeFileSync(tracked, JSON.stringify({ skillOverrides: {}, env }));
     writeFileSync(settings, JSON.stringify(local));
     const run = (stamp = "first", dry = "0", mode = "deploy") =>
-      spawnSync(process.execPath, [sync, settings, tracked, dry, stamp, mode, tmp], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } });
+      spawnSync(process.execPath, [sync, settings, tracked, dry, stamp, mode, tmp], { encoding: "utf8", env: { ...process.env, PATH: bin } });
     return { tracked, settings, run, claude };
   }
   test("managed optional suggestions and recaps preserve all unrelated settings", () => {

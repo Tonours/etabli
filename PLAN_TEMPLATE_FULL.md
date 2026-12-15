@@ -20,6 +20,8 @@ What changes and why it matters, in 1-3 sentences.
 - Route:
 - Role:
 - Tier: small | standard | high-risk
+- Execution: single | hybrid (plan: <sota>, impl: qwen4-local, advisory: <sota>) (optional; default `single`)
+- Author families: (optional; incremental list, e.g. `anthropic (plan), qwen (impl)`, used by cross-family review)
 - Budget (iterations/time/tools; token totals are telemetry, never a stop condition):
 - Stop condition:
 - Required evidence:
@@ -100,6 +102,7 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - Files / areas:
 - Checks:
 - Rollback point:
+- (In `hybrid` mode, specify exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`.)
 
 ## Checks
 - command:

@@ -16,6 +16,13 @@
       "provider": "zai",
       "model": "glm-5.3-flash"
     },
+    "qwen4_local": {
+      "family": "qwen",
+      "harness": "pi",
+      "provider": "basalt-local",
+      "model": "qwen4-35b-a3b-abliterated",
+      "host_local": true
+    },
     "sol": {
       "family": "openai",
       "harness": "codex",
@@ -130,6 +137,12 @@
       "astra",
       "opus",
       "glm"
+    ],
+    "qwen": [
+      "sol",
+      "astra",
+      "opus",
+      "glm"
     ]
   },
   "tasks": {
@@ -139,6 +152,32 @@
         "sol",
         "astra"
       ]
+    },
+    "hybrid_plan_local_impl": {
+      "plan": "opusplan",
+      "implement": "qwen4_local",
+      "advisory": [
+        "opus",
+        "sol"
+      ],
+      "fallback": [
+        "sonnet",
+        "glm"
+      ],
+      "triggers": [
+        "FAILED_HYPOTHESIS_2X",
+        "IDENTICAL_RED_3X",
+        "PLAN_DRIFT",
+        "SLICE_BUDGET",
+        "POLICY_OR_GUARD_BLOCK"
+      ],
+      "limits": {
+        "failed_attempts": 2,
+        "identical_red_checks": 3,
+        "slice_turns": 12,
+        "max_advisory_per_slice": 2,
+        "max_advisory_per_run": 3
+      }
     },
     "simple_plan_volume_tests_docs_commits": {
       "primary": "glm",

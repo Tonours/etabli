@@ -10,3 +10,5 @@ allowed-tools: [Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion, Skill]
 Read and follow the shared contract in `workflow/skills/plan-loop.md`.
 
 Resolve the same path in the workspace, then the active harness home (Codex: `~/.codex/`), then remaining `~/.pi/agent/` and `~/.claude/` copies. If absent, stop with `SHARED_CONTRACT_MISSING`.
+
+When `Execution: hybrid` targets `qwen4-local`, READY requires every local slice to be atomic with exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and slice `Owner`.
