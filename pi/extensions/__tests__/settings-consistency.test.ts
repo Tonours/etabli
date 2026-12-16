@@ -290,6 +290,7 @@ describe("Pi settings consistency", () => {
   });
 
   test("detects when hybrid authorship exhausts cross-family review routes", () => {
+    expect(intersectAuthorFamilyRoutes(["openai", "qwen"])).toEqual(["opus", "glm"]);
     expect(intersectAuthorFamilyRoutes(["anthropic", "qwen"])).toEqual(["sol", "astra", "glm"]);
     expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "openai"])).toEqual(["glm"]);
     expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "zai"])).toEqual(["sol", "astra"]);

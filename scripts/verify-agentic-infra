@@ -59,6 +59,7 @@ pi_import_smoke() {
   bun -e 'for (const path of [
     "./extensions/prefer-ipv4-dns.ts",
     "./extensions/no-comments.ts",
+    "./extensions/qwen4-tool-loop-guard.ts",
     "./extensions/pr-body.ts",
   ]) await import(path)'
 }

@@ -15,6 +15,7 @@
     "cross-spawn": "7.1.1",
     "minimatch": "11.0.10",
     "protobufjs": "7.6.6",
+    "semver": "7.8.6",
     "undici": "8.12.4",
     "ws": "8.23.0"
   },

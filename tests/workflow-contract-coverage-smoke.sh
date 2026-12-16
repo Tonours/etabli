@@ -92,8 +92,8 @@ done <"$CONTRACT_NAMES"
 
 # Route obligations (bounded fix, review reuse) stay stated where agents read them.
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" "**bounded fix** — a standard variant"
-assert_contains "$ROOT_DIR/workflow/spec.md" "a bounded fix needs no plan but a failing"
-assert_contains "$ROOT_DIR/workflow/spec.md" "work runs its tier's sequence (standard: one cross-family review, no adversary);"
+assert_contains "$ROOT_DIR/workflow/spec.md" "A bounded fix needs no plan but a failing"
+assert_contains "$ROOT_DIR/workflow/spec.md" "work runs its tier's sequence. Standard single uses one cross-family review."
 assert_contains "$ROOT_DIR/workflow/spec.md" "returns findings and stops; host-restricted effects follow § Human checkpoints."
 assert_contains "$ROOT_DIR/workflow/skills/adversary.md" "the only single-pass"
 assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" "## Bounded fix"
@@ -188,6 +188,10 @@ for tree in "$ROOT_DIR" "$DEPLOY_TARGET"; do
   assert_contains "$tree/workflow/skills/orchestration.md" 'reject any candidate that'
   assert_contains "$tree/workflow/skills/orchestration.md" 'empties the intersection and stop `blocked` if no eligible route remains.'
   assert_contains "$tree/workflow/skills/adversary.md" 'In `Execution: hybrid`, `Author families` includes'
+  assert_contains "$tree/workflow/spec.md" 'Standard hybrid requires the frontier plan adversary, full review and'
+  assert_contains "$tree/workflow/skills/implementation-loop.md" 'Standard single and small skip it.'
+  assert_contains "$tree/workflow/skills/review.md" 'intersection or unavailable eligible routes block the gate.'
+  assert_contains "$tree/workflow/skills/review-rounds.md" 'Standard hybrid uses the full T/D budget and independence rules above.'
 done
 for template in PLAN_TEMPLATE.md PLAN_TEMPLATE_FULL.md; do
   for field in 'Execution:' 'Author families:'; do

@@ -31,7 +31,7 @@ What will the user be able to do?
 For changed behavior, pair the success case with a failure the check should catch. For persistent state, consider what happens when a saved identity or its name changes.
 
 ## Steps
-(In `hybrid` mode, each slice specifies exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`.)
+(In `hybrid` mode, each slice specifies exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`. Local slices list at most 3 files with `file:line`, deterministic reproduction and one exact `Verify:` command. The SOTA parent owns open investigation, complex Git stacks, mutation and review.)
 1.
 
 ## Checks

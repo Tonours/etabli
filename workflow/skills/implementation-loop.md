@@ -20,10 +20,13 @@ never downgrade mid-run.
   and adversary passes (accepted risk: no external feedback). No plan or READY
   gate unless requested. A contractual path alone does not upgrade editorial text.
 - **standard** (default) — runtime code change on a known surface. Plan and
-  READY gate kept, no plan adversary (step 5 is high-risk only); steps 13 and
+  READY gate kept. In single execution, skip the plan adversary; steps 13 and
   13b become one review per `workflow/skills/review.md` § Standard review (no
   code-diff adversary, `spec: parent`, labeled `same-family` fallback). Re-review
   and escalation: `workflow/skills/review-rounds.md` § Bounded fix and standard.
+  In `Execution: hybrid`, require the frontier plan adversary, full review and
+  code-diff adversary of high-risk, with the same round budget, provenance
+  and cross-family requirements. Archive as `standard; review: full`.
 - **bounded fix** — a standard variant: a reproducible defect fixed on one
   known surface that is not a contract, guard, installer/deploy script,
   settings sync, migration, or high-risk surface. No plan file, no plan
@@ -75,7 +78,7 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
 2. Verify the actual root plan covers this task.
 3. Proceed only from `Status: READY` with concrete checks and required evidence.
 4. A missing plan, DRAFT, CHALLENGED or incomplete evidence blocks a planned implementation.
-5. High-risk: run `workflow/skills/adversary.md` before editing (standard skips it).
+5. High-risk and standard hybrid: run the frontier plan adversary per `workflow/skills/adversary.md` before editing. Standard single skips it.
 6. Fold accepted findings; reconcile criteria and Decision Log.
 7. Re-review material deltas; implement only the approved current contract.
    At READY, an interactive user may choose a fresh `/implement` session
@@ -99,7 +102,10 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
    handoff or via a single foreground T3 `delegate_task` worker spawned by the
    SOTA parent on provider `pi` (`basalt-local/qwen4-35b-a3b-abliterated`),
    preserving single-writer ownership and parent-only `PLAN.md` edits.
-   Give only the slice, relevant files/invariants and proof commands; the
+   Require at most 3 files with `file:line`, one exact `Verify:` command and a
+   deterministic reproducer. Keep open investigation, complex Git stacks,
+   step 12 mutation and step 13 review with the SOTA parent.
+   Give only the slice, relevant files/invariants and proof command; the
    parent verifies the diff and results before updating the plan.
    The parent remains the only `PLAN.md` writer and reads every integrated diff: a worker report locates the work,
    it does not evidence it.
@@ -188,7 +194,9 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     unstaged, and relevant untracked implementation files in addition to the
     committed `git diff <merge-base-with-base-branch>...HEAD`. A clean
     single-commit branch may review that commit; per-slice reviews are insufficient.
-    Pin once; high-risk dispatches fresh Logic and Spec hunters; standard
+    Pin once. Hybrid runs dispatch fresh Logic and Spec frontier hunters via
+    the eligible cross-family intersection. High-risk single dispatches fresh
+    Logic and Spec hunters per `workflow/skills/review.md`. Standard single
     runs its single review (§ Risk tiers). When its
     trigger fires, add the Threat hunter and write and run its attack tests
     (`workflow/skills/review.md` step 5b). Autonomous
@@ -198,12 +206,13 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     Mark missing provenance unknown. Separate corrected from escaped defects. A
     `GO` without runtime deciding-code is invalid: `blocked` / re-review.
     Missing eligible runner or required authorization: `blocked`.
-13b. Code-diff adversary per `workflow/skills/adversary.md`: **high-risk requires
-    cross-model** (no eligible route → `blocked`); **standard and small skip it**.
+13b. Code-diff adversary per `workflow/skills/adversary.md`: **high-risk and
+    standard hybrid require cross-family frontier** (no eligible route →
+    `blocked`). Standard single and small skip it.
     An answer without effective-model provenance, or truncated, is rerun once;
     still unproven or truncated → `blocked`, never the fallback.
     Single same-family pass alone → `blocked` (the labeled single review of a
-    bounded fix or a standard run aside). Name `adversary_model`.
+    bounded fix or a standard single run aside). Name `adversary_model`.
     **High** findings: accept/reject via cross-model, not
     the implementer alone. Fold accepted findings and re-run checks. Any
     accepted fix invalidates cumulative review and code-diff adversary evidence
