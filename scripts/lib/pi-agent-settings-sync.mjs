@@ -27,6 +27,29 @@ function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+const qwen = modelRouting.models.qwen4_local;
+const qwenModelKey = `${qwen.provider}/${qwen.model}`;
+
+function compactionReserve(settings, label) {
+  const compaction = settings.compaction;
+  const overrides = compaction?.modelOverrides;
+  const entry = overrides?.[qwenModelKey];
+  for (const [name, value] of [
+    ["compaction", compaction],
+    ["compaction.modelOverrides", overrides],
+    [`compaction.modelOverrides.${qwenModelKey}`, entry],
+  ]) {
+    if (value !== undefined && !isPlainObject(value)) {
+      fail(`${label} settings ${name} must be an object`);
+    }
+  }
+  const reserve = entry?.reserveTokens;
+  if (reserve !== undefined && (!Number.isSafeInteger(reserve) || reserve < 0)) {
+    fail(`${label} settings compaction.modelOverrides.${qwenModelKey}.reserveTokens must be a non-negative safe integer`);
+  }
+  return reserve;
+}
+
 function readSettings(path, label, { allowMissing = false } = {}) {
   let raw;
   let fileMode;
@@ -140,6 +163,7 @@ const trackedSettings = trackedFile.data;
 if (!isPlainObject(trackedSettings)) {
   fail(`tracked settings at ${trackedPath} must be a JSON object`);
 }
+const trackedQwenReserve = compactionReserve(trackedSettings, "tracked");
 assertPackages(trackedSettings.packages, "tracked settings packages");
 assertStringArray(trackedSettings.enabledModels, "tracked settings enabledModels", { nonEmpty: true });
 assertStringArray(trackedSettings.skills, "tracked settings skills", { nonEmpty: true });
@@ -265,6 +289,11 @@ if (
 }
 
 const changes = [];
+const qwenReserveChanged = trackedQwenReserve !== undefined &&
+  compactionReserve(localSettings, "local") !== trackedQwenReserve;
+if (qwenReserveChanged) {
+  changes.push(`set compaction.modelOverrides.${qwenModelKey}.reserveTokens=${trackedQwenReserve}`);
+}
 const trackedPackages = Array.isArray(trackedSettings.packages)
   ? trackedSettings.packages
   : [];
@@ -420,6 +449,12 @@ if (
 }
 
 function applyChanges(target) {
+  if (qwenReserveChanged) {
+    target.compaction ??= {};
+    target.compaction.modelOverrides ??= {};
+    target.compaction.modelOverrides[qwenModelKey] ??= {};
+    target.compaction.modelOverrides[qwenModelKey].reserveTokens = trackedQwenReserve;
+  }
   target.packages = localPackages;
   target.enabledModels = localModels;
   target.skills = trackedSettings.skills;

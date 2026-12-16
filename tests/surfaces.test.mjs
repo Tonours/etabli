@@ -1589,6 +1589,45 @@ describe("pi-agent-settings-sync", () => {
     return file;
   }
 
+  test("converges only the managed Qwen4 compaction reserve", () => {
+    const model = "basalt-local/qwen4-35b-a3b-abliterated";
+    const compaction = {
+      enabled: false,
+      reserveTokens: 14000,
+      modelOverrides: {
+        [model]: { reserveTokens: 12000, keepRecentTokens: 8000 },
+        "zai/glm-5.4": { reserveTokens: 60000 },
+      },
+    };
+    const local = writeJson("compaction.json", { ...JSON.parse(readFileSync(trackedDefault)), compaction });
+    const check = runSync(local, trackedDefault, "0", "smoke", "check");
+    assert.equal(check.status, 1);
+    assert.match(check.stdout, /compaction.*reserveTokens/);
+    const dryRun = runSync(local, trackedDefault, "1");
+    assert.equal(dryRun.status, 0, dryRun.stderr);
+    assert.match(dryRun.stdout, /compaction.*reserveTokens/);
+    assert.deepEqual(JSON.parse(readFileSync(local)).compaction, compaction);
+    const apply = runSync(local);
+    assert.equal(apply.status, 0, apply.stderr);
+    compaction.modelOverrides[model].reserveTokens = 163840;
+    assert.deepEqual(JSON.parse(readFileSync(local)).compaction, compaction);
+    assert.equal(runSync(local, trackedDefault, "0", "smoke", "check").status, 0);
+    const empty = join(tmp, "compaction-bootstrap.json");
+    assert.equal(runSync(empty, trackedDefault, "0", "smoke", "managed").status, 0);
+    assert.equal(JSON.parse(readFileSync(empty)).compaction.modelOverrides[model].reserveTokens, 163840);
+  });
+
+  test("refuses malformed managed compaction settings before writing", () => {
+    const model = "basalt-local/qwen4-35b-a3b-abliterated";
+    const local = writeJson("bad-compaction.json", { compaction: { modelOverrides: { [model]: [] } } });
+    const before = readFileSync(local, "utf8");
+    const result = runSync(local);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /compaction.*must be an object/);
+    assert.equal(readFileSync(local, "utf8"), before);
+    assert.equal(readdirSync(tmp).some((name) => name.startsWith("bad-compaction.json.bak.")), false);
+  });
+
   test("merges tracked +codemode defaultTools while preserving local overrides, opt-outs and empty allowlists", () => {
     const unset = writeJson("unset.json", { packages: [] });
     const first = runSync(unset);

@@ -17,6 +17,13 @@
   "codemode": {
     "mode": "only"
   },
+  "compaction": {
+    "modelOverrides": {
+      "basalt-local/qwen4-35b-a3b-abliterated": {
+        "reserveTokens": 163840
+      }
+    }
+  },
   "skills": [
     "!adonisjs-architecture",
     "!adonisjs-backend",
