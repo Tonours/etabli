@@ -103,6 +103,7 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - Checks:
 - Rollback point:
 - (In `hybrid` mode, specify exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`.)
+- (Bounded hybrid slice: state at most 3 files with `file:line` entries, one exact `Verify` command whose reproduction is deterministic with no open investigation, and no complex Git stack; the parent runs the mutation probe and the review.)
 
 ## Checks
 - command:
@@ -121,8 +122,8 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - YYYY-MM-DD:
 
 ## Review Changes
-- Plan adversary, high-risk only (model, `shasum -a 256 PLAN.md` at dispatch, verdict, deltas):
-- Code review and, at high-risk, code-diff adversary (reviewers, rounds, verdicts):
+- Plan adversary, high-risk or standard hybrid (model, `shasum -a 256 PLAN.md` at dispatch, verdict, deltas):
+- Code review and, at high-risk or standard hybrid, code-diff adversary (reviewers, rounds, verdicts):
 - simplify: / quality: / mutation:
 
 ## Open Questions

@@ -27,3 +27,7 @@ Read-only SOTA advice runs through `scripts/sota-advise` in standalone Pi or is 
 This complements ADR-0029, ADR-0052, ADR-0058, and ADR-0061 without superseding them. Work-org PRs, commits, Linear, and review comments continue to omit `qwen` and `basalt-local`.
 
 **Review date: 2027-01-14.** Audit slice completion without escalation, advisory utility versus SOTA takeover, and first-round cross-family `GO` rates. Delete `scripts/sota-advise` and the hybrid contract if they see less than weekly use.
+
+## Hybrid review and slice boundaries
+
+A standard hybrid run uses the same frontier adversary and full review gates as high-risk. Select each pass from the intersection of eligible routes for all author families and require effective provenance. Local slices list at most three files with `file:line`, a deterministic reproducer and one exact `Verify:` command. The SOTA parent owns open investigation, complex Git stacks, the mutation probe and review.

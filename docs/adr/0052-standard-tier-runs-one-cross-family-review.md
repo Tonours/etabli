@@ -93,3 +93,7 @@ moved to private `Tonours/etabli-durable`; the general standard-tier rule of thi
 ADR remains active in `etabli`.)
 
 - Review date: 2026-12-21. Run the count above and apply the restore criterion.
+
+## Hybrid review and slice boundaries
+
+Standard hybrid is a scoped exception. It uses independent frontier passes on the plan and code diff, along with full review and the full T/D budget. Archive it as `standard; review: full`, outside the single-review cohort.

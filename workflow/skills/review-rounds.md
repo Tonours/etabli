@@ -3,7 +3,7 @@
 Bounded re-review machine for implementation runs. Open it only
 when a round returned blocking findings, a fold or re-review is due, or
 CI-driven commits landed after a review (`workflow/skills/implementation-loop.md`
-step 13b, or a bounded fix's or standard run's single review). A clean T1 with no follow-up stops here.
+step 13b, or a bounded fix's or standard single run's review). A clean T1 with no follow-up stops here.
 
 ## Review budget machine
 
@@ -36,11 +36,13 @@ Each round is recorded in `PLAN.md` § Review Changes.
 
 ## Bounded fix and standard
 
+Standard hybrid uses the full T/D budget and independence rules above.
+
 A bounded fix (`workflow/skills/implementation-loop.md` § Risk tiers) has a
 smaller budget: its single review is T1, and blocking findings fold into one D1
 by a fresh reviewer of the same kind. Still blocking after D1, or a fix that
 leaves the surface → upgrade to standard with a plan, never a second T.
-With no plan, record each round in the final report. A standard run has the
+With no plan, record each round in the final report. A standard single run has the
 same budget, its D1 over the whole cumulative patch (§ Delta re-review
 escalations met); a high finding is rejected only by a cross-family D1, never
 the implementer alone. Still blocking after D1, a fix on a high-risk surface,
@@ -56,13 +58,13 @@ Use at most once per run after a clean cumulative review to address a non-blocki
 - Identical tree: if both heads have the same Git tree ID, rerun the focused check and carry forward the cumulative verdict. A baseline revert that changes the tree cannot use this branch.
 - Changed tree: allow one file and at most 50 changed lines, within the reviewed scope and the note. Apply the ordinary path exclusions and inspection rules below. The only path exception is a single regular 100644 Markdown report directly under docs/research/, used as human prose. Archives, ADRs, other docs and tests, including fixtures, take the ordinary gate. Never use this branch for review or workflow policy, hooks, guards, settings, locks, deployment, permissions, public interfaces, storage or other material behavior change.
 
-For an eligible changed tree, spend one D slot on a fresh Logic hunter over the pinned delta. Use standard routing with Spec in the parent, or a cross-family effective model at high-risk. Blockers, unavailable routes, exhausted D slots, missing evidence, changed base, rebase or unclear scope follow the ordinary gate. A required Threat pass still applies.
+For an eligible changed tree, spend one D slot on a fresh Logic hunter over the pinned delta. Use standard routing with Spec in the parent, or a cross-family effective model at high-risk and standard hybrid. Blockers, unavailable routes, exhausted D slots, missing evidence, changed base, rebase or unclear scope follow the ordinary gate. A required Threat pass still applies.
 
 Record both heads, delta hash and proof. Keep the cumulative review as the anchor and apply the ordinary gate to any later change.
 
 ## Delta re-review
 
-After CI-driven commits that touch runtime code on a PR branch (standard: its cumulative D1 instead):
+After CI-driven commits that touch runtime code on a PR branch (standard single: its cumulative D1 instead):
 
 Delta = ancestry test (`git merge-base --is-ancestor <reviewed-sha>
 HEAD`, fail → full review) + `git diff --numstat -z <reviewed-sha>

@@ -131,6 +131,8 @@ contract's completion evidence is present.
 
 ## Hybrid local execution and SOTA advisory
 
+Bounded hybrid slices must state at most 3 files with `file:line` entries, one exact `Verify` command whose reproduction is deterministic with no open investigation, and no complex Git stack; the parent owns the mutation probe and the review.
+
 - **Model & Pi profile**: `basalt-local/qwen4-35b-a3b-abliterated`
   (`family: qwen`, `workflow/runtime/model-routing.json` `hybrid_plan_local_impl`),
   compatible with ADR-0061 `codemode.mode: "only"` +

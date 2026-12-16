@@ -33,7 +33,7 @@ A surface etabli no longer manages (ADR-0031); its stale links are left in place
 _Avoid_: legacy surface, old surface
 
 **T/D counter**:
-The review budget of one run (`workflow/skills/review-rounds.md`): T1 and T2 are full rounds, D1 and D2 are delta rounds on the fix diff; findings after D2 block the run. A bounded fix and a standard run get T1 and D1 only (a standard D1 covers the whole cumulative patch); one counter spans tier upgrades.
+The review budget of one run (`workflow/skills/review-rounds.md`): T1 and T2 are full rounds, D1 and D2 are delta rounds on the fix diff; findings after D2 block the run. A bounded fix and standard single get T1 and D1 only (a standard-single D1 covers the whole cumulative patch). Standard hybrid has the full T/D budget; one counter spans tier upgrades.
 _Avoid_: review loop, retry
 
 **Deciding code**:
@@ -41,7 +41,7 @@ The code that decides a runtime behavior the diff touches, opened by the Logic h
 _Avoid_: relevant code, context
 
 **Standard review**:
-The single fresh-context review of a standard run: one Logic hunter on another model family, Spec in the parent; a labeled `same-family` pass only when every eligible route is technically unavailable, recorded as `cross_model: unavailable (<category>)` (`workflow/skills/review.md`).
+The single fresh-context review of a standard single run: one Logic hunter on another model family, Spec in the parent; a labeled `same-family` pass only when every eligible route is technically unavailable, recorded as `cross_model: unavailable (<category>)` (`workflow/skills/review.md`).
 _Avoid_: light review, second opinion
 
 **Daily Pi**:

@@ -17,7 +17,9 @@ Claude, Codex and Pi follow this map on conflict. Choose the smallest route matc
 Work scope only, on explicit command: `/linear-ticket-create`, `/pr-council-review`. Linear needs Linear MCP or stops with `LINEAR_MCP_UNAVAILABLE` (see `docs/mcp-strategy.md` for the gap and the ticket contract for draft-only requests).
 
 Planned
-work runs its tier's sequence (standard: one cross-family review, no adversary); a bounded fix needs no plan but a failing
+work runs its tier's sequence. Standard single uses one cross-family review.
+Standard hybrid requires the frontier plan adversary, full review and
+code-diff adversary. A bounded fix needs no plan but a failing
 reproducer, focused checks and one fresh-context review. A review-only request
 returns findings and stops; host-restricted effects follow § Human checkpoints.
 
@@ -39,11 +41,11 @@ Require a goal, bounded scope, concrete steps, risky files/areas, checks, route,
 - Read code before planning or editing. On cwd failure retry from `/` with an explicit shell. Name scope before broad research, pattern work or fresh review. For source implications decide `change`, `no change` or `blocked` against the local contract before editing.
 - Plan with `workflow/skills/plan-loop.md`. One owner holds the sole root `PLAN.md` and archive across repos. For staleness, discard and archives see `workflow/plan-archive.md`. Age alone is insufficient for discard. Branch-mutating runs use `workflow/skills/worktree-isolation.md`.
 - Implement via `workflow/skills/implementation-loop.md`. Read Risk tiers, Standing rules and Completion Evidence first, then applicable steps before each phase. Autonomous plans require validation,
-  their tier's review evidence (adversary at high-risk), implemented-plan archive under `docs/plan/`, and
+  their tier's review evidence (adversary at high-risk and standard hybrid), implemented-plan archive under `docs/plan/`, and
   root plan cleanup. Record checks in Checks and review model, plan SHA-256 at dispatch and verdict in Review
   Changes; current handoff in Notes / Handoff follows
   `workflow/skills/implementation-loop.md` § Standing rules.
-- Review: Logic hunter then Spec hunter (standard: one cross-family Logic hunter, Spec in the parent), plus the Threat hunter on access,
+- Review: Logic hunter then Spec hunter (standard single: one cross-family Logic hunter, Spec in the parent), plus the Threat hunter on access,
   trust-boundary or public-API changes. Use `workflow/skills/review.md` and `workflow/review-rubric.md`. Autonomous final review requires fresh context. Runtime GO requires a filled deciding-code table. On findings, re-review or post-review CI commits use `workflow/skills/review-rounds.md`. For a defect escaping GO fill `workflow/templates/escaped-defect.md`.
 - For investigation follow `workflow/skills/investigation.md`; distinguish integrity, observed execution, proxy evidence and blocked surfaces. Report through `workflow/answer-quality.md`.
 - For orchestration use `workflow/skills/orchestration.md`. Bound loops by measurable outcome and iterations or time. Tokens are telemetry. Respect payload and billing limits. Two failures of the same fix hypothesis or three identical red checks without a new diff trigger one read-only SOTA advisory when `Execution: hybrid` and its cap remains, otherwise mean `blocked`: record eliminated hypotheses in the Decision Log.
