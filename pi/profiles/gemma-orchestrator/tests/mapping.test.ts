@@ -52,6 +52,11 @@ test("basalt-local Qwen4 exposes off/low/high/xhigh and clamps hidden tiers", ()
   expect(clampThinkingLevel(model, "high")).toBe("high");
   expect(clampThinkingLevel(model, "xhigh")).toBe("xhigh");
   expect(clampThinkingLevel(model, "max")).toBe("xhigh");
+  expect(resolveSamplingParams(model, "off")?.temperature).toBe(0.7);
+  expect(resolveSamplingParams(model, "off")?.presence_penalty).toBe(1.0);
+  expect(resolveSamplingParams(model, "low")?.temperature).toBe(1.0);
+  expect(resolveSamplingParams(model, "low")?.presence_penalty).toBe(1.5);
+  expect(resolveSamplingParams(model, "low")?.penalty_last_n).toBe(256);
   expect(resolveSamplingParams(model, "low")?.reasoning_budget_tokens).toBe(2048);
   expect(resolveSamplingParams(model, "high")?.reasoning_budget_tokens).toBe(4096);
   expect(resolveSamplingParams(model, "xhigh")?.reasoning_budget_tokens).toBe(12288);

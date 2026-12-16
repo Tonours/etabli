@@ -45,15 +45,17 @@
             "image"
           ],
           "samplingParams": {
-            "temperature": 0.6,
+            "temperature": 1.0,
             "top_p": 0.95,
             "top_k": 20,
-            "presence_penalty": 0.0
+            "presence_penalty": 1.5,
+            "penalty_last_n": 256
           },
           "samplingParamsByThinkingLevel": {
             "off": {
               "temperature": 0.7,
-              "top_p": 0.8
+              "top_p": 0.8,
+              "presence_penalty": 1.0
             },
             "low": {
               "reasoning_budget_tokens": 2048
