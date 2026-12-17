@@ -103,7 +103,7 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - Checks:
 - Rollback point:
 - (In `hybrid` mode, specify exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`.)
-- (Bounded hybrid slice: state at most 3 files with `file:line` entries, one exact `Verify` command whose reproduction is deterministic with no open investigation, and no complex Git stack; the parent runs the mutation probe and the review.)
+- (Bounded hybrid slice: state at most 3 files with `file:line` entries, one exact `Verify` command whose reproduction is deterministic with no open investigation, and no complex Git stack; the parent runs the mutation probe and the review. A `qwen4-local` slice also states a slice id; `Inputs` (every external value, tracked at the base or prepared inside the Verify or Holdout command, else `Owner: sota`); `Frozen` (public signatures and files with `file:line`); `Forbidden` (at least tests, fixtures, check files, files outside `Files / symbols`, and domain values or expected results not sourced in `Inputs`); `Stop if` (conditions that end the slice `blocked`); `Holdout` (a parent-held check outside the workspace, with its path and sha256); the parent fixes the base SHA, files, Verify, Holdout and the contract file outside the workspace before launch.)
 
 ## Checks
 - command:

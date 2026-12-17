@@ -82,6 +82,24 @@ Same-session Logic self-review is forbidden.
    record `spec: parent`; a standard single run uses this shape on every runtime.
    Accepted risk: that Spec pass shares the implementer's context (self-preference);
    Logic and the adversary stay independent.
+   **Local candidates** (`local-candidate-check protocol: 1`): when
+   `Author families` include `qwen`, a run that integrated no candidate
+   records `Registry: none` in `PLAN.md`; its commits are parent work and the
+   steps below are skipped. Otherwise, before every Spec dispatch run, from the
+   trusted install (`workflow/skills/orchestration.md` § Hybrid),
+   `local-candidate-check preflight --file` on the resolved `orchestration.md`,
+   `review.md` and `review-spec-hunter.md`, then
+   `local-candidate-check verify --repo <parent checkout> --range <run base>..<pinned head> --registry <file>`
+   with the run base and registry named in `PLAN.md`. The range always starts
+   at the run base; a delta range only serves to read the patch. A stale file,
+   a mismatch, a missing or altered record or contract, or a non-accepted
+   record makes the review `blocked`, not dispatched. Pass to the Spec hunter, under
+   `Local candidate record`, each matched record built from its verified
+   `record.json`, never `record.md`: slice, contract text,
+   `Holdout: sha256 <holdout.sha256>; exit <holdout.exit>`, Verify command and
+   exit, and the commit's own patch
+   (`git show --no-ext-diff --no-textconv --no-relative --text <commit>`); then the
+   `parent-authored` list.
 5. If neither `PLAN.md` nor PR/user intent exists, record `spec: n/a` and skip
    the Spec spawn.
 5b. **Threat trigger**: the diff adds or changes an access decision

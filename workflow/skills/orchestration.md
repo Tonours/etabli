@@ -133,6 +133,60 @@ contract's completion evidence is present.
 
 Bounded hybrid slices must state at most 3 files with `file:line` entries, one exact `Verify` command whose reproduction is deterministic with no open investigation, and no complex Git stack; the parent owns the mutation probe and the review.
 
+A `qwen4-local` slice also states a slice id, `Inputs`, `Frozen`, `Forbidden`,
+`Stop if` and a parent-held `Holdout` (path + sha256), as in
+`workflow/skills/plan-loop.md` step 4. Scouts run qwen4 at thinking `low`,
+never `off` (`off` loops on hard questions).
+
+- **Threat model**: a model that takes shortcuts to report done, not an
+  attacker. Code under the same account can defeat any same-account check;
+  the script below stops shortcut cheats and makes deliberate tampering
+  visible in the record. Writes to shared refs from the worker worktree are
+  out of scope; `verify` lists such commits as `parent-authored`.
+- **Worker worktree**: workers never run in the parent checkout. T3 uses
+  `delegate_task` with `isolation: "worktree"`; standalone Pi runs in a
+  worktree the parent created at the base. The worktree belongs to the parent
+  run (one per local slice, not a separate run under
+  `worktree-isolation.md`): created at the base, kept until `check` has
+  written its record, removed after `integrate` or rejection. A terminal state
+  without a recoverable worker checkout makes the slice `blocked`. Inputs
+  prepared inside a check are prepared per phase: the Holdout and Verify
+  commands each build what they need in their own dir, sharing no dir,
+  `HOME` or `TMPDIR`.
+- **Candidate check** (`local-candidate-check protocol: 1`): the parent runs
+  `local-candidate-check check` from its trusted install
+  (`~/.pi/scripts/local-candidate-check` or the Etabli checkout), never the
+  worker's copy, once a terminal signal exists: a T3 structured terminal state
+  (§ Task State), reached directly or after `task_cancel` (a pending cancel
+  is not terminal); for standalone Pi, the recorded handoff and an
+  exited Pi process. Without one the slice is `blocked`. The check freezes one tree, so
+  late writes cannot enter it, and rejects an out-of-slice path, a gitlink
+  anywhere in the tree, a symlink leaving the tree, a red Verify or a red,
+  missing or altered Holdout. The worker's report and exit code never accept
+  a candidate. A path with any `filter` attribute (e.g. Git LFS, even with a
+  global driver), a symlink leaving the tree at the base, or a non-UTF-8 path
+  is refused, never accepted, and the slice goes `Owner: sota`; submodules are rejected, not checked. Records, `--out` and the registry live outside
+  every checkout; the script refuses them inside the checked or parent
+  checkout.
+- **Integrate and registry**: on accept the parent runs
+  `local-candidate-check integrate` in its own clean checkout; it commits the
+  checked tree on the base and appends a line to the run registry (a file
+  outside the workspace, named in `PLAN.md`). An advanced parent branch or a
+  dirty checkout refuses; relaunch the slice on the new base without counting
+  a rejection. Review reconciles the registry with
+  `local-candidate-check verify` over `<run base>..<pinned head>`
+  (`workflow/skills/review.md`).
+- **Rejection path**: rejection is a parent decision. Discard the candidate,
+  then relaunch once with an amended slice (back through the READY gate when
+  the contract changes) or implement the slice yourself. A second rejection
+  sets `Owner: sota`. Log rejections in `PLAN.md` next to the advisory
+  counters.
+- **Launch preflight**: before following the resolved contracts, the parent
+  runs `local-candidate-check preflight --file` on the resolved
+  `orchestration.md`, `review.md` and `review-spec-hunter.md`. Each carries
+  `local-candidate-check protocol: 1`; a `stale` file (e.g. a `PROTECTED`
+  project copy) means refresh it or set `Owner: sota`.
+
 - **Model & Pi profile**: `basalt-local/qwen4-35b-a3b-abliterated`
   (`family: qwen`, `workflow/runtime/model-routing.json` `hybrid_plan_local_impl`),
   compatible with ADR-0061 `codemode.mode: "only"` +

@@ -17,4 +17,4 @@ Rules:
 - Do not create `REVIEW.md`.
 - The READY plan must cover the requested task; if the request names another
   task, run plan-loop first (implementation-loop.md steps 1–2).
-- In `Execution: hybrid`, run bounded `qwen4-local` slices in Pi (standalone or foreground T3 `delegate_task`) and escalate objective triggers to read-only SOTA advisory per `workflow/skills/orchestration.md`.
+- In `Execution: hybrid`, run bounded `qwen4-local` slices in Pi (standalone or foreground T3 `delegate_task`) and escalate objective triggers to read-only SOTA advisory per `workflow/skills/orchestration.md`. Before following the resolved contracts, run its launch preflight (`local-candidate-check preflight` on the resolved `orchestration.md`, `review.md` and `review-spec-hunter.md`); a `stale` file means refresh it or set `Owner: sota`.
