@@ -53,5 +53,5 @@ The files an agent reads before routing (`AGENTS.md`, `workflow/spec.md`, `workf
 _Avoid_: hot context, hot chain
 
 **PR council**:
-The explicit `/pr-council-review` command runs two independent readers on one pinned PR and verifies their candidates.
+The explicit `/pr-council-review` command, which runs Claude Code's built-in code review on one pinned PR. The name predates ADR-0064; no council is left.
 _Avoid_: council (alone), review council

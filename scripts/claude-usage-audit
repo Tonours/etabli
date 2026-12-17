@@ -147,7 +147,7 @@ function projectName(cwd) {
   const parts = cwd.split('/').filter(Boolean);
   let base = parts[parts.length - 1] || cwd;
   if (parts.length > 1 && /^(repo|worktree|checkout|src)$/.test(base)) {
-    // e.g. $TMPDIR/pr-council-12345.abcdef/repo -> pr-council
+    // e.g. $TMPDIR/pr-review-12345.abcdef/repo -> pr-review
     return `${parts[parts.length - 2].replace(/[-.]\d+(\.[A-Za-z0-9]+)?$/, '')}/${base}`;
   }
   // Fleet thread dirs end in a random id: keep the parent name too.

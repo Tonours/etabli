@@ -287,7 +287,7 @@ expect_fail "enabled plugin ships skills" "$FIX/home" "$FIX/repo" "enabled plugi
 SREPO="$FIX/scope-repo"
 mkdir -p "$SREPO"
 for shared_root in workflow vendor skills; do ln -s "$ROOT_DIR/$shared_root" "$SREPO/$shared_root"; done
-WORK_ONLY="employer-backend-suite employer-docs-writing linear-ticket-create pr-council-review"
+WORK_ONLY="employer-backend-suite employer-docs-writing linear-ticket-create"
 build_scope_fixture() {
   build_fixture "$FIX/home" "$SREPO"
   rm -f "$FIX/home/.etabli-scope"

@@ -14,7 +14,7 @@ Claude, Codex and Pi follow this map on conflict. Choose the smallest route matc
 | Question, explanation, diagnosis, compare, verify or retest a claim, or forensics | `answer` | none | answer delivered; no `PLAN.md` |
 | Ordinary coding without root `PLAN.md` (bounded fix below) | `answer` | code/docs | edit complete |
 
-Work scope only, on explicit command: `/linear-ticket-create`, `/pr-council-review`. Linear needs Linear MCP or stops with `LINEAR_MCP_UNAVAILABLE` (see `docs/mcp-strategy.md` for the gap and the ticket contract for draft-only requests).
+On explicit command: `/pr-council-review`, and in work scope `/linear-ticket-create`. Linear needs Linear MCP or stops with `LINEAR_MCP_UNAVAILABLE` (see `docs/mcp-strategy.md` for the gap and the ticket contract for draft-only requests).
 
 Planned
 work runs its tier's sequence. Standard single uses one cross-family review.

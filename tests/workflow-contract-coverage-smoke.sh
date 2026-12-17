@@ -97,10 +97,6 @@ assert_contains "$ROOT_DIR/workflow/spec.md" "work runs its tier's sequence. Sta
 assert_contains "$ROOT_DIR/workflow/spec.md" "returns findings and stops; host-restricted effects follow § Human checkpoints."
 assert_contains "$ROOT_DIR/workflow/skills/adversary.md" "the only single-pass"
 assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" "## Bounded fix"
-for skill in shared/plan-implement work/pr-council-review; do
-  assert_contains "$ROOT_DIR/skills/$skill/SKILL.md" 'workflow/skills/council-reuse.md'
-done
-assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" "Both readers always run"
 assert_contains "$ROOT_DIR/claude/README.md" "## Failure ownership"
 
 # Thin wrappers rely on these canonical gates; removing duplication must not
@@ -125,10 +121,9 @@ for template in PLAN_TEMPLATE.md PLAN_TEMPLATE_FULL.md; do
   done
 done
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'prior procedures, decisions and tasks'
-assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" 'Read the terminal JSON'
-assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" 'INCOMPLETE'
-assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" 'usage.jsonl'
-assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" 'Never approve'
+assert_contains "$ROOT_DIR/skills/shared/pr-council-review/SKILL.md" 'The last stdout line is JSON'
+assert_contains "$ROOT_DIR/skills/shared/pr-council-review/SKILL.md" 'INCOMPLETE'
+assert_contains "$ROOT_DIR/skills/shared/pr-council-review/SKILL.md" 'Never approve'
 
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'docs-only, config-only, or a bounded single-surface edit with no'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'runtime behavior change, outside contractual and AGENTS high-risk surfaces.'
@@ -154,15 +149,10 @@ assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'No automatic
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'code before summarizing counts, failures and the artifact path.'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'streams and required review tables; summaries never replace decisive evidence'
 assert_contains "$ROOT_DIR/workflow/skills/investigation.md" 'results in private artifacts; surface the command, exit code, decisive excerpts'
-assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" '--record-review origin/<base> <complete-round-report> <reuse-file>'
-assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" 'two fresh-context reviews plus a cross-family pass with effective-model provenance'
-assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" 'same acceptance criteria'
 
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Delegation stays optional.'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Pi keeps execution parent-only.'
 assert_contains "$ROOT_DIR/skills/shared/plan-implement/SKILL.md" 'keeps the plan gate.'
-assert_contains "$DEPLOY_TARGET/workflow/skills/council-reuse.md" '--eligible-review'
-assert_contains "$ROOT_DIR/skills/work/pr-council-review/SKILL.md" '--no-reuse'
 
 assert_contains "$ROOT_DIR/workflow/agent-rules.md" 'widen to the full file'
 for tree in "$ROOT_DIR" "$DEPLOY_TARGET"; do

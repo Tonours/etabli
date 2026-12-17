@@ -19,7 +19,7 @@ Without wider evidence use `unknown`. Source alone cannot prove execution.
 
 ## Background steps
 
-A step expected to last minutes (adversary, council, long check group,
+A step expected to last minutes (adversary, PR review, long check group,
 remote deploy) runs in the background:
 
 - At launch, tell the user its log path and an ETA.
