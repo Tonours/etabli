@@ -2,7 +2,7 @@ import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -513,7 +513,11 @@ describe("local-candidate-check", () => {
       copyFileSync(holdout, parentHoldout);
       const linkedHoldout = join(dir, "linked-holdout.sh");
       symlinkSync(workerHoldout, linkedHoldout);
-      for (const candidate of [workerHoldout, parentHoldout, linkedHoldout]) {
+      mkdirSync(join(worker, "sub"));
+      const dirLink = join(dir, "worker-sub-link");
+      symlinkSync(join(worker, "sub"), dirLink);
+      const traversalHoldout = `${dirLink}/../holdout.sh`;
+      for (const candidate of [workerHoldout, parentHoldout, linkedHoldout, traversalHoldout]) {
         const result = check({ holdout: candidate, "holdout-sha256": sha(holdout) });
         assert.equal(result.status, 2, `${candidate}: ${result.stdout}${result.stderr}`);
         assert.match(result.stderr, /--holdout must live outside the checkout/);
@@ -524,7 +528,8 @@ describe("local-candidate-check", () => {
       copyFileSync(join(dir, "contract.md"), parentContract);
       const linkedContract = join(dir, "linked-contract.md");
       symlinkSync(parentContract, linkedContract);
-      for (const candidate of [workerContract, parentContract, linkedContract]) {
+      const traversalContract = `${dirLink}/../contract.md`;
+      for (const candidate of [workerContract, parentContract, linkedContract, traversalContract]) {
         const result = check({ contract: candidate });
         assert.equal(result.status, 2, `${candidate}: ${result.stdout}${result.stderr}`);
         assert.match(result.stderr, /--contract must live outside the checkout/);
@@ -558,6 +563,8 @@ describe("local-candidate-check", () => {
         "deps-dir": [`${depsStore}:node_modules`],
       });
       assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.deepEqual(result.record.deps, [{ src: realpathSync.native(depsStore), target: "node_modules" }]);
+      assert.match(readFileSync(join(result.recordPath, "..", "record.md"), "utf8"), /- Deps: .*node_modules/);
       assert.equal(existsSync(join(depsStore, "poison.txt")), false);
       const patch = readFileSync(join(result.recordPath, "..", "candidate.patch"), "utf8");
       assert.doesNotMatch(patch, /node_modules|dep-ok/);
@@ -605,6 +612,38 @@ describe("local-candidate-check", () => {
       assert.equal(hopRes.status, 2, hopRes.stdout + hopRes.stderr);
       assert.match(hopRes.stderr, /symlink leaves store/);
 
+      const danglingEscapeDeps = join(dir, "dangling-escape-deps");
+      mkdirSync(danglingEscapeDeps);
+      symlinkSync(".", join(danglingEscapeDeps, "up"));
+      symlinkSync("up/../missing", join(danglingEscapeDeps, "alias"));
+      const danglingRes = check({ "deps-dir": [`${danglingEscapeDeps}:node_modules`] });
+      assert.equal(danglingRes.status, 2, danglingRes.stdout + danglingRes.stderr);
+      assert.match(danglingRes.stderr, /symlink leaves store/);
+
+      const leaveReturnDeps = join(dir, "leave-return-deps");
+      mkdirSync(join(leaveReturnDeps, "real"), { recursive: true });
+      writeFileSync(join(leaveReturnDeps, "real", "x.txt"), "x\n");
+      symlinkSync("../leave-return-deps/real/x.txt", join(leaveReturnDeps, "pkg"));
+      const leaveReturnRes = check({ "deps-dir": [`${leaveReturnDeps}:node_modules`] });
+      assert.equal(leaveReturnRes.status, 2, leaveReturnRes.stdout + leaveReturnRes.stderr);
+      assert.match(leaveReturnRes.stderr, /symlink leaves store/);
+
+      const containsCheckout = check({ "deps-dir": [`${dir}:deps`] });
+      assert.equal(containsCheckout.status, 2, containsCheckout.stdout + containsCheckout.stderr);
+      assert.match(containsCheckout.stderr, /must not contain checkout/);
+
+      const storeWithOut = join(dir, "store-with-out");
+      mkdirSync(storeWithOut);
+      const containsOut = check({ out: join(storeWithOut, "rec"), "deps-dir": [`${storeWithOut}:deps`] });
+      assert.equal(containsOut.status, 2, containsOut.stdout + containsOut.stderr);
+      assert.match(containsOut.stderr, /must not contain --out/);
+
+      const storeWithTmp = join(dir, "store-with-tmp");
+      mkdirSync(join(storeWithTmp, "tmp"), { recursive: true });
+      const containsTmp = check({ "deps-dir": [`${storeWithTmp}:deps`] }, { TMPDIR: join(storeWithTmp, "tmp") });
+      assert.equal(containsTmp.status, 2, containsTmp.stdout + containsTmp.stderr);
+      assert.match(containsTmp.stderr, /must not contain TMPDIR/);
+
       const overlapFile = check({ "deps-dir": [`${goodDeps}:lib.sh`] });
       assert.equal(overlapFile.status, 2, overlapFile.stdout + overlapFile.stderr);
       assert.match(overlapFile.stderr, /overlaps --file/);
@@ -613,18 +652,50 @@ describe("local-candidate-check", () => {
       assert.equal(overlapPair.status, 2, overlapPair.stdout + overlapPair.stderr);
       assert.match(overlapPair.stderr, /overlaps vendor/);
 
+      git(worker, "config", "core.ignoreCase", "true");
+      const caseOverlap = check({ "deps-dir": [`${goodDeps}:node_modules`, `${goodDeps}:Node_modules`] });
+      git(worker, "config", "core.ignoreCase", "false");
+      assert.equal(caseOverlap.status, 2, caseOverlap.stdout + caseOverlap.stderr);
+      assert.match(caseOverlap.stderr, /overlaps node_modules/);
+
       const exactCollision = check({ "deps-dir": [`${goodDeps}:other.txt`] });
       assert.equal(exactCollision.status, 2, exactCollision.stdout + exactCollision.stderr);
-      assert.match(exactCollision.stderr, /collides with tree entry/);
+      assert.match(exactCollision.stderr, /collides with base tree entry/);
 
       const ancestorCollision = check({ "deps-dir": [`${goodDeps}:other.txt/node_modules`] });
       assert.equal(ancestorCollision.status, 2, ancestorCollision.stdout + ancestorCollision.stderr);
-      assert.match(ancestorCollision.stderr, /collides with tree entry/);
+      assert.match(ancestorCollision.stderr, /collides with base tree entry/);
 
       const symlinkAncestorCollision = check({ "deps-dir": [`${goodDeps}:link.sh/node_modules`] });
       assert.equal(symlinkAncestorCollision.status, 2, symlinkAncestorCollision.stdout + symlinkAncestorCollision.stderr);
-      assert.match(symlinkAncestorCollision.stderr, /collides with tree entry/);
+      assert.match(symlinkAncestorCollision.stderr, /collides with base tree entry/);
 
+      assert.equal(existsSync(log), false);
+    });
+
+    test("rejects candidate symlinks escaping through --deps-dir and candidate-added deps collisions with a record", () => {
+      write("lib.sh", GOOD);
+      const chainDeps = join(dir, "chain-deps");
+      mkdirSync(chainDeps);
+      symlinkSync(".", join(chainDeps, "up"));
+      symlinkSync("node_modules/up/../../outside", join(worker, "alias"));
+      const chainRes = check({ "deps-dir": [`${chainDeps}:node_modules`] });
+      assert.equal(chainRes.status, 1, chainRes.stdout + chainRes.stderr);
+      assert.ok(chainRes.record.reasons.some((r) => r.startsWith("symlink-escape:")), chainRes.record.reasons.join("; "));
+      assert.equal(chainRes.record.holdout.exit, "not run");
+      assert.equal(chainRes.record.verify.exit, "not run");
+      rmSync(join(worker, "alias"));
+
+      mkdirSync(join(worker, "vendor"), { recursive: true });
+      write("vendor/injected.txt", "bad\n");
+      const goodDeps = join(dir, "good-deps-reject");
+      mkdirSync(goodDeps);
+      writeFileSync(join(goodDeps, "ok.txt"), "ok\n");
+      const candCol = check({ "deps-dir": [`${goodDeps}:vendor`] });
+      assert.equal(candCol.status, 1, candCol.stdout + candCol.stderr);
+      assert.ok(candCol.record.reasons.some((r) => r.includes("deps-collision: vendor/injected.txt")), candCol.record.reasons.join("; "));
+      assert.equal(candCol.record.holdout.exit, "not run");
+      assert.equal(candCol.record.verify.exit, "not run");
       assert.equal(existsSync(log), false);
     });
 
