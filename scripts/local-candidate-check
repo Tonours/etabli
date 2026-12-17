@@ -124,7 +124,7 @@ const real = (path) => {
     rest.unshift(probe.split("/").pop());
     probe = dirname(probe);
   }
-  return join(realpathSync(probe), ...rest);
+  return join(realpathSync.native(probe), ...rest);
 };
 // Records, the registry and scratch outlive every checkout of the run: refuse them inside
 // any worktree of the repository (parent and workers alike).
@@ -340,6 +340,30 @@ function parseDepsDirs(specs, repo, allowedFiles, outPath, fold) {
   return parsed;
 }
 
+function treeEscapes(repo, rev, depsDirs, ignoreCase, fold) {
+  const foldedLinks = treeLinks(repo, rev, fold);
+  const escapes = new Set(escaping(foldedLinks, fold));
+  if (depsDirs.length) {
+    const combinedFolded = new Map(foldedLinks);
+    for (const { target, foldedLinks: storeLinks } of depsDirs) {
+      for (const [rel, linkTarget] of storeLinks) combinedFolded.set(fold(`${target}/${rel}`), linkTarget);
+    }
+    for (const path of escaping(combinedFolded, fold)) escapes.add(path);
+  }
+  if (ignoreCase) {
+    const exactLinks = treeLinks(repo, rev, exactPath);
+    for (const path of escaping(exactLinks, exactPath)) escapes.add(fold(path));
+    if (depsDirs.length) {
+      const combinedExact = new Map(exactLinks);
+      for (const { target, exactLinks: storeLinks } of depsDirs) {
+        for (const [rel, linkTarget] of storeLinks) combinedExact.set(`${target}/${rel}`, linkTarget);
+      }
+      for (const path of escaping(combinedExact, exactPath)) escapes.add(fold(path));
+    }
+  }
+  return [...escapes];
+}
+
 function copyDepsDirs(depsDirs, phaseDir) {
   for (const { src, target } of depsDirs) {
     const dest = join(phaseDir, target);
@@ -435,30 +459,8 @@ async function check(argv) {
         }
       }
     }
-    const candidateLinks = treeLinks(repo, tree, fold);
-    const candidateEscapes = escaping(candidateLinks, fold);
-    let combinedEscapes = [];
-    if (depsDirs.length) {
-      const combinedLinks = new Map(candidateLinks);
-      for (const { target, foldedLinks } of depsDirs) {
-        for (const [rel, linkTarget] of foldedLinks) {
-          combinedLinks.set(fold(`${target}/${rel}`), linkTarget);
-        }
-      }
-      combinedEscapes = escaping(combinedLinks, fold);
-      if (ignoreCase) {
-        const candidateExact = treeLinks(repo, tree, exactPath);
-        const combinedExact = new Map(candidateExact);
-        for (const { target, exactLinks } of depsDirs) {
-          for (const [rel, linkTarget] of exactLinks) {
-            combinedExact.set(`${target}/${rel}`, linkTarget);
-          }
-        }
-        combinedEscapes = [...new Set([...combinedEscapes, ...escaping(combinedExact, exactPath).map(fold)])];
-      }
-    }
-    const escapes = [...new Set([...candidateEscapes, ...combinedEscapes])];
-    const atBase = new Set(escapes.length ? escaping(treeLinks(repo, base, fold), fold) : []);
+    const escapes = treeEscapes(repo, tree, depsDirs, ignoreCase, fold);
+    const atBase = new Set(escapes.length ? treeEscapes(repo, base, depsDirs, ignoreCase, fold) : []);
     const folded = new Set(changed.map(fold));
     const inherited = escapes.filter((path) => atBase.has(path) && !folded.has(path));
     if (inherited.length) fail(`symlink ${inherited.join(", ")} leaves the tree at the base; unsupported`);

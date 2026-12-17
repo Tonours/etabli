@@ -719,6 +719,28 @@ describe("local-candidate-check", () => {
       assert.equal(maskedRes.record.verify.exit, "not run");
       rmSync(join(worker, "alias"));
 
+      git(worker, "config", "core.ignoreCase", "true");
+      symlinkSync("real/deep", join(worker, "jump"));
+      symlinkSync("node_modules/pkg/../../JUMP/../../outside", join(worker, "alias"));
+      const exactMaskedRes = check({ "deps-dir": [`${maskedDeps}:node_modules`] });
+      git(worker, "config", "core.ignoreCase", "false");
+      assert.equal(exactMaskedRes.status, 1, exactMaskedRes.stdout + exactMaskedRes.stderr);
+      assert.ok(exactMaskedRes.record.reasons.some((r) => r.startsWith("symlink-escape:")), exactMaskedRes.record.reasons.join("; "));
+      assert.equal(exactMaskedRes.record.holdout.exit, "not run");
+      assert.equal(exactMaskedRes.record.verify.exit, "not run");
+      rmSync(join(worker, "alias"));
+      rmSync(join(worker, "jump"));
+
+      symlinkSync("node_modules/up/../../outside", join(worker, "base-link"));
+      git(worker, "add", "base-link");
+      git(worker, "commit", "-m", "chore: add base symlink");
+      const newBase = git(worker, "rev-parse", "HEAD").trim();
+      const inheritedStoreRes = check({ base: newBase, "deps-dir": [`${chainDeps}:node_modules`] });
+      assert.equal(inheritedStoreRes.status, 2, inheritedStoreRes.stdout + inheritedStoreRes.stderr);
+      assert.match(inheritedStoreRes.stderr, /leaves the tree at the base; unsupported/);
+      git(worker, "reset", "--hard", base);
+      write("lib.sh", GOOD);
+
       mkdirSync(join(worker, "vendor"), { recursive: true });
       write("vendor/injected.txt", "bad\n");
       const goodDeps = join(dir, "good-deps-reject");
