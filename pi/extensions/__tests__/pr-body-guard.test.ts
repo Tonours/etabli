@@ -490,18 +490,30 @@ describe("non-Claude model names in work-org repos", () => {
 			for (const name of [
 				"Gemini",
 				"DeepSeek",
+				"deepseekv3",
+				"deepseek-r1",
 				"Mistral",
+				"mistral7b",
 				"Grok",
+				"glm4",
 				"Qwen",
 				"qwen4",
 				"Qwen4",
 				"qwen4-local",
+				"qwen4local",
+				"qwen4b",
+				"qwen7b",
+				"qwen3coder",
+				"qwen2.5vl",
 				"qwen3.6",
 				"QWEN4_MODEL",
 				"Llama",
 				"llama3",
+				"llama3b",
 				"llama_cpp",
 				"Gemma",
+				"gemma2b",
+				"gemma3n",
 				"gemma4",
 				"Kimi",
 				"gpt4o",
@@ -517,6 +529,8 @@ describe("non-Claude model names in work-org repos", () => {
 				"liquid-ai",
 				"lfm3",
 				"lfm-3",
+				"lfm3b",
+				"lfm2vl",
 				"lfm3-d1",
 				"llamacpp",
 				"local-mlx",
@@ -534,6 +548,7 @@ describe("non-Claude model names in work-org repos", () => {
 				expect(decide(`gh pr create --body-file ${prFile}`, work)).toBeNull();
 			}
 			expect(decide("git commit -m 'fix: x\n\nGenerated with qwen4-local'", work)?.hookSpecificOutput.permissionDecisionReason).toContain("AI attribution");
+			expect(decide("git commit -m 'fix: x\n\nGenerated with qwen4b'", work)?.hookSpecificOutput.permissionDecisionReason).toContain("AI attribution");
 			expect(decide("git commit -m 'fix: keep `qwen4-local` identifier'", work)).toBeNull();
 			expect(decide("git commit -m 'fix: <!-- reviewed by Codex -->'", work)).not.toBeNull();
 			expect(decide("git commit -m 'fix: x\n\n<!--\n\n    Reviewed by Codex\n-->'", work)).not.toBeNull();
