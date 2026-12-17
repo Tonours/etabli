@@ -497,26 +497,41 @@ describe("non-Claude model names in work-org repos", () => {
 				"Qwen4",
 				"qwen4-local",
 				"qwen3.6",
+				"QWEN4_MODEL",
 				"Llama",
 				"llama3",
+				"llama_cpp",
 				"Gemma",
 				"gemma4",
 				"Kimi",
 				"gpt4o",
 				"basalt-local",
+				"basalt_local",
+				"BASALT_LOCAL_URL",
 				"clef-local",
+				"clef_local",
 				"d1-2b",
+				"d1_2b",
 				"LiquidAI",
 				"Liquid AI",
+				"liquid-ai",
 				"lfm3",
+				"lfm-3",
 				"lfm3-d1",
 				"llamacpp",
 				"local-mlx",
+				"local_mlx",
 			]) {
 				expect(decide(`git commit -m 'fix: tune the ${name} prompt'`, work)).not.toBeNull();
+				const prFile = join(work, "pr-model-body.md");
+				writeFileSync(prFile, GOOD.replace("- loops", `- loops tuned for ${name}`));
+				expect(decide(`gh pr create --body-file ${prFile}`, work)).not.toBeNull();
 			}
-			for (const allowed of ["liquid layout", "clef symbol", "basalt rock"]) {
+			for (const allowed of ["liquid layout", "liquid_layout", "clef symbol", "basalt rock", "my_basalt_rock"]) {
 				expect(decide(`git commit -m 'fix: adjust ${allowed}'`, work)).toBeNull();
+				const prFile = join(work, "pr-allowed-body.md");
+				writeFileSync(prFile, GOOD.replace("- loops", `- adjust ${allowed}`));
+				expect(decide(`gh pr create --body-file ${prFile}`, work)).toBeNull();
 			}
 			expect(decide("git commit -m 'fix: x\n\nGenerated with qwen4-local'", work)?.hookSpecificOutput.permissionDecisionReason).toContain("AI attribution");
 			expect(decide("git commit -m 'fix: keep `qwen4-local` identifier'", work)).toBeNull();
