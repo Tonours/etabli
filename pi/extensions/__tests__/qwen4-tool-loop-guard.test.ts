@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,14 +8,29 @@ import { shouldCompact } from "../../node_modules/@earendil-works/pi-coding-agen
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import register from "../qwen4-tool-loop-guard.ts";
 
-function fixture(model = "qwen4-35b-a3b-abliterated") {
+const SLICE_SLOT = Symbol.for("etabli.qwen4.slice");
+const hasTimeout = Boolean(Bun.which("timeout"));
+
+function clearSliceState() {
+  delete (globalThis as Record<symbol, unknown>)[SLICE_SLOT];
+  delete process.env.PI_SLICE_ID;
+  delete process.env.PI_SLICE_MAX_TURNS;
+  delete process.env.PI_SLICE_EXIT;
+}
+
+function fixture(model = "qwen4-35b-a3b-abliterated", options: { hasUI?: boolean } = {}) {
   const events = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   const reasons: string[] = [];
+  const statuses: string[] = [];
   let aborts = 0;
   let id = 0;
   const ctx = {
     model: { provider: "basalt-local", id: model },
-    hasUI: false,
+    hasUI: options.hasUI ?? false,
+    ui: {
+      notify: () => {},
+      setStatus: (_key: string, value: string) => statuses.push(value),
+    },
     abort: () => { aborts++; },
   };
   register({
@@ -22,16 +38,16 @@ function fixture(model = "qwen4-35b-a3b-abliterated") {
     appendEntry: (_type: string, entry: { reason: string }) => reasons.push(entry.reason),
   } as unknown as ExtensionAPI);
   const emit = (name: string, data = {}) => events.get(name)?.(data, ctx);
-  function call(toolName: string, args: unknown, options: { nested?: boolean; rejects?: boolean } = {}) {
-    const event = { toolName, toolCallId: String(++id), args, parentToolCallId: options.nested ? "parent" : undefined };
+  function call(toolName: string, args: unknown, opts: { nested?: boolean; rejects?: boolean } = {}) {
+    const event = { toolName, toolCallId: String(++id), args, parentToolCallId: opts.nested ? "parent" : undefined };
     emit("tool_execution_start", event);
     return {
-      preflight: options.rejects ? undefined : emit("tool_call", event),
+      preflight: opts.rejects ? undefined : emit("tool_call", event),
       result: (content: unknown[], isError = false) => emit("tool_result", { ...event, content, isError }),
       end: () => emit("tool_execution_end", event),
     };
   }
-  return { call, emit, reasons, aborts: () => aborts };
+  return { call, emit, reasons, statuses, ctx, aborts: () => aborts };
 }
 
 const header = { type: "text", text: "Script completed\nWall time 0.1 seconds\nOutput:\n" };
@@ -124,7 +140,11 @@ describe("Qwen4 tool loop guard", () => {
 type ScriptedCall = [name: string, args: Record<string, unknown>];
 const MODEL = "qwen4-35b-a3b-abliterated";
 
-async function piScenario(turns: ScriptedCall[][], tools: string) {
+async function piScenario(
+  turns: ScriptedCall[][],
+  tools: string,
+  options: { env?: Record<string, string>; commandPrefix?: string[]; expectExit?: number } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "qwen4-loop-"));
   const extensionDir = resolve(import.meta.dir, "..");
   let requests = 0;
@@ -162,21 +182,22 @@ async function piScenario(turns: ScriptedCall[][], tools: string) {
     }));
     const trace = join(root, "trace.jsonl");
     const pi = Bun.spawn([
+      ...(options.commandPrefix ?? []),
       resolve(import.meta.dir, "../../node_modules/.bin/pi"), "--offline", "--agent-dir", root,
       "-ne", "-ns", "-nc", "--no-mcp", "-e", "builtin:codemode",
       "-e", join(extensionDir, "no-comments.ts"), "-e", join(extensionDir, "qwen4-tool-loop-guard.ts"),
       "--tools", tools, "--model", `basalt-local/${MODEL}`, "--session", trace, "--session-dir", root,
       "--mode", "json", "-p", "Run tool fixture.",
-    ], { cwd: root, stdout: "pipe", stderr: "pipe" });
-    const timer = setTimeout(() => pi.kill(), 10000);
+    ], { cwd: root, env: { ...process.env, ...options.env }, stdout: "pipe", stderr: "pipe" });
+    const timer = setTimeout(() => pi.kill(), 15000);
     try {
       const [stdout, stderr, exit] = await Promise.all([
         new Response(pi.stdout).text(), new Response(pi.stderr).text(), pi.exited,
       ]);
-      expect(exit, stderr).toBe(0);
+      expect(exit, stderr).toBe(options.expectExit ?? 0);
       return {
-        requests, stdout,
-        trace: await readFile(trace, "utf8"),
+        requests, stdout, stderr, exit,
+        trace: existsSync(trace) ? await readFile(trace, "utf8") : "",
         effect: await Bun.file(join(root, "mixed-effect.txt")).exists(),
       };
     } finally {
@@ -283,4 +304,156 @@ test("Pi applies the exact Qwen4 compaction threshold and preserves the GLM fall
   expect(shouldCompact(98304, 262144, qwen)).toBe(false);
   expect(shouldCompact(98305, 262144, qwen)).toBe(true);
   expect(glm.reserveTokens).toBe(16384);
+});
+
+describe("Qwen4 launch-env slice budget (I1–I11)", () => {
+  let exitDir = "";
+
+  beforeEach(() => {
+    clearSliceState();
+    exitDir = mkdtempSync(join(tmpdir(), "qwen4-slice-exit-"));
+  });
+
+  afterEach(() => {
+    clearSliceState();
+    rmSync(exitDir, { recursive: true, force: true });
+  });
+
+  function arm(maxTurns = "3", exitPath = join(exitDir, "exit.json"), id = "S2") {
+    process.env.PI_SLICE_ID = id;
+    process.env.PI_SLICE_MAX_TURNS = maxTurns;
+    process.env.PI_SLICE_EXIT = exitPath;
+    return exitPath;
+  }
+
+  test("I9 & I10: scrubs env at arming and fails open on malformed or invalid exit env", () => {
+    const existing = join(exitDir, "already.json");
+    writeFileSync(existing, "{}\n");
+    for (const [id, max, path] of [
+      ["", "3", join(exitDir, "e1.json")],
+      ["S1", "0", join(exitDir, "e2.json")],
+      ["S1", "1001", join(exitDir, "e3.json")],
+      ["S1", "abc", join(exitDir, "e4.json")],
+      ["S1", "3", "relative/exit.json"],
+      ["S1", "3", join(exitDir, "missing-dir", "exit.json")],
+      ["S1", "3", existing],
+    ] as const) {
+      clearSliceState();
+      arm(max, path, id);
+      const run = fixture();
+      expect(process.env.PI_SLICE_ID).toBeUndefined();
+      expect(process.env.PI_SLICE_MAX_TURNS).toBeUndefined();
+      expect(process.env.PI_SLICE_EXIT).toBeUndefined();
+      for (let i = 0; i < 4; i++) expect(run.call("read", { path: `f${i}` }).preflight).toBeUndefined();
+      expect(run.aborts()).toBe(0);
+    }
+  });
+
+  test("I2, I3, I4, I5, I6: monotonic top-level turns survive resets/model changes, write wx exit JSON once, and block nested calls", () => {
+    const exitPath = arm("3");
+    const run = fixture("qwen4-35b-a3b-abliterated", { hasUI: true });
+    expect(process.env.PI_SLICE_ID).toBeUndefined();
+    expect(run.call("read", { path: "a" }).preflight).toBeUndefined();
+    run.call("edit", { path: "nested" }, { nested: true });
+    run.emit("session_start");
+    run.emit("before_agent_start");
+    run.emit("model_select");
+    run.ctx.model = { provider: "zai", id: "glm-5.4" };
+    run.call("unknown_tool", {}, { rejects: true }).end();
+    expect(run.call("read", { path: "b" }).preflight).toBeUndefined();
+    expect(run.statuses).toEqual(["S2 1/3", "S2 2/3", "S2 3/3"]);
+    const fourth = run.call("read", { path: "c" });
+    expect(fourth.preflight).toMatchObject({ block: true, reason: expect.stringContaining("SLICE_BUDGET 4/3") });
+    expect(run.call("bash", { command: "echo hi" }, { nested: true }).preflight).toMatchObject({ block: true });
+    expect(existsSync(exitPath)).toBe(true);
+    const payload = JSON.parse(readFileSync(exitPath, "utf8"));
+    expect(payload).toMatchObject({
+      protocol: "pi-slice-exit/1",
+      slice: "S2",
+      trigger: "SLICE_BUDGET",
+      turns: 4,
+      pid: process.pid,
+    });
+    expect(typeof payload.startedAt).toBe("string");
+    expect(typeof payload.elapsedMs).toBe("number");
+    fourth.end();
+    expect(run.aborts()).toBe(1);
+    expect(run.reasons).toHaveLength(1);
+    run.emit("before_agent_start");
+    expect(run.call("read", { path: "d" }).preflight).toMatchObject({ block: true });
+    expect(JSON.parse(readFileSync(exitPath, "utf8")).turns).toBe(4);
+  });
+
+  test("I5: first trigger wins when LOOP_REPEAT fires before SLICE_BUDGET", () => {
+    const exitPath = arm("5");
+    const run = fixture();
+    run.call("read", { path: "same" });
+    run.call("read", { path: "same" });
+    const third = run.call("read", { path: "same" });
+    expect(third.preflight).toMatchObject({ block: true, reason: expect.stringContaining("third identical") });
+    for (let i = 0; i < 4; i++) expect(run.call("read", { path: `x${i}` }).preflight).toMatchObject({ block: true });
+    third.end();
+    expect(run.aborts()).toBe(1);
+    const payload = JSON.parse(readFileSync(exitPath, "utf8"));
+    expect(payload.trigger).toBe("LOOP_REPEAT");
+    expect(payload.turns).toBe(3);
+  });
+
+  test("I11: armed state, turns and stop persist across extension reloads after env scrub", () => {
+    const exitPath = arm("3");
+    const first = fixture();
+    expect(process.env.PI_SLICE_ID).toBeUndefined();
+    first.call("read", { path: "a" }).end();
+    first.call("read", { path: "b" }).end();
+    const reloaded = fixture();
+    expect(reloaded.call("read", { path: "c" }).preflight).toBeUndefined();
+    const fourth = reloaded.call("read", { path: "d" });
+    expect(fourth.preflight).toMatchObject({ block: true, reason: expect.stringContaining("SLICE_BUDGET 4/3") });
+    fourth.end();
+    expect(reloaded.aborts()).toBe(1);
+    const afterStop = fixture();
+    expect(afterStop.call("read", { path: "e" }).preflight).toMatchObject({ block: true });
+    expect(JSON.parse(readFileSync(exitPath, "utf8")).turns).toBe(4);
+  });
+
+  test("live Pi enforces PI_SLICE_MAX_TURNS, writes PI_SLICE_EXIT and scrubs env from child processes", async () => {
+    const exitPath = join(exitDir, "live-exit.json");
+    const probePath = join(exitDir, "child-env.txt");
+    const result = await piScenario(
+      [
+        [["bash", { command: `printf '%s|%s|%s' "$PI_SLICE_ID" "$PI_SLICE_MAX_TURNS" "$PI_SLICE_EXIT" > "${probePath}"` }]],
+        [["read", { path: "fixture.txt" }]],
+        [["write", { path: "mixed-effect.txt", content: "blocked" }]],
+      ],
+      "bash,read,write",
+      { env: { PI_SLICE_ID: "S9", PI_SLICE_MAX_TURNS: "2", PI_SLICE_EXIT: exitPath } },
+    );
+    expect(result.requests).toBe(3);
+    expect(result.effect).toBe(false);
+    expect(readFileSync(probePath, "utf8")).toBe("||");
+    const payload = JSON.parse(readFileSync(exitPath, "utf8"));
+    expect(payload).toMatchObject({ protocol: "pi-slice-exit/1", slice: "S9", trigger: "SLICE_BUDGET", turns: 3 });
+    expect(result.trace).toContain("SLICE_BUDGET 3/2");
+  }, 15000);
+
+  test.skipIf(!hasTimeout)("upstream Pi compatibility: timeout -s TERM -k 5 exits 124 and kills detached bash child", async () => {
+    const pidFile = join(exitDir, "sleep.pid");
+    const result = await piScenario(
+      [[["bash", { command: `sleep 30 & pid=$!; printf '%s' "$pid" > "${pidFile}"; wait "$pid"` }]]],
+      "bash",
+      { commandPrefix: ["timeout", "-s", "TERM", "-k", "5", "2"], expectExit: 124 },
+    );
+    expect(result.exit).toBe(124);
+    expect(existsSync(pidFile)).toBe(true);
+    const childPid = Number(readFileSync(pidFile, "utf8").trim());
+    expect(Number.isInteger(childPid) && childPid > 0).toBe(true);
+    await Bun.sleep(200);
+    let alive = true;
+    try {
+      process.kill(childPid, 0);
+    } catch {
+      alive = false;
+    }
+    expect(alive).toBe(false);
+  }, 15000);
 });

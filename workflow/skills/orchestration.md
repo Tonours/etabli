@@ -197,10 +197,27 @@ never `off` (`off` loops on hard questions).
   - `IDENTICAL_RED_3X` — 3 identical red check runs without a new diff;
   - `PLAN_DRIFT` — observed fact contradicts `PLAN.md` or an edit requires a
     file outside declared `Files / symbols`;
-  - `SLICE_BUDGET` — > 12 tool turns on one atomic slice without passing
-    `Verify`;
+  - `SLICE_BUDGET` — top-level tool-turn cap (`kind=turns`, default `12` via
+    `PI_SLICE_MAX_TURNS`) or external wall-clock deadline (`kind=seconds`, via
+    parent `timeout -s TERM -k 15` in standalone Pi or `task_cancel` in T3);
   - `POLICY_OR_GUARD_BLOCK` — write guard block, temptation to weaken
     tests/types, or an unaddressed high-risk/public-API/security decision.
+- **Slice budget launch & parent decision table**: standalone Pi launches each
+  local slice with `PI_SLICE_ID=<id>`, `PI_SLICE_MAX_TURNS=12` (range
+  `1..1000`), and `PI_SLICE_EXIT=<mktemp-dir>/exit.json` in a dedicated
+  per-launch temp directory separate from any run or Holdout directory (never
+  pass the Holdout path to the worker). The guard scrubs `PI_SLICE_*` from
+  `process.env` on load and persists armed state across reloads; malformed or
+  absent env fails open. Unarmed T3 delegates keep the external wall-clock
+  deadline via `task_cancel`. After any terminal signal (including
+  `SLICE_BUDGET`, which may occur after a green `Verify`), the parent always
+  runs `local-candidate-check check` first:
+  - `check` = `accept` → `integrate` (regardless of `exit.json`);
+  - `check` = `reject` + `exit.json` has `trigger=T` → `sota-advise` with `T`;
+  - `check` = `reject` + no `exit.json` + launcher exit `124`/`143` or T3
+    `task_cancel` at deadline → `SLICE_BUDGET kind=seconds` → `sota-advise`;
+  - `check` = `reject` + no `exit.json` + exit `0` → rejection path above;
+  - no terminal signal → `blocked`.
 - **Escalation packet**: compact input containing `Goal`/`AC`/`Slice`,
   `Trigger` code, live `git diff` + decisive `file:line`, failing command +
   exit code + decisive error lines, eliminated hypotheses, and the specific
