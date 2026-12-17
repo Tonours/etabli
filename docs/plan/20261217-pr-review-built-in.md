@@ -10,7 +10,7 @@
 - Workflow initiative: none
 
 ## Outcome
-- `pr-council-review` runs Claude Code's `/code-review` (Sonnet 5.5, medium), dry run by default, one COMMENT review with `--post`, never an approval.
+- `pr-council-review` runs Claude Code's `/code-review` (Opus 5.5, medium, see ADR-0064), dry run by default, one COMMENT review with `--post`, never an approval.
 - The skill and its runner live in `skills/shared`, so Claude and Pi get them in every scope.
 - The two-reader engine, its reuse records and their tests are deleted.
 - Fleet's Slack review only comments. A `clean` verdict ends the follow-up without an approval.

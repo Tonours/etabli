@@ -10,7 +10,7 @@ const EXIT = { CLEAN: 0, FINDINGS: 1, INCOMPLETE: 4 };
 const TIMEOUT_MS = Number(process.env.PR_REVIEW_TIMEOUT_MS) || 20 * 60_000;
 
 function parseArgs(argv) {
-  const options = { post: false, model: "claude-sonnet-5-5", effort: "medium" };
+  const options = { post: false, model: "claude-opus-5-5", effort: "medium" };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

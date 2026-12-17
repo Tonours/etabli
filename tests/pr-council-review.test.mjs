@@ -100,13 +100,13 @@ test('a dry run reports findings and writes nothing', () => {
 });
 
 test('claude reviews the whole PR as one commit, with no settings, hooks, web or edits', () => {
-  const r = review('ok', json([]), ['https://github.com/org/repo/pull/7', '--model', 'claude-opus-5-5', '--effort', 'high']);
+  const r = review('ok', json([]), ['https://github.com/org/repo/pull/7', '--model', 'claude-sonnet-5-5', '--effort', 'high']);
   const { args, lib, log } = JSON.parse(r.read('claude.log'));
   assert.equal(args[1], `/code-review high ${r.BASE}...HEAD`);
   assert.match(lib, /^new 1\nline 2\n/);
   assert.equal(log.trim(), 'Purpose\n\nWhy it matters');
   const value = (flag) => args[args.indexOf(flag) + 1];
-  assert.equal(value('--model'), 'claude-opus-5-5');
+  assert.equal(value('--model'), 'claude-sonnet-5-5');
   assert.equal(value('--setting-sources'), '');
   assert.equal(value('--settings'), '{"disableAllHooks":true}');
   assert.equal(value('--allowedTools'), 'Agent,Skill');
