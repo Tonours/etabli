@@ -1,0 +1,529 @@
+#!/usr/bin/env node
+// Parent-side gate for local hybrid slices (workflow/skills/orchestration.md § Hybrid).
+// check: freeze a worker candidate as a tree and judge it. integrate: commit an
+// accepted tree from the parent's clean checkout and log it in the registry.
+// verify: reconcile the registry with the run's range. preflight: resolved contracts speak this protocol.
+// Exit 0: accepted or matched. Exit 1: rejected, refused or mismatched. Exit 2: usage or setup error.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+
+const USAGE = [
+  "usage: local-candidate-check check --repo <worker-checkout> --slice <id> --base <sha> --file <path> [--file <path>]...",
+  "         --verify <cmd> --holdout <path> --holdout-sha256 <hex> --contract <file> --out <new-dir> [--timeout <1-3600>] [--diagnostic]",
+  "       local-candidate-check integrate --repo <parent-checkout> --record <record.json> --registry <file> --message <subject> [--timeout <1-3600>]",
+  "       local-candidate-check verify --repo <dir> --range <run-base>..<head> --registry <file> [--timeout <1-3600>]",
+  "       local-candidate-check preflight --file <resolved-contract> [--file <resolved-contract>]...",
+].join("\n");
+// Config that runs a program during plumbing or changes what a checkout materializes.
+const ALWAYS_UNSAFE = /^(filter\.|core\.fsmonitor$|diff\.external$|diff\..+\.command$|include\.|includeif\.)/;
+const UNSAFE_WHEN_TRUE = new Set(["core.sparsecheckout", "index.sparse"]);
+const UNSAFE_WHEN_FALSE = new Set(["core.symlinks", "core.filemode"]);
+const FALSE = new Set(["false", "no", "off", "0"]);
+const DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none"];
+const PROTOCOL = "local-candidate-check protocol: 1";
+const PROTOCOL_LINE = /local-candidate-check protocol: 1(?![0-9])/;
+
+let capSeconds = 120;
+const gitHome = mkdtempSync(join(tmpdir(), "local-candidate-check-home-"));
+// Removed on every exit, fatal errors included.
+const cleanup = new Set([gitHome]);
+process.on("exit", () => {
+  for (const path of cleanup) rmSync(path, { recursive: true, force: true });
+});
+
+function fail(message) {
+  process.stderr.write(`local-candidate-check: ${message}\n`);
+  process.exit(2);
+}
+
+function refuse(message) {
+  process.stdout.write(`refuse ${message}\n`);
+  process.exit(1);
+}
+
+function parseArgs(argv, singles, repeatable = [], flags = []) {
+  const opts = Object.fromEntries(repeatable.map((key) => [key, []]));
+  for (let i = 0; i < argv.length; i += 1) {
+    const key = argv[i]?.startsWith("--") ? argv[i].slice(2) : null;
+    if (key && flags.includes(key)) {
+      opts[key] = true;
+      continue;
+    }
+    const value = argv[i + 1];
+    i += 1;
+    if (!key || value === undefined) fail(`bad argument ${argv[i - 1]}\n${USAGE}`);
+    if (repeatable.includes(key)) opts[key].push(value);
+    else if (singles.includes(key) && opts[key] === undefined) opts[key] = value;
+    else fail(`unknown or repeated argument --${key}\n${USAGE}`);
+  }
+  if (opts.timeout !== undefined) {
+    const timeout = Number(opts.timeout);
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 3600) fail("--timeout must be an integer from 1 to 3600");
+    capSeconds = timeout;
+  }
+  return opts;
+}
+
+function need(opts, keys) {
+  for (const key of keys) if (!opts[key]) fail(`missing --${key}\n${USAGE}`);
+}
+
+// Every Git call: no system, global, command or env-injected config, no hooks, bounded.
+function git(repo, args, { env = {}, encoding = "utf8", allowFail = false, input } = {}) {
+  const child = spawnSync("git", ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", repo, ...args], {
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: gitHome, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", LANG: "C", ...env },
+    encoding,
+    input,
+    maxBuffer: 256 * 1024 * 1024,
+    timeout: capSeconds * 1000,
+    killSignal: "SIGKILL",
+  });
+  if (child.status !== 0 && !allowFail) fail(`git ${args.join(" ")} failed: ${child.error ?? String(child.stderr).trim()}`);
+  return allowFail ? { ok: child.status === 0, out: child.stdout, timedOut: Boolean(child.error) } : child.stdout;
+}
+
+function refuseUnsafeConfig(repo) {
+  const unsafe = git(repo, ["config", "--show-scope", "--list"])
+    .split("\n")
+    .filter((line) => line && !line.startsWith("command\t"))
+    .map((line) => {
+      const [, entry = ""] = line.split("\t");
+      const at = entry.indexOf("=");
+      return at < 0 ? [entry, "true"] : [entry.slice(0, at), entry.slice(at + 1).toLowerCase()];
+    })
+    .filter(([key, value]) => ALWAYS_UNSAFE.test(key) || (UNSAFE_WHEN_TRUE.has(key) && !FALSE.has(value)) || (UNSAFE_WHEN_FALSE.has(key) && FALSE.has(value)))
+    .map(([key]) => key);
+  if (unsafe.length) fail(`repo config is unsupported for candidate checks, refusing: ${unsafe.join(", ")}`);
+}
+
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+// NUL-separated Git output with exact path bytes: a non-UTF-8 path cannot alias an allowed one.
+function gitFields(repo, args, { keepEmpty = false, ...options } = {}) {
+  try {
+    const fields = strictUtf8.decode(git(repo, args, { ...options, encoding: "buffer" })).split("\0");
+    return keepEmpty ? fields.slice(0, -1) : fields.filter(Boolean);
+  } catch (error) {
+    if (error instanceof TypeError) fail(`git ${args[0]} listed a path that is not valid UTF-8; unsupported`);
+    throw error;
+  }
+}
+
+const inside = (path, dir) => {
+  const rel = relative(dir, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+};
+const real = (path) => {
+  let probe = resolve(path);
+  const rest = [];
+  while (!existsSync(probe)) {
+    rest.unshift(probe.split("/").pop());
+    probe = dirname(probe);
+  }
+  return join(realpathSync(probe), ...rest);
+};
+// Records, the registry and scratch outlive every checkout of the run: refuse them inside
+// any worktree of the repository (parent and workers alike).
+function checkoutHolding(path, repo) {
+  const tops = gitFields(repo, ["worktree", "list", "--porcelain", "-z"]).filter((field) => field.startsWith("worktree ")).map((field) => field.slice(9));
+  return tops.find((top) => inside(real(path), real(top)));
+}
+function outsideCheckout(path, repo, what) {
+  const top = checkoutHolding(path, repo);
+  if (top) fail(`${what} must live outside the checkout ${top}: ${path}`);
+}
+
+// A link may only resolve inside the frozen tree, following link chains component by component.
+// `links` keys are folded like the checkout's file system (`fold`).
+function staysInside(start, links, fold) {
+  const resolved = [];
+  let queue = start.split("/");
+  let hops = 0;
+  while (queue.length) {
+    const part = queue.shift();
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (!resolved.length) return false;
+      resolved.pop();
+      continue;
+    }
+    resolved.push(part);
+    const target = links.get(fold(resolved.join("/")));
+    if (target === undefined) continue;
+    if (target.startsWith("/") || ++hops > 40) return false;
+    resolved.pop();
+    queue = [...target.split("/"), ...queue];
+  }
+  return true;
+}
+
+// Attribute sources the parent's own Git would read: the tree, info/attributes and the user's
+// global attributes file. Only attributes are read here; no filter driver is configured.
+function userAttributesEnv(repo) {
+  const env = { HOME: process.env.HOME ?? gitHome };
+  if (process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+  // Effective value with Git's own precedence (local over global, includes followed).
+  const child = spawnSync("git", ["-C", repo, "config", "--null", "--includes", "--type=path", "--get", "core.attributesFile"], {
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", LANG: "C", ...env },
+    encoding: "utf8",
+    timeout: capSeconds * 1000,
+    killSignal: "SIGKILL",
+  });
+  if (child.error || (child.status !== 0 && child.status !== 1)) fail(`git config --get core.attributesFile failed: ${child.error ?? String(child.stderr).trim()}`);
+  const file = child.status === 0 ? child.stdout.replace(/\0$/, "") : ""; // exact bytes, no trim
+  return { env, args: file ? ["-c", `core.attributesFile=${file}`] : [] };
+}
+// Symlinks of a tree and their targets, keyed by folded path.
+function treeLinks(repo, tree, fold) {
+  const links = new Map();
+  for (const entry of gitFields(repo, ["ls-tree", "-r", "-z", "--full-tree", tree])) {
+    const tab = entry.indexOf("\t");
+    const [mode, , oid] = entry.slice(0, tab).split(" ");
+    if (mode !== "120000") continue;
+    const path = entry.slice(tab + 1);
+    if (links.has(fold(path))) fail(`symlink ${path} collides with another link under core.ignoreCase; unsupported`);
+    try {
+      links.set(fold(path), strictUtf8.decode(git(repo, ["cat-file", "blob", oid], { encoding: "buffer" })));
+    } catch (error) {
+      if (error instanceof TypeError) fail(`symlink ${path} has a target that is not valid UTF-8; unsupported`);
+      throw error;
+    }
+  }
+  return links;
+}
+const escaping = (links, fold) => [...links.keys()].filter((path) => !staysInside(path, links, fold));
+const resolveCommit = (repo, rev) => git(repo, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`]).trim();
+
+function readJson(path, what) {
+  if (!existsSync(path)) fail(`${what} not found: ${path}`);
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    fail(`${what} is not JSON: ${path}`);
+  }
+}
+
+function materialize(repo, tree, dir, scratch) {
+  const env = { GIT_INDEX_FILE: join(scratch, `index-${dir.split("/").pop()}`) };
+  git(repo, ["read-tree", tree], { env });
+  git(repo, ["checkout-index", "-a", "-f", `--prefix=${dir}/`], { env });
+}
+
+function runPhase(label, command, args, scratch, logPath) {
+  const cwd = join(scratch, `${label}-checkout`);
+  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: join(scratch, `${label}-home`), TMPDIR: join(scratch, `${label}-tmp`), LANG: "C.UTF-8" };
+  mkdirSync(env.HOME);
+  mkdirSync(env.TMPDIR);
+  return new Promise((done) => {
+    // Output goes to the log file, not a pipe: a detached grandchild cannot hold the phase open.
+    const log = openSync(logPath, "w");
+    const child = spawn(command, args, { cwd, env, detached: true, stdio: ["ignore", log, log] });
+    closeSync(log);
+    let timedOut = false;
+    const killGroup = () => {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {}
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup();
+    }, capSeconds * 1000);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      appendFileSync(logPath, `${error}\n`);
+      done({ exit: "spawn error", timedOut });
+    });
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      killGroup();
+      done({ exit: code ?? `signal ${signal ?? "unknown"}`, timedOut });
+    });
+  });
+}
+
+async function check(argv) {
+  const opts = parseArgs(argv, ["repo", "slice", "base", "verify", "holdout", "holdout-sha256", "contract", "out", "timeout"], ["file"], ["diagnostic"]);
+  need(opts, ["repo", "slice", "base", "verify", "holdout", "holdout-sha256", "contract", "out"]);
+  if (opts.file.length < 1 || opts.file.length > 3) fail("give 1 to 3 --file paths");
+  for (const file of opts.file) {
+    if (isAbsolute(file) || normalize(file) !== file || file === ".." || file.startsWith("../")) fail(`--file must be a normalized repo-relative path: ${file}`);
+  }
+  if (!/^[0-9a-f]{64}$/.test(opts["holdout-sha256"])) fail("--holdout-sha256 must be 64 lowercase hex characters");
+  const repo = resolve(opts.repo);
+  const out = resolve(opts.out);
+  const contractPath = resolve(opts.contract);
+  if (existsSync(out)) fail(`--out must not exist: ${out}`);
+  if (!existsSync(contractPath)) fail(`--contract not found: ${contractPath}`);
+  const contract = readFileSync(contractPath);
+  const mode = opts.diagnostic ? "diagnostic" : "parent";
+  refuseUnsafeConfig(repo);
+  outsideCheckout(out, repo, "--out");
+  outsideCheckout(tmpdir(), repo, "TMPDIR");
+  const base = resolveCommit(repo, opts.base);
+  const scratch = mkdtempSync(join(tmpdir(), "local-candidate-check-"));
+  cleanup.add(scratch);
+  mkdirSync(out, { recursive: true });
+  cleanup.add(out); // dropped once the record is written
+  const reasons = [];
+  try {
+    // Private Holdout copy, hash-checked before any check runs; only the copy runs.
+    const holdoutCopy = join(scratch, "holdout");
+    let holdoutSha256 = null;
+    if (!existsSync(opts.holdout)) reasons.push("holdout-missing");
+    else {
+      copyFileSync(opts.holdout, holdoutCopy);
+      chmodSync(holdoutCopy, 0o700);
+      holdoutSha256 = sha256(readFileSync(holdoutCopy));
+      if (holdoutSha256 !== opts["holdout-sha256"]) reasons.push("holdout-hash-mismatch");
+    }
+
+    // Freeze the candidate with a base-seeded temporary index; the worker's index is untouched.
+    const indexEnv = { GIT_INDEX_FILE: join(scratch, "candidate-index") };
+    git(repo, ["read-tree", base], { env: indexEnv });
+    git(repo, ["add", "-A"], { env: indexEnv });
+    const tree = git(repo, ["write-tree"], { env: indexEnv }).trim();
+
+    // Rename-aware path check (a rename lists both paths); gitlinks are never local-slice content.
+    const raw = gitFields(repo, ["diff", ...DIFF_FLAGS, "--raw", "-z", base, tree]);
+    const changed = [];
+    const gitlinks = [];
+    for (let i = 0; i < raw.length; i += 2) {
+      const [oldMode, newMode] = raw[i].slice(1).split(" ");
+      changed.push(raw[i + 1]);
+      if (oldMode === "160000" || newMode === "160000") gitlinks.push(raw[i + 1]);
+    }
+    // The whole frozen tree is what both phases see: scan every entry, changed or not.
+    const entries = gitFields(repo, ["ls-tree", "-r", "-z", "--full-tree", tree]).map((entry) => {
+      const tab = entry.indexOf("\t");
+      const [mode, , oid] = entry.slice(0, tab).split(" ");
+      return { mode, oid, path: entry.slice(tab + 1) };
+    });
+    // Submodules are rejected, not checked.
+    for (const { mode, path } of entries) if (mode === "160000" && !gitlinks.includes(path)) gitlinks.push(path);
+    // Symlinks leaving the tree: one already escaping at the base, unchanged, makes the repo
+    // unsupported; any other (changed, or made to escape by a changed link) rejects the candidate.
+    // A case-insensitive checkout resolves names case-insensitively.
+    const ignoreCase = git(repo, ["config", "--bool", "--get", "core.ignoreCase"], { allowFail: true }).out?.trim() === "true";
+    const fold = ignoreCase ? (path) => path.normalize("NFC").toLowerCase() : (path) => path;
+    const escapes = escaping(treeLinks(repo, tree, fold), fold);
+    const atBase = new Set(escapes.length ? escaping(treeLinks(repo, base, fold), fold) : []);
+    const folded = new Set(changed.map(fold));
+    const inherited = escapes.filter((path) => atBase.has(path) && !folded.has(path));
+    if (inherited.length) fail(`symlink ${inherited.join(", ")} leaves the tree at the base; unsupported`);
+    // Filter drivers live in config these calls never read: refuse any filtered path in the tree.
+    const attributes = userAttributesEnv(repo);
+    const attrs = gitFields(repo, [...attributes.args, "check-attr", "-z", "--stdin", `--source=${tree}`, "filter"], {
+      env: attributes.env,
+      input: Buffer.from(entries.map(({ path }) => `${path}\0`).join("")),
+      keepEmpty: true,
+    });
+    if (attrs.length % 3) fail("git check-attr returned a malformed answer; unsupported");
+    for (let i = 0; i < attrs.length; i += 3) {
+      if (attrs[i + 2] !== "unspecified" && attrs[i + 2] !== "unset") fail(`path ${attrs[i]} has filter=${attrs[i + 2]}; filtered repos are unsupported`);
+    }
+    const outside = changed.filter((path) => !opts.file.includes(path));
+    if (outside.length) reasons.push(`out-of-slice: ${outside.join(", ")}`);
+    if (gitlinks.length) reasons.push(`gitlink: ${gitlinks.join(", ")}`);
+    if (escapes.length) reasons.push(`symlink-escape: ${escapes.join(", ")}`);
+    writeFileSync(join(out, "candidate.patch"), git(repo, ["diff", ...DIFF_FLAGS, "--binary", base, tree], { encoding: "buffer" }));
+
+    // Holdout, then Verify, each in its own materialized tree, environment and deadline.
+    // Parent mode never runs a candidate whose paths were rejected.
+    let holdout = { exit: "not run", timedOut: false };
+    let verify = { exit: "not run", timedOut: false };
+    const holdoutOk = !reasons.some((reason) => reason.startsWith("holdout-"));
+    if (holdoutOk && (reasons.length === 0 || opts.diagnostic)) {
+      materialize(repo, tree, join(scratch, "holdout-checkout"), scratch);
+      materialize(repo, tree, join(scratch, "verify-checkout"), scratch);
+      holdout = await runPhase("holdout", holdoutCopy, [], scratch, join(out, "holdout.log"));
+      verify = await runPhase("verify", "sh", ["-c", opts.verify], scratch, join(out, "verify.log"));
+      if (holdout.timedOut) reasons.push("holdout-timeout");
+      else if (holdout.exit !== 0) reasons.push(`holdout-red: ${holdout.exit}`);
+      if (verify.timedOut) reasons.push("verify-timeout");
+      else if (verify.exit !== 0) reasons.push(`verify-red: ${verify.exit}`);
+    }
+
+    const verdict = reasons.length ? "reject" : "accept";
+    const record = {
+      mode,
+      slice: opts.slice,
+      verdict,
+      reasons,
+      base,
+      tree,
+      files: opts.file,
+      changed,
+      holdout: { path: opts.holdout, sha256: holdoutSha256, expectedSha256: opts["holdout-sha256"], ...holdout },
+      verify: { command: opts.verify, ...verify },
+      contract: { path: contractPath, sha256: sha256(contract), text: contract.toString("utf8") },
+    };
+    writeFileSync(join(out, "record.json"), `${JSON.stringify(record, null, 2)}\n`);
+    const phase = ({ exit, timedOut }) => `exit ${exit}${timedOut ? " (timeout)" : ""}`;
+    const markdown = [
+      "# Local candidate record",
+      "",
+      `- Mode: ${mode}`,
+      `- Slice: ${opts.slice}`,
+      `- Verdict: ${verdict}${reasons.length ? ` (${reasons.join("; ")})` : ""}`,
+      `- Base: ${base}`,
+      `- Tree: ${tree}`,
+      `- Allowed files: ${opts.file.join(", ")}`,
+      `- Changed paths: ${changed.join(", ") || "(none)"}`,
+      `- Holdout: sha256 ${holdoutSha256 ?? "missing"} (expected ${opts["holdout-sha256"]}); ${phase(holdout)}`,
+      `- Verify: \`${opts.verify}\`; ${phase(verify)}`,
+      `- Contract: ${contractPath} (sha256 ${record.contract.sha256})`,
+      "",
+      "## Contract",
+      "",
+      record.contract.text.trimEnd(),
+      "",
+    ].join("\n");
+    writeFileSync(join(out, "record.md"), markdown);
+    cleanup.delete(out);
+    process.stdout.write(`${verdict} ${tree} ${join(out, "record.md")}\n`);
+    process.exitCode = reasons.length ? 1 : 0;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+    cleanup.delete(scratch);
+  }
+}
+
+const accepted = (record) => record.mode === "parent" && record.verdict === "accept" && record.holdout?.exit === 0 && record.verify?.exit === 0;
+
+function identity(repo) {
+  // The parent's own identity from its local and global config; no env-injected config or Git variables.
+  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? gitHome, LANG: "C", GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1" };
+  if (process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+  const get = (key) => {
+    const child = spawnSync("git", ["-c", "core.fsmonitor=false", "-C", repo, "config", "--get", key], { env, encoding: "utf8", timeout: capSeconds * 1000, killSignal: "SIGKILL" });
+    if (child.error) fail(`git config --get ${key} failed: ${child.error}`);
+    return child.stdout?.trim();
+  };
+  const name = get("user.name");
+  const email = get("user.email");
+  if (!name || !email) fail("set user.name and user.email for the parent checkout");
+  return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+}
+
+function integrate(argv) {
+  const opts = parseArgs(argv, ["repo", "record", "registry", "message", "timeout"]);
+  need(opts, ["repo", "record", "registry", "message"]);
+  if (opts.message.includes("\n") || !opts.message.trim()) fail("--message must be one non-empty line");
+  const repo = resolve(opts.repo);
+  const recordPath = resolve(opts.record);
+  const registry = resolve(opts.registry);
+  if (!existsSync(dirname(registry))) fail(`registry directory not found: ${dirname(registry)}`);
+  const record = readJson(recordPath, "record");
+  if (!accepted(record)) refuse(`record ${recordPath} is not an accepted parent record with both checks green`);
+  refuseUnsafeConfig(repo);
+  outsideCheckout(registry, repo, "--registry");
+  outsideCheckout(recordPath, repo, "--record");
+  if (!existsSync(record.contract?.path ?? "") || sha256(readFileSync(record.contract.path)) !== record.contract.sha256) refuse(`contract ${record.contract?.path} is missing or altered since the check`);
+  if (git(repo, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]) !== "") refuse("parent checkout is not clean");
+  const head = resolveCommit(repo, "HEAD");
+  if (head !== record.base) refuse(`parent HEAD ${head} is not record base ${record.base}; relaunch on the new base`);
+  const treeType = git(repo, ["cat-file", "-t", record.tree], { allowFail: true });
+  if (treeType.timedOut) fail(`git cat-file -t ${record.tree} timed out`);
+  if (treeType.out?.trim() !== "tree") refuse(`tree ${record.tree} is missing`);
+  const commit = git(repo, ["commit-tree", "--no-gpg-sign", "-p", record.base, "-m", opts.message, record.tree], { env: identity(repo) }).trim();
+  const entry = {
+    commit,
+    base: record.base,
+    tree: record.tree,
+    slice: record.slice,
+    contract: { path: record.contract.path, sha256: record.contract.sha256 },
+    record: { path: recordPath, sha256: sha256(readFileSync(recordPath)) },
+  };
+  // Log before moving HEAD: a crash leaves a line whose commit is outside the range, which blocks verify.
+  const size = existsSync(registry) ? statSync(registry).size : 0;
+  appendFileSync(registry, `${JSON.stringify(entry)}\n`);
+  const merged = git(repo, ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", commit], { allowFail: true });
+  if (!merged.ok) {
+    // Drop the line only when HEAD provably stayed at the base; otherwise keep the provenance.
+    const after = git(repo, ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"], { allowFail: true });
+    const now = after.ok ? after.out.trim() : null;
+    if (now === record.base) {
+      truncateSync(registry, size);
+      fail(`fast-forward to ${commit} failed; HEAD and registry unchanged`);
+    }
+    if (now === commit) fail(`fast-forward to ${commit} reported failure after moving HEAD; registry line kept, inspect the checkout`);
+    fail(`fast-forward to ${commit} failed and HEAD is unknown; registry line kept, resolve by hand before resuming`);
+  }
+  process.stdout.write(`integrated ${record.slice} ${commit}\n`);
+}
+
+function verify(argv) {
+  const opts = parseArgs(argv, ["repo", "range", "registry", "timeout"]);
+  need(opts, ["repo", "range", "registry"]);
+  const ends = opts.range.split("..");
+  if (ends.length !== 2 || !ends[0] || !ends[1]) fail("--range must be <base>..<head>");
+  const repo = resolve(opts.repo);
+  if (!existsSync(opts.registry)) fail(`registry not found: ${opts.registry}`);
+  const registry = realpathSync.native(opts.registry); // checked and read under the same name
+  refuseUnsafeConfig(repo);
+  outsideCheckout(registry, repo, "--registry");
+  const [from, to] = ends.map((rev) => resolveCommit(repo, rev));
+  const inRange = new Set(git(repo, ["rev-list", `${from}..${to}`]).split("\n").filter(Boolean));
+  const entries = readFileSync(registry, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        fail(`registry line is not JSON: ${line}`);
+      }
+    });
+  const problems = [];
+  for (const entry of entries) {
+    const label = `${entry.slice} ${entry.commit}`;
+    if (!inRange.has(entry.commit)) {
+      problems.push(`${label}: not in ${opts.range}`);
+      continue;
+    }
+    const parents = git(repo, ["rev-list", "--parents", "-n", "1", entry.commit]).trim().split(" ").slice(1);
+    const tree = git(repo, ["rev-parse", `${entry.commit}^{tree}`]).trim();
+    if (parents.length !== 1 || parents[0] !== entry.base) problems.push(`${label}: parent ${parents.join(",") || "none"} is not base ${entry.base}`);
+    if (tree !== entry.tree) problems.push(`${label}: tree ${tree} is not registered tree ${entry.tree}`);
+    const recordPath = typeof entry.record?.path === "string" && existsSync(entry.record.path) ? realpathSync.native(entry.record.path) : "";
+    if (recordPath && checkoutHolding(recordPath, repo)) {
+      problems.push(`${label}: record inside a checkout`);
+      continue;
+    }
+    if (!recordPath || !existsSync(recordPath) || sha256(readFileSync(recordPath)) !== entry.record.sha256) {
+      problems.push(`${label}: record missing or altered`);
+      continue;
+    }
+    const record = JSON.parse(readFileSync(recordPath, "utf8"));
+    if (!accepted(record)) problems.push(`${label}: record is not an accepted parent record with both checks green`);
+    if (record.slice !== entry.slice || record.base !== entry.base || record.tree !== entry.tree) problems.push(`${label}: record does not describe this commit`);
+    const contractOk = existsSync(record.contract?.path ?? "") && sha256(readFileSync(record.contract.path)) === record.contract.sha256 && record.contract.sha256 === entry.contract?.sha256;
+    if (!contractOk) problems.push(`${label}: contract missing or altered`);
+  }
+  const registered = new Set(entries.map((entry) => entry.commit));
+  for (const entry of entries) if (!problems.some((problem) => problem.startsWith(`${entry.slice} ${entry.commit}:`))) process.stdout.write(`match ${entry.slice} ${entry.commit}\n`);
+  for (const sha of inRange) if (!registered.has(sha)) process.stdout.write(`parent-authored ${sha}\n`);
+  for (const problem of problems) process.stdout.write(`mismatch ${problem}\n`);
+  process.exitCode = problems.length ? 1 : 0;
+}
+
+function preflight(argv) {
+  const opts = parseArgs(argv, [], ["file"]);
+  if (opts.file.length === 0) fail(`missing --file\n${USAGE}`);
+  const stale = opts.file.filter((path) => !existsSync(path) || !PROTOCOL_LINE.test(readFileSync(path, "utf8")));
+  for (const path of stale) process.stdout.write(`stale ${path}\n`);
+  if (stale.length === 0) process.stdout.write(`compatible ${PROTOCOL}\n`);
+  process.exitCode = stale.length ? 1 : 0;
+}
+
+const [mode, ...rest] = process.argv.slice(2);
+if (mode === "check") await check(rest);
+else if (mode === "integrate") integrate(rest);
+else if (mode === "verify") verify(rest);
+else if (mode === "preflight") preflight(rest);
+else fail(USAGE);

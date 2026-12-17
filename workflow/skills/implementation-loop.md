@@ -102,8 +102,11 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
    handoff or via a single foreground T3 `delegate_task` worker spawned by the
    SOTA parent on provider `pi` (`basalt-local/qwen4-35b-a3b-abliterated`),
    preserving single-writer ownership and parent-only `PLAN.md` edits.
-   Require at most 3 files with `file:line`, one exact `Verify:` command and a
-   deterministic reproducer. Keep open investigation, complex Git stacks,
+   Require at most 3 files with `file:line`, one exact `Verify:` command, a
+   deterministic reproducer and the slice contract (`Inputs`, `Frozen`,
+   `Forbidden`, `Stop if`, parent-held `Holdout`); the parent accepts a local
+   candidate only through `local-candidate-check` per `orchestration.md`
+   § Hybrid. Keep open investigation, complex Git stacks,
    step 12 mutation and step 13 review with the SOTA parent.
    Give only the slice, relevant files/invariants and proof command; the
    parent verifies the diff and results before updating the plan.
