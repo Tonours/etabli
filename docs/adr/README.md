@@ -66,3 +66,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0062](0062-deploy-antigravity-through-a-skills-manifest.md) — Deploy Antigravity through a skills manifest [accepted]
 - [0063](0063-support-hybrid-sota-planning-with-local-qwen4-implementation-and-read.md) — Support hybrid SOTA planning with local Qwen4 implementation and read-only SOTA advisory [accepted]
 - [0064](0064-replace-the-pr-council-engine-with-the-built-in-code-review.md) — Replace the PR council engine with the built-in code review [accepted]
+- [0065](0065-harden-qwen4-slice-budget-and-local-candidate-isolation.md) — Harden Qwen4 slice budget and local candidate isolation [accepted]

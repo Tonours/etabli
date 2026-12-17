@@ -487,9 +487,79 @@ describe("non-Claude model names in work-org repos", () => {
 			expect(decide(`git -C ${work} commit -m "fix: z.ai fallback"`)).not.toBeNull();
 			expect(decide('git commit -m "fix: call `openai` client"', work)).toBeNull();
 			expect(decide("git commit -m 'fix: x\n\n~~~\ngpt\n~~~'", work)).toBeNull();
-			for (const name of ["Gemini", "DeepSeek", "Mistral", "Grok", "Qwen", "Llama", "Kimi", "gpt4o"]) {
+			for (const name of [
+				"Gemini",
+				"gemini4",
+				"DeepSeek",
+				"deepseekv3",
+				"deepseek-r1",
+				"Mistral",
+				"mistral7b",
+				"Grok",
+				"grok4",
+				"glm4",
+				"Qwen",
+				"qwen4",
+				"Qwen4",
+				"qwen4-local",
+				"qwen4local",
+				"qwen4b",
+				"qwen7b",
+				"qwen3coder",
+				"qwen2.5vl",
+				"qwen3.6",
+				"QWEN4_MODEL",
+				"Llama",
+				"llama3",
+				"llama3b",
+				"llama_cpp",
+				"Gemma",
+				"gemma2b",
+				"gemma3n",
+				"gemma4",
+				"Kimi",
+				"kimi2",
+				"gpt4o",
+				"basalt-local",
+				"basalt_local",
+				"basalt.local",
+				"BASALT_LOCAL_URL",
+				"clef-local",
+				"clef_local",
+				"d1-2b",
+				"d1_2b",
+				"LiquidAI",
+				"Liquid AI",
+				"Liquid  AI",
+				"liquid-ai",
+				"liquid.ai",
+				"lfm3",
+				"LFM 3",
+				"lfm-3",
+				"lfm3b",
+				"lfm2vl",
+				"lfm3-d1",
+				"llamacpp",
+				"local-mlx",
+				"local_mlx",
+			]) {
 				expect(decide(`git commit -m 'fix: tune the ${name} prompt'`, work)).not.toBeNull();
+				const prFile = join(work, "pr-model-body.md");
+				writeFileSync(prFile, GOOD.replace("- loops", `- loops tuned for ${name}`));
+				expect(decide(`gh pr create --body-file ${prFile}`, work)).not.toBeNull();
 			}
+			const wrappedPrFile = join(work, "pr-wrapped-body.md");
+			writeFileSync(wrappedPrFile, GOOD.replace("- loops", "- loops tuned for Liquid\nAI"));
+			expect(decide(`gh pr create --body-file ${wrappedPrFile}`, work)).not.toBeNull();
+			for (const allowed of ["liquid layout", "liquid_layout", "clef symbol", "basalt rock", "my_basalt_rock"]) {
+				expect(decide(`git commit -m 'fix: adjust ${allowed}'`, work)).toBeNull();
+				const prFile = join(work, "pr-allowed-body.md");
+				writeFileSync(prFile, GOOD.replace("- loops", `- adjust ${allowed}`));
+				expect(decide(`gh pr create --body-file ${prFile}`, work)).toBeNull();
+			}
+			expect(decide("git commit -m 'fix: x\n\nGenerated with qwen4-local'", work)?.hookSpecificOutput.permissionDecisionReason).toContain("AI attribution");
+			expect(decide("git commit -m 'fix: x\n\nGenerated with qwen4b'", work)?.hookSpecificOutput.permissionDecisionReason).toContain("AI attribution");
+			expect(decide("git commit -m 'fix: keep `qwen4-local` identifier'", work)).toBeNull();
 			expect(decide("git commit -m 'fix: <!-- reviewed by Codex -->'", work)).not.toBeNull();
 			expect(decide("git commit -m 'fix: x\n\n<!--\n\n    Reviewed by Codex\n-->'", work)).not.toBeNull();
 			expect(decide("git commit -m 'fix: move to gpt-5'", work)).not.toBeNull();

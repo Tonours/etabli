@@ -73,7 +73,7 @@ never downgrade mid-run.
 Steps 1–7 apply to plan routes only; the **small** tier and the **bounded fix**
 follow their journey in Risk tiers instead (no plan file, no plan adversary, no READY gate).
 
-0. Scope recon to the affected code. Cite file:line in the plan or task. Recon is parent-only unless the user opts into a scout.
+0. Scope recon to the affected code. Cite file:line in the plan or task. Recon is parent-only unless the user opts into a scout (up to 2–3 parallel read-only `qwen4-local` scouts at thinking `low` on detached `HEAD` per `workflow/skills/orchestration.md` § Hybrid; uncommitted edits stay parent-only).
 1. A bounded fix may follow the plan-free journey above. An explicit plan request, including `/plan-implement`, keeps its plan gate. For an uncovered task run `workflow/skills/plan-loop.md`.
 2. Verify the actual root plan covers this task.
 3. Proceed only from `Status: READY` with concrete checks and required evidence.

@@ -136,7 +136,11 @@ Bounded hybrid slices must state at most 3 files with `file:line` entries, one e
 A `qwen4-local` slice also states a slice id, `Inputs`, `Frozen`, `Forbidden`,
 `Stop if` and a parent-held `Holdout` (path + sha256), as in
 `workflow/skills/plan-loop.md` step 4. Scouts run qwen4 at thinking `low`,
-never `off` (`off` loops on hard questions).
+never `off` (`off` loops on hard questions). When the user opts into scouting,
+up to 2–3 independent read-only scouts may run in parallel against a detached
+`HEAD` worktree (keeping the parent checkout untouched, leaving uncommitted
+parent edits parent-only, and reserving 1 of 4 local slots for interactive
+use).
 
 - **Threat model**: a model that takes shortcuts to report done, not an
   attacker. Code under the same account can defeat any same-account check;
@@ -158,16 +162,24 @@ never `off` (`off` loops on hard questions).
   (`~/.pi/scripts/local-candidate-check` or the Etabli checkout), never the
   worker's copy, once a terminal signal exists: a T3 structured terminal state
   (§ Task State), reached directly or after `task_cancel` (a pending cancel
-  is not terminal); for standalone Pi, the recorded handoff and an
-  exited Pi process. Without one the slice is `blocked`. The check freezes one tree, so
+  is not terminal); for standalone Pi, an exited Pi process with a recoverable
+  worker checkout plus any of: the recorded handoff, a valid `PI_SLICE_EXIT`
+  (`pi-slice-exit/1`, matching the launched Pi `pid`), or a launcher-observed
+  `timeout` termination (`124`/`137`/`143`). Without one the slice is `blocked`. The check freezes one tree, so
   late writes cannot enter it, and rejects an out-of-slice path, a gitlink
   anywhere in the tree, a symlink leaving the tree, a red Verify or a red,
   missing or altered Holdout. The worker's report and exit code never accept
   a candidate. A path with any `filter` attribute (e.g. Git LFS, even with a
   global driver), a symlink leaving the tree at the base, or a non-UTF-8 path
-  is refused, never accepted, and the slice goes `Owner: sota`; submodules are rejected, not checked. Records, `--out` and the registry live outside
+  is refused, never accepted, and the slice goes `Owner: sota`; submodules are rejected, not checked. Records, `--out`, `--holdout`, `--contract`, `--deps-dir` sources and the registry live outside
   every checkout; the script refuses them inside the checked or parent
-  checkout.
+  checkout. For repos whose checks need untracked dependencies (e.g.
+  `node_modules`), pass `--deps-dir <parent-store>:<rel-target>`: the script
+  refuses any store inside a checkout or containing absolute/escaping symlinks
+  (workspace-monorepo relative links leaving the store are unsupported), then
+  copies the store independently into each materialized phase after freezing
+  the candidate tree so Holdout, Verify and the store share no directory path
+  and dependencies never enter `candidate.patch` or `record.tree`.
 - **Integrate and registry**: on accept the parent runs
   `local-candidate-check integrate` in its own clean checkout; it commits the
   checked tree on the base and appends a line to the run registry (a file
@@ -197,10 +209,30 @@ never `off` (`off` loops on hard questions).
   - `IDENTICAL_RED_3X` — 3 identical red check runs without a new diff;
   - `PLAN_DRIFT` — observed fact contradicts `PLAN.md` or an edit requires a
     file outside declared `Files / symbols`;
-  - `SLICE_BUDGET` — > 12 tool turns on one atomic slice without passing
-    `Verify`;
+  - `SLICE_BUDGET` — top-level tool-turn cap (`kind=turns`, default `12` via
+    `PI_SLICE_MAX_TURNS`) or external wall-clock deadline (`kind=seconds`, via
+    parent `timeout -s TERM -k 15` in standalone Pi or `task_cancel` in T3);
   - `POLICY_OR_GUARD_BLOCK` — write guard block, temptation to weaken
     tests/types, or an unaddressed high-risk/public-API/security decision.
+- **Slice budget launch & parent decision table**: standalone Pi launches each
+  local slice with `PI_SLICE_ID=<id>`, `PI_SLICE_MAX_TURNS=12` (range
+  `1..1000`), and `PI_SLICE_EXIT=<mktemp-dir>/exit.json` in a dedicated
+  per-launch temp directory separate from any run or Holdout directory (never
+  pass the Holdout path to the worker). The guard scrubs `PI_SLICE_*` from
+  `process.env` on load and persists armed state across reloads; malformed or
+  absent env fails open. Unarmed T3 delegates keep the external wall-clock
+  deadline via `task_cancel`. After any terminal signal (including
+  `SLICE_BUDGET`, which may occur after a green `Verify`), the parent always
+  runs `local-candidate-check check` first:
+  - `check` = `accept` → `integrate` (regardless of `exit.json`);
+  - `check` = `reject` + valid `exit.json` (`pid` matches the launched Pi process) has `trigger=T` → `sota-advise` with `T` (treat a mismatched `pid` as absent);
+  - `check` = `reject` + no `exit.json` + launcher exit `124`/`137`/`143` or T3
+    `task_cancel` at deadline → `SLICE_BUDGET kind=seconds` → `sota-advise`;
+  - `check` = `reject` + no `exit.json` + (T3 structured terminal state other
+    than deadline `task_cancel`, or standalone Pi recorded handoff + exit `0`) →
+    rejection path above;
+  - `check` = `reject` + no `exit.json` + recorded handoff + other non-zero exit → `blocked`;
+  - no terminal signal → `blocked`.
 - **Escalation packet**: compact input containing `Goal`/`AC`/`Slice`,
   `Trigger` code, live `git diff` + decisive `file:line`, failing command +
   exit code + decisive error lines, eliminated hypotheses, and the specific
@@ -214,10 +246,11 @@ never `off` (`off` loops on hard questions).
   - `ASK_USER` — human checkpoint.
 - **Caps & failure states**: max `2` verdicts per slice and `3` per run; cap
   exhausted -> `blocked` uniformly across T3 and Pi CLI (matches
-  `workflow/spec.md` § Rules). For plan-free `small` and `bounded-fix` runs on
+  `workflow/spec.md` § Rules). For plan-free `small` and opt-in scouting runs on
   `qwen4-local`, the triggers and `3/run` cap remain active; record each
   `[advisory]` line, provenance and handoff in the final report instead of
-  `PLAN.md`. Unavailable (`exit 2`) or timed-out (`exit 3`)
+  `PLAN.md`. A `bounded-fix` runs on SOTA, or uses a hybrid plan with
+  `local-candidate-check` when delegating to `qwen4-local`. Unavailable (`exit 2`) or timed-out (`exit 3`)
   advisory calls do not spend a verdict slot and retry once on the next
   eligible route; if all routes fail -> `blocked`. If the local endpoint drops
   mid-slice, preserve the working tree (`git diff` intact, never silently
@@ -240,8 +273,12 @@ never `off` (`off` loops on hard questions).
   (log only the verdict and cited `file:line`, never raw secret-bearing
   excerpts).
 - **Work-org confidentiality**: per shared agent rules, work-org PRs,
-  commits, Linear tickets and review comments never name `qwen` or
-  `basalt-local`.
+  commits, Linear tickets and review comments never name non-Claude model
+  families (`gpt`, `openai`, `codex`, `glm`, `deepseek`, `mistral`, `gemini`,
+  `grok`, `kimi`, `qwen`, `qwen4`, `qwen4-local`, `qwen3.6`, `llama`, `llama3`,
+  `gemma`, `gemma4`) or local stack providers (`basalt-local`, `clef-local`,
+  `d1-2b`, `LiquidAI`, `Liquid AI`, `lfm3`, `lfm3-d1`, `llamacpp`, `local-mlx`)
+  or their separator/version variants.
 
 ## Runtime Notes
 

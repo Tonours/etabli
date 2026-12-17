@@ -15,13 +15,14 @@ const COMMIT = new RegExp(
 const CD = /(?:^|[;&|(){}\n])[ \t]*cd[ \t]+([^\s;&|()]+)/g;
 const OUR_HEADINGS = ["## What", "## Why", "## How to test"];
 const ATTRIBUTION = /claude-session:|generated with|co-authored-by:|claude\.ai\/code/i;
-const MODELS = "chatgpt|gpt(?:-?\\d\\w*)?|openai|codex|glm|zai|z\\.ai|zhipu|gemini|deepseek|mistral|grok|qwen|llama|kimi";
+const MODELS =
+	"chatgpt|gpt(?:-?\\d\\w*)?|openai|codex|glm(?:[-_.]?\\d[\\w.]*)?|zai|z\\.ai|zhipu|gemini(?:[-_.]?\\d[\\w.]*)?|deepseek(?:[-_.]?(?:v|r)?\\d[\\w.]*)?|mistral(?:[-_.]?\\d[\\w.]*)?|grok(?:[-_.]?\\d[\\w.]*)?|qwen(?:[-_.]?\\d[\\w.]*)?|llama(?:[-_.]?\\d[\\w.]*)?|gemma(?:[-_.]?\\d[\\w.]*)?|kimi(?:[-_.]?\\d[\\w.]*)?|basalt(?:[-_.]|\\s+)?local|clef(?:[-_.]|\\s+)?local|d1(?:[-_.]|\\s+)?2b|liquid(?:[-_.]|\\s+)?ai|lfm(?:[-_.]|\\s+)?\\d[\\w.]*(?:[-_]d\\d+)?|llama[-_.]?cpp|local(?:[-_.]|\\s+)?mlx";
 const COMMIT_ATTRIBUTION = new RegExp(
-	`^\\s*(?:claude-session|co-authored-by)\\s*:|generated (?:with|by)\\b[^\\n]*\\b(?:${MODELS}|claude|copilot|windsurf|tabnine)\\b|claude\\.ai\\/code`,
+	`^\\s*(?:claude-session|co-authored-by)\\s*:|generated (?:with|by)\\b[^\\n]*(?<![A-Za-z0-9])(?:${MODELS}|claude|copilot|windsurf|tabnine)(?![A-Za-z0-9])|claude\\.ai\\/code`,
 	"im",
 );
 const PROPER_CREDIT = /[Gg]enerated (?:[Ww]ith|[Bb]y)\b[^\n]*\b(?:Cursor|Aider|Devin|Cline|AI|LLM)\b/m;
-const MODEL_NAME = new RegExp(`\\b(?:${MODELS})\\b`, "gi");
+const MODEL_NAME = new RegExp(`(?<![A-Za-z0-9])(?:${MODELS})(?![A-Za-z0-9])`, "gi");
 const MAX_BODY_BYTES = 1024 * 1024;
 const REMEDIATION =
 	"Write the body with the `pr` skill (workflow/pr-body-contract.md): one opening line, then ## What, ## Why, ## How to test, in English, and pass it with --body-file <file>.";
