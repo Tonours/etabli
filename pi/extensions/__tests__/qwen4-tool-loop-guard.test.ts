@@ -410,10 +410,39 @@ describe("Qwen4 launch-env slice budget (I1–I11)", () => {
     const fourth = reloaded.call("read", { path: "d" });
     expect(fourth.preflight).toMatchObject({ block: true, reason: expect.stringContaining("SLICE_BUDGET 4/3") });
     fourth.end();
+    fourth.end();
     expect(reloaded.aborts()).toBe(1);
     const afterStop = fixture();
+    afterStop.emit("tool_execution_end", { toolName: "read", toolCallId: "2" });
+    expect(afterStop.aborts()).toBe(0);
+    expect(afterStop.reasons).toHaveLength(0);
     expect(afterStop.call("read", { path: "e" }).preflight).toMatchObject({ block: true });
     expect(JSON.parse(readFileSync(exitPath, "utf8")).turns).toBe(4);
+  });
+
+  test("I7: unwritable exit path after arming still aborts once and logs stderr diagnostic", () => {
+    const subDir = join(exitDir, "vanishing");
+    mkdirSync(subDir);
+    const exitPath = arm("1", join(subDir, "exit.json"), "S7");
+    const run = fixture();
+    rmSync(subDir, { recursive: true, force: true });
+    const chunks: string[] = [];
+    const origWrite = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      chunks.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    try {
+      run.call("read", { path: "a" }).end();
+      const second = run.call("read", { path: "b" });
+      expect(second.preflight).toMatchObject({ block: true, reason: expect.stringContaining("SLICE_BUDGET 2/1") });
+      second.end();
+    } finally {
+      process.stderr.write = origWrite;
+    }
+    expect(existsSync(exitPath)).toBe(false);
+    expect(run.aborts()).toBe(1);
+    expect(chunks.join("")).toContain("exit write failed (ENOENT)");
   });
 
   test("live Pi enforces PI_SLICE_MAX_TURNS, writes PI_SLICE_EXIT and scrubs env from child processes", async () => {

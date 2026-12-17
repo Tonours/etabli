@@ -8,7 +8,7 @@ const SLICE_SLOT = Symbol.for("etabli.qwen4.slice");
 const MAX_TURNS_CEILING = 1000;
 
 type Trigger = "LOOP_REPEAT" | "LOOP_EMPTY" | "SLICE_BUDGET";
-type StopState = { id: string; trigger: Trigger; reason: string };
+type StopState = { id: string; trigger: Trigger; reason: string; aborted: boolean };
 type SliceConfig = { id: string; maxTurns: number; exitPath: string };
 type ArmedState = { slice: SliceConfig; startedAtMs: number; turns: number; stop: StopState | undefined };
 
@@ -77,7 +77,7 @@ export default function qwen4ToolLoopGuard(pi: ExtensionAPI): void {
 
   function trip(id: string, trigger: Trigger, reason: string) {
     if (getStop()) return;
-    const next: StopState = { id, trigger, reason };
+    const next: StopState = { id, trigger, reason, aborted: false };
     if (armed) {
       armed.stop = next;
       try {
@@ -94,7 +94,10 @@ export default function qwen4ToolLoopGuard(pi: ExtensionAPI): void {
           })}\n`,
           { flag: "wx" },
         );
-      } catch {}
+      } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown";
+        process.stderr.write(`qwen4-tool-loop-guard: exit write failed (${code})\n`);
+      }
     } else {
       localStop = next;
     }
@@ -162,7 +165,8 @@ export default function qwen4ToolLoopGuard(pi: ExtensionAPI): void {
   pi.on("tool_execution_end", (event, ctx) => {
     if (!event.parentToolCallId) quietBashCalls.delete(event.toolCallId);
     const activeStop = getStop();
-    if (!activeStop || event.parentToolCallId || event.toolCallId !== activeStop.id) return;
+    if (!activeStop || activeStop.aborted || event.parentToolCallId || event.toolCallId !== activeStop.id) return;
+    activeStop.aborted = true;
     pi.appendEntry("qwen4-loop-guard", { reason: activeStop.reason, trigger: activeStop.trigger });
     if (ctx.hasUI) ctx.ui.notify(activeStop.reason, "warning");
     ctx.abort();
