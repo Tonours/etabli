@@ -64,8 +64,7 @@ and pick a domain skill themselves; no hook suggests one (ADR-0014). Skill
 skill, plus `herdr` from the dotfiles repo, is either `on` (listed to the
 model) or `user-invocable-only` (slash only). The `on` set must match the
 pinned keep-set in `scripts/lib/claude-skill-load-check.mjs`. It includes the
-`work` skills `pr-council-review` and `linear-ticket-create`, so the model can
-call them on a work machine.
+`work` skill `linear-ticket-create`, so the model can call it on a work machine.
 
 `scripts/claude-skill-load-check` runs after each live deploy and fails when:
 
@@ -213,9 +212,8 @@ refused before any backup or write (never silently clamped). Existing local
 env values remain untouched. `scripts/deploy-agent-workflow --check` on a
 live home reports tracked-settings drift as an unresolved issue naming
 `--apply`, without writing.
-The PR council launches both readers in empty directories with explicit models,
-no tools and the inherited process environment. Use trusted local CLI installs. Plugin
-`model: inherit` remains explicit. No measured token saving is established.
+`pr-council-review` runs the built-in `/code-review` in a temporary worktree without
+user or project settings, hooks, MCP, web or edit tools (ADR-0064).
 
 ## Token usage and session continuity
 
@@ -344,8 +342,7 @@ reported directory for an override. RTK and its hook are owner-installed
 ## PR autoreview
 
 Automatic review usage and timing share `~/.claude/logs/pr-review-usage.log`. The target
-field is `repo#PR@<40-character-head-SHA>` across watcher verification,
-delta and autoreview, so runs on different commits stay distinct. Legacy rows
+field is `repo#PR@<40-character-head-SHA>` across runs, so runs on different commits stay distinct. Legacy rows
 without a SHA remain unbound; never infer one. Compare native input/cache-write/
 cache-read/output categories and task outcomes on matching scopes. These logs can
 be inspected alongside Fleet measurements; no automatic Fleet log importer or
@@ -383,7 +380,7 @@ Name the owner before fixing: a failure goes to the layer whose check fails.
 | Claude skill missing or ungoverned | Etabli skill governance | `scripts/claude-skill-load-check --fix` |
 | Pi skill block wrong, stale backup loaded | Etabli Pi surface | `scripts/pi-skill-load-check`, then fix what each `FAIL` line names |
 | Hook missing or settings drift on a live home | Etabli settings sync | `scripts/deploy-agent-workflow --apply`, then `scripts/claude-hooks-check` |
-| Council returns findings (1), uncertainty or incomplete coverage (4) | work-scope council script | inspect private `report.json` and `usage.jsonl`, check any attempted post on GitHub |
+| PR review ends `INCOMPLETE` (4) | `pr-council-review` skill | read `error` in its last JSON line and the `denied:` lines on stderr, check any attempted post on GitHub |
 | Fleet daemon, thread or herdr pane failure | Fleet or herdr, outside this repo | `scripts/deploy-agent-workflow --check` green on that host clears Etabli; fix it in its own repo |
 | Runtime bug in Claude Code, Pi or Codex | the runtime | `scripts/verify-agentic-infra core` green clears Etabli; report it upstream |
 

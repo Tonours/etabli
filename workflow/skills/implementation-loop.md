@@ -124,7 +124,7 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     accepted fix — readiness never rests on checks predating the latest product-flow edit.
     Save verbose check output to a private artifact; capture the command's exit
     code before summarizing counts, failures and the artifact path. Read relevant
-    ranges on demand. Preserve raw machine-consumed data, canonical council
+    ranges on demand. Preserve raw machine-consumed data, canonical
     streams and required review tables; summaries never replace decisive evidence
     or turn a failed command into success. No blanket output-rewriting hook.
     Match actual executed cases to required checks on this patch. Account for

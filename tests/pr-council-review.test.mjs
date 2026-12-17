@@ -1,0 +1,219 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { commentable, parseFindings, reviewPayload } from '../skills/shared/pr-council-review/run.mjs';
+
+const script = fileURLToPath(new URL('../skills/shared/pr-council-review/run.mjs', import.meta.url));
+const root = mkdtempSync(join(tmpdir(), 'pr-review-test-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+const finding = (line, extra = {}) => ({ file: 'lib.js', line, summary: 'Wrong default', failure_scenario: 'empty input', severity: 'important', ...extra });
+const json = (list) => `Reviewed.\n\n\`\`\`json\n${JSON.stringify(list, null, 1)}\n\`\`\`\n`;
+
+// Fake gh and claude: they log every call, so a test can prove that nothing was written.
+const FAKE_GH = `#!/usr/bin/env node
+const fs = require('node:fs');
+const { FIX, HEAD, BASE, SCENE } = process.env;
+const args = process.argv.slice(2);
+fs.appendFileSync(FIX + '/gh.log', args.join(' ') + '\\n');
+if (args[0] === 'repo') console.log('org/repo');
+else if (args[0] === 'pr') {
+  const again = fs.existsSync(FIX + '/claude.log');
+  console.log(JSON.stringify({ state: again && SCENE === 'closed' ? 'MERGED' : 'OPEN', baseRefName: 'main', baseRefOid: BASE,
+    headRefOid: SCENE === 'stale' || (again && SCENE === 'moved') ? BASE : HEAD, title: 'Purpose', body: 'Why it matters', url: 'u' }));
+} else if (SCENE === 'refused') { console.error('HTTP 422'); process.exit(1); }
+else { fs.writeFileSync(FIX + '/post.json', fs.readFileSync(0)); console.log('{"html_url":"https://example.test/review"}'); }
+`;
+const FAKE_CLAUDE = `#!/usr/bin/env node
+const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const { FIX, SCENE, REPLY } = process.env;
+fs.writeFileSync(FIX + '/claude.log', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), lib: fs.readFileSync('lib.js', 'utf8'),
+  rules: ['CLAUDE.md', 'sub/AGENTS.md', '.claude/rules/new.md'].map((name) => fs.existsSync(name) ? fs.readFileSync(name, 'utf8') : null),
+  log: execFileSync('git', ['log', '-1', '--format=%B'], { encoding: 'utf8' }) }));
+if (SCENE === 'hang') setTimeout(() => {}, 60000);
+else {
+  console.log(JSON.stringify({ subtype: SCENE === 'budget' ? 'error_max_budget_usd' : 'success', is_error: false, result: REPLY, total_cost_usd: 0.1,
+    permission_denials: SCENE === 'denied' ? [{ tool_name: 'Bash', tool_input: { command: 'curl x' } }] : [] }));
+  process.exit(SCENE === 'exit' ? 1 : 0);
+}
+`;
+
+function fixture(scene, reply) {
+  const dir = mkdtempSync(join(root, 'case-'));
+  const clone = join(dir, 'clone');
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...args], { cwd, encoding: 'utf8' }).trim();
+  const origin = join(dir, 'origin');
+  mkdirSync(origin);
+  git(origin, 'init', '-q', '-b', 'main');
+  mkdirSync(join(origin, 'sub'));
+  mkdirSync(join(origin, '.claude/rules'), { recursive: true });
+  const commit = (text, rules) => {
+    writeFileSync(join(origin, 'lib.js'), text);
+    if (rules) for (const name of rules) writeFileSync(join(origin, name), text);
+    git(origin, 'add', '-A');
+    git(origin, 'commit', '-q', '-m', 'wip');
+    return git(origin, 'rev-parse', 'HEAD');
+  };
+  const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
+  const BASE = commit(`${lines.join('\n')}\n`, ['CLAUDE.md']);
+  git(origin, 'checkout', '-q', '-b', 'topic');
+  commit('draft\n', ['CLAUDE.md', 'sub/AGENTS.md', '.claude/rules/new.md']);
+  const HEAD = commit(`${['new 1', ...lines.slice(1)].join('\n')}\n`);
+  git(origin, 'update-ref', 'refs/pull/7/head', HEAD);
+  git(origin, 'checkout', '-q', 'main');
+  git(dir, 'clone', '-q', origin, clone);
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, 'tmp'));
+  for (const [name, body] of [['gh', FAKE_GH], ['claude', FAKE_CLAUDE]]) {
+    writeFileSync(join(dir, 'bin', name), body);
+    chmodSync(join(dir, 'bin', name), 0o755);
+  }
+  const env = { ...process.env, FIX: dir, HEAD, BASE, SCENE: scene, REPLY: reply, TMPDIR: join(dir, 'tmp'), PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.test' };
+  delete env.PR_REVIEW_CLAUDE;
+  const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
+  const cleaned = () => {
+    assert.deepEqual(readdirSync(join(dir, 'tmp')), []);
+    assert.equal(git(clone, 'worktree', 'list').split('\n').length, 1);
+  };
+  return { clone, env, read, cleaned, HEAD, BASE };
+}
+
+function review(scene, reply, args = ['7'], env = {}) {
+  const f = fixture(scene, reply);
+  const child = spawnSync(process.execPath, [script, ...args], { cwd: f.clone, env: { ...f.env, ...env }, encoding: 'utf8' });
+  f.cleaned();
+  return { ...f, status: child.status, stderr: child.stderr, outcome: JSON.parse(child.stdout.trim().split('\n').at(-1) || 'null'),
+    post: f.read('post.json') && JSON.parse(f.read('post.json')) };
+}
+
+test('a dry run reports findings and writes nothing', () => {
+  const r = review('ok', json([finding(1)]));
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.outcome, { verdict: 'FINDINGS', findings: 1, head: r.HEAD, review_url: null, cost_usd: 0.1, denied: 0 });
+  assert.doesNotMatch(r.read('gh.log'), /^api/m);
+});
+
+test('claude reviews the whole PR as one commit, with no settings, hooks, web or edits', () => {
+  const r = review('ok', json([]), ['https://github.com/org/repo/pull/7', '--model', 'claude-sonnet-5-5', '--effort', 'high']);
+  const { args, lib, log } = JSON.parse(r.read('claude.log'));
+  assert.equal(args[1], `/code-review high ${r.BASE}...HEAD`);
+  assert.match(lib, /^new 1\nline 2\n/);
+  assert.equal(log.trim(), 'Purpose\n\nWhy it matters');
+  const value = (flag) => args[args.indexOf(flag) + 1];
+  assert.equal(value('--model'), 'claude-sonnet-5-5');
+  assert.equal(value('--setting-sources'), '');
+  assert.equal(value('--settings'), '{"disableAllHooks":true}');
+  assert.equal(value('--allowedTools'), 'Agent,Skill');
+  assert.equal(value('--disallowedTools'), 'WebFetch,WebSearch,Edit,Write,NotebookEdit');
+  assert.ok(args.includes('--strict-mcp-config'));
+});
+
+test('the PR cannot change the rules of its own review', () => {
+  const { read, BASE, clone } = review('ok', json([]));
+  const base = execFileSync('git', ['show', `${BASE}:CLAUDE.md`], { cwd: clone, encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(read('claude.log')).rules, [base, null, null]);
+});
+
+test('--post adds one comment review pinned to the head, never an approval', () => {
+  const r = review('ok', json([finding(1), finding(18), finding(3, { file: 'other.js' })]), ['7', '--post']);
+  assert.equal(r.status, 1);
+  assert.equal(r.outcome.review_url, 'https://example.test/review');
+  assert.equal(r.post.event, 'COMMENT');
+  assert.equal(r.post.commit_id, r.HEAD);
+  assert.deepEqual(r.post.comments.map(({ path, line, side }) => [path, line, side]), [['lib.js', 1, 'RIGHT']]);
+  assert.match(r.post.body, /^3 findings on /);
+  assert.match(r.post.body, /`lib\.js:18`[\s\S]*`other\.js:3`/);
+  assert.equal(r.read('gh.log').match(/^api/gm).length, 1);
+  assert.doesNotMatch(readFileSync(script, 'utf8'), /APPROVE|REQUEST_CHANGES/);
+});
+
+test('a clean review posts nothing', () => {
+  const r = review('ok', json([]), ['7', '--post']);
+  assert.equal(r.status, 0);
+  assert.equal(r.outcome.verdict, 'CLEAN');
+  assert.equal(r.post, '');
+});
+
+for (const [scene, reply, error] of [
+  ['moved', json([finding(1)]), /moved or closed/],
+  ['closed', json([finding(1)]), /moved or closed/],
+  ['stale', json([finding(1)]), /GitHub says/],
+  ['ok', 'Looks good to me.', /cannot read/],
+  ['budget', json([]), /without a complete result/],
+  ['exit', json([]), /without a complete result/],
+]) {
+  test(`${scene} / ${String(error)} is INCOMPLETE and posts nothing`, () => {
+    const r = review(scene, reply, ['7', '--post']);
+    assert.equal(r.status, 4);
+    assert.equal(r.outcome.verdict, 'INCOMPLETE');
+    assert.match(r.outcome.error, error);
+    assert.equal(r.outcome.review_url, null);
+    assert.doesNotMatch(r.read('gh.log'), /^api/m);
+  });
+}
+
+test('a failed write is INCOMPLETE, tried once, and asks for a manual check', () => {
+  const r = review('refused', json([finding(1)]), ['7', '--post']);
+  assert.equal(r.status, 4);
+  assert.match(r.outcome.review_url, /^unknown/);
+  assert.equal(r.read('gh.log').match(/^api/gm).length, 1);
+});
+
+test('denied calls are counted and shown', () => {
+  const r = review('denied', json([]));
+  assert.equal(r.outcome.denied, 1);
+  assert.match(r.stderr, /denied: Bash .*curl x/);
+});
+
+test('a timeout ends INCOMPLETE and cleans up', () => {
+  const r = review('hang', '', ['7'], { PR_REVIEW_TIMEOUT_MS: '1500' });
+  assert.equal(r.status, 4);
+  assert.match(r.outcome.error, /interrupted or timed out/);
+});
+
+test('SIGTERM stops claude and cleans up', async () => {
+  const f = fixture('hang', '');
+  const child = spawn(process.execPath, [script, '7'], { cwd: f.clone, env: f.env, stdio: ['ignore', 'pipe', 'ignore'] });
+  let out = '';
+  child.stdout.on('data', (chunk) => (out += chunk));
+  const closed = new Promise((resolve) => child.on('close', resolve));
+  for (let i = 0; i < 200 && !f.read('claude.log'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  child.kill('SIGTERM');
+  assert.equal(await closed, 4);
+  assert.equal(JSON.parse(out).verdict, 'INCOMPLETE');
+  f.cleaned();
+});
+
+test('bad arguments exit 2 without any call', () => {
+  for (const args of [[], ['x'], ['7', '--approve'], ['7', 'org'], ['7', '--effort', 'huge'], ['7', '--model'], ['https://github.com/a/b/pull/7', 'c/d']]) {
+    const child = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { PATH: '/nonexistent' } });
+    assert.equal(child.status, 2, args.join(' '));
+    assert.match(child.stderr, /^usage:/);
+  }
+});
+
+test('both /code-review formats are read, anything else is not', () => {
+  const text = '2 findings (1 important, 1 nit)\n\n1. 🔴 Important `a/b.rs:12`: First.\nMore on it.\n\n2. 🟡 Nit `c.rs:3-5`: Second.';
+  assert.deepEqual(parseFindings(text), [
+    { file: 'a/b.rs', line: 12, severity: 'important', text: 'First.\nMore on it.' },
+    { file: 'c.rs', line: 3, severity: 'nit', text: 'Second.' },
+  ]);
+  assert.equal(parseFindings(json([finding(1)]))[0].text, 'Wrong default\n\nFailure scenario: empty input');
+  assert.deepEqual(parseFindings('[]'), []);
+  assert.deepEqual(parseFindings('No findings.'), []);
+  for (const bad of ['', 'All good', text.replace('2 findings', '3 findings'), '```json\n[{"file":1}]\n```', '```json\n{\n```']) assert.equal(parseFindings(bad), null, bad);
+});
+
+test('only new-side diff lines take an inline comment, and @names notify nobody', () => {
+  const diff = 'diff --git a/a b.js b/a b.js\n--- a/a b.js\t\n+++ b/a b.js\t\n@@ -1,2 +4,2 @@\n x\n++++ b/fake\n@@ -9 +9,0 @@\n-y\ndiff --git a/gone b/gone\n--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-z';
+  assert.deepEqual([...commentable(diff)], ['a b.js:4', 'a b.js:5']);
+  const { body, comments } = reviewPayload([{ file: 'a b.js', line: 4, severity: 'nit', text: 'ask @someone' }], 'a'.repeat(40), commentable(diff));
+  assert.equal(body, '1 finding on aaaaaaaa.');
+  assert.equal(comments[0].body, '**Nit**: ask @​someone');
+});

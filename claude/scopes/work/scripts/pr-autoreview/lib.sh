@@ -13,39 +13,15 @@ CLAUDE_PASS_CLAUDEAI_MCP=false
 AUTO_PROFILE=(--permission-mode auto --permission-prompts none)
 LEAN_DENY='Workflow,ListAgents,ShareOnboardingGuide,Agent(Explore),Agent(Plan),Agent(statusline-setup)'
 READ_ONLY_PROFILE=("${AUTO_PROFILE[@]}" "--disallowedTools=Edit,Write,NotebookEdit,$LEAN_DENY")
-ISOLATED_SETTINGS=(--settings '{"disableAllHooks":true}' --strict-mcp-config --setting-sources project,local)
 USAGE_TARGET="${USAGE_TARGET:-}"
 export GIT_TERMINAL_PROMPT=0
 . "$(dirname "${BASH_SOURCE[0]}")/../claude-bin.sh"
-CLAUDE="${PR_COUNCIL_CLAUDE:-$CLAUDE}"
-AUTHOR_CONFIG_PATHS=(CLAUDE.md CLAUDE.local.md AGENTS.md AGENTS.override.md .mcp.json .claude .codex ':(glob)**/CLAUDE.md' ':(glob)**/CLAUDE.local.md' ':(glob)**/AGENTS.md' ':(glob)**/AGENTS.override.md' ':(glob)**/.claude/**' ':(glob)**/.codex/**')
+CLAUDE="${PR_REVIEW_CLAUDE:-$CLAUDE}"
 
 render_template() {
   local file="$1"
   shift
   env "${@/#/T_}" perl -0pe 's/\{\{(\w+)\}\}/exists $ENV{"T_$1"} ? $ENV{"T_$1"} : $&/ge' "$file"
-}
-
-# Reset every agent config file (CLAUDE.md, AGENTS.md and their local/override variants, .claude, .codex, .mcp.json) in the
-# worktree to its version in the trusted commit (default: the staged base), wherever in
-# the PR history it was changed. Paths stay staged against the base so the review diff
-# does not show them.
-neutralize_author_config() {
-  local tree="$1" base="$2" trusted="${3:-$2}" path count=0
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    if git -C "$tree" cat-file -e "$trusted:$path" 2>/dev/null; then
-      git -C "$tree" checkout -q "$trusted" -- "$path"
-    else
-      git -C "$tree" rm -q -f --ignore-unmatch -- "$path" >/dev/null
-      rm -f -- "$tree/$path"
-    fi
-    count=$((count + 1))
-  done < <(git -C "$tree" diff --name-only "$trusted" -- "${AUTHOR_CONFIG_PATHS[@]}")
-  if [ "$trusted" != "$base" ]; then
-    git -C "$tree" reset -q "$base" -- "${AUTHOR_CONFIG_PATHS[@]}" >/dev/null 2>&1
-  fi
-  [ "$count" -eq 0 ] || echo "=== $count agent config files changed by the PR were reset to the base version and are not reviewed"
 }
 
 extract_result() {
@@ -114,8 +90,8 @@ usage_line() {
     ] | join(" | "))' "$1" 2>/dev/null
 }
 
-# $1 session JSON, $2 the pass's exit code: a denied pass always vetoes the
-# council; an unverified one only when its report is used (exit 0).
+# $1 session JSON, $2 the pass's exit code: a denied pass is always vetoed;
+# an unverified one only when its report is used (exit 0).
 denial_veto() {
   local rc=0
   check_denials "$1" || rc=$?
@@ -139,99 +115,6 @@ record_timing() {
   { mkdir -p "$(dirname "$PR_REVIEW_USAGE_LOG")" &&
     printf '%s\t%s\t%s\n' "$(date '+%F %T')" "$USAGE_TARGET" "${line#=== }" >>"$PR_REVIEW_USAGE_LOG";
   } 2>/dev/null || :
-}
-
-# The checkout root; a clone flagged core.bare=true keeps its files beside .git,
-# and a true bare repository is its own root.
-repo_root() {
-  local dir
-  dir="$(git rev-parse --show-toplevel 2>/dev/null)" && { printf '%s\n' "$dir"; return; }
-  dir="$(git rev-parse --absolute-git-dir)" || return 1
-  printf '%s\n' "${dir%/.git}"
-}
-
-# Fingerprint a recorded review reuses: modes and blob ids of every change from the repo
-# root, sorted, so diff settings and the caller's directory do not move it. Plain file
-# additions under docs/plan/ (the plan archive, committed after the review) are left out;
-# edits count. A git failure or an empty diff prints nothing and returns 1.
-reuse_patch_sha() {
-  local raw root
-  root="$(repo_root)" || return 1
-  raw="$(git -C "$root" -c core.quotePath=false diff --raw --no-abbrev \
-    --no-renames --no-relative --ignore-submodules=none "$1" "$2")" || return 1
-  raw="$(printf '%s\n' "$raw" | { grep -Ev $'^:000000 100644 0+ [0-9a-f]+ A\tdocs/plan/' || :; } | LC_ALL=C sort)"
-  [ -n "$raw" ] || return 1
-  printf '%s\n' "$raw" | shasum -a 256 | cut -d' ' -f1
-}
-# Private opt-in receipts are local to this checkout and survive archive-only commits.
-# read validates one opened snapshot and emits the legacy header + exact report bytes.
-auto_review_receipt() {
-  local root
-  root="$(repo_root)" || return 1
-  node - "$1" "$root" "$2" "$3" "${4:-}" <<'NODE'
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const [action, root, base, patch, reportFile] = process.argv.slice(2);
-let temp;
-try {
-  const repo = fs.realpathSync(root);
-  const dir = path.join(fs.realpathSync(process.env.HOME), '.pr-council-reuse');
-  if (action === 'write') {
-    try { fs.mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-  }
-  const privateEntry = (stat) => stat.uid === process.getuid() && (stat.mode & 0o077) === 0;
-  const directory = fs.lstatSync(dir);
-  if (!directory.isDirectory() || !privateEntry(directory)) throw new Error('unsafe receipt directory');
-  const key = crypto.createHash('sha256').update(repo).digest('hex');
-  const file = path.join(dir, `${key}-${base}-${patch}.json`);
-  if (action === 'write') {
-    const report = fs.readFileSync(reportFile);
-    if (!report.length) throw new Error('empty review report');
-    const data = { version: 1, eligible: true, repo, base, patch, createdAt: Math.floor(Date.now() / 1000), report: report.toString('base64') };
-    temp = path.join(dir, `.record-${crypto.randomBytes(12).toString('hex')}`);
-    fs.writeFileSync(temp, JSON.stringify(data) + '\n', { mode: 0o600, flag: 'wx' });
-    fs.renameSync(temp, file);
-    temp = undefined;
-    process.stdout.write(file + '\n');
-  } else {
-    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    let data;
-    try {
-      const stat = fs.fstatSync(fd);
-      if (!stat.isFile() || !privateEntry(stat)) throw new Error('unsafe receipt file');
-      data = JSON.parse(fs.readFileSync(fd, 'utf8'));
-    } finally { fs.closeSync(fd); }
-    const now = Math.floor(Date.now() / 1000);
-    if (data.version !== 1 || data.eligible !== true || data.repo !== repo || data.base !== base || data.patch !== patch ||
-        !Number.isSafeInteger(data.createdAt) || data.createdAt > now || now - data.createdAt > 3600 ||
-        typeof data.report !== 'string' || !data.report.length) throw new Error('ineligible receipt');
-    const report = Buffer.from(data.report, 'base64');
-    if (!report.length || report.toString('base64') !== data.report) throw new Error('invalid report bytes');
-    process.stdout.write(`patch-sha256: ${patch}\n`);
-    process.stdout.write(report);
-  }
-} catch (e) {
-  if (temp) { try { fs.unlinkSync(temp); } catch {} }
-  if (action === 'write') console.error('no record: private receipt unavailable; use an explicit output file (' + e.message + ')');
-  process.exitCode = 1;
-}
-NODE
-}
-
-pid_tree() {
-  local child
-  echo "$1"
-  for child in $(pgrep -P "$1" 2>/dev/null); do
-    pid_tree "$child"
-  done
-}
-
-kill_tree() {
-  local signal="${2:-TERM}" member
-  for member in $(pid_tree "$1"); do
-    kill "-$signal" -- "-$member" 2>/dev/null || kill "-$signal" "$member" 2>/dev/null
-  done
 }
 
 stop_group() {

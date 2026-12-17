@@ -24,7 +24,7 @@
     "shared/plan-implement": {
       "source": "local",
       "sourceType": "repo",
-      "computedHash": "9504e8db285e0ecce253532e21f8419e67ce6e4ec34b4f8bbe7367ed12737fdd"
+      "computedHash": "f7632404d90e7e43104f219201114828b525e349e8c6c5e2b54397efc0b6e272"
     },
     "shared/adversary": {
       "source": "local",
@@ -71,11 +71,6 @@
       "sourceType": "repo",
       "computedHash": "b4a875f92fabe3ec82e7abd59cca68e9cd0cfab5993f5fe8858603ecf0a79471"
     },
-    "work/pr-council-review": {
-      "source": "local",
-      "sourceType": "repo",
-      "computedHash": "fcd653236a2e11ddeb8801b92cc093b7603f96999083852a209effb6a3c25b07"
-    },
     "security-audit": {
       "source": "local",
       "sourceType": "repo",
@@ -85,6 +80,11 @@
       "source": "local",
       "sourceType": "repo",
       "computedHash": "216fc5e041c3215875b3f33540afcc29dd536987ee9e64d1fd8fb8a4fc579166"
+    },
+    "shared/pr-council-review": {
+      "source": "local",
+      "sourceType": "repo",
+      "computedHash": "e4bc48be7e3c51786b45359aeca361e7038cefac28e4593abbba2e720fa8ac9a"
     }
   }
 }

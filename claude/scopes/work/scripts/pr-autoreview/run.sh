@@ -21,7 +21,7 @@ MODEL="${PR_AUTOREVIEW_MODEL:-sonnet}"
 EFFORT="${PR_AUTOREVIEW_EFFORT:-low}"
 
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-. "$HERE/../pr-council-review/lib.sh"
+. "$HERE/lib.sh"
 
 mkdir -p "$STATE_DIR" "$LOCKS" "$(dirname "$LOG")"
 exec >>"$LOG" 2>&1
