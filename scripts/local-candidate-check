@@ -257,13 +257,16 @@ async function check(argv) {
   const repo = resolve(opts.repo);
   const out = resolve(opts.out);
   const contractPath = resolve(opts.contract);
+  const holdoutPath = resolve(opts.holdout);
   if (existsSync(out)) fail(`--out must not exist: ${out}`);
-  if (!existsSync(contractPath)) fail(`--contract not found: ${contractPath}`);
-  const contract = readFileSync(contractPath);
   const mode = opts.diagnostic ? "diagnostic" : "parent";
   refuseUnsafeConfig(repo);
   outsideCheckout(out, repo, "--out");
   outsideCheckout(tmpdir(), repo, "TMPDIR");
+  outsideCheckout(holdoutPath, repo, "--holdout");
+  outsideCheckout(contractPath, repo, "--contract");
+  if (!existsSync(contractPath)) fail(`--contract not found: ${contractPath}`);
+  const contract = readFileSync(contractPath);
   const base = resolveCommit(repo, opts.base);
   const scratch = mkdtempSync(join(tmpdir(), "local-candidate-check-"));
   cleanup.add(scratch);

@@ -505,6 +505,33 @@ describe("local-candidate-check", () => {
       assert.equal(existsSync(log), false);
     });
 
+    test("refuses --holdout or --contract inside any checkout, directly or via symlink", () => {
+      write("lib.sh", GOOD);
+      const workerHoldout = join(worker, "holdout.sh");
+      const parentHoldout = join(parent, "holdout.sh");
+      copyFileSync(holdout, workerHoldout);
+      copyFileSync(holdout, parentHoldout);
+      const linkedHoldout = join(dir, "linked-holdout.sh");
+      symlinkSync(workerHoldout, linkedHoldout);
+      for (const candidate of [workerHoldout, parentHoldout, linkedHoldout]) {
+        const result = check({ holdout: candidate, "holdout-sha256": sha(holdout) });
+        assert.equal(result.status, 2, `${candidate}: ${result.stdout}${result.stderr}`);
+        assert.match(result.stderr, /--holdout must live outside the checkout/);
+      }
+      const workerContract = join(worker, "contract.md");
+      const parentContract = join(parent, "contract.md");
+      copyFileSync(join(dir, "contract.md"), workerContract);
+      copyFileSync(join(dir, "contract.md"), parentContract);
+      const linkedContract = join(dir, "linked-contract.md");
+      symlinkSync(parentContract, linkedContract);
+      for (const candidate of [workerContract, parentContract, linkedContract]) {
+        const result = check({ contract: candidate });
+        assert.equal(result.status, 2, `${candidate}: ${result.stdout}${result.stderr}`);
+        assert.match(result.stderr, /--contract must live outside the checkout/);
+      }
+      assert.equal(existsSync(log), false);
+    });
+
     test("does not wait for a background process that keeps the log open", () => {
       write("lib.sh", GOOD);
       const result = check({ verify: "sleep 20 & sh check.sh" });
