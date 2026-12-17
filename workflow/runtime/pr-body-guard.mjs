@@ -16,7 +16,7 @@ const CD = /(?:^|[;&|(){}\n])[ \t]*cd[ \t]+([^\s;&|()]+)/g;
 const OUR_HEADINGS = ["## What", "## Why", "## How to test"];
 const ATTRIBUTION = /claude-session:|generated with|co-authored-by:|claude\.ai\/code/i;
 const MODELS =
-	"chatgpt|gpt(?:-?\\d\\w*)?|openai|codex|glm(?:[-_.]?\\d[\\w.]*)?|zai|z\\.ai|zhipu|gemini|deepseek(?:[-_.]?(?:v|r)?\\d[\\w.]*)?|mistral(?:[-_.]?\\d[\\w.]*)?|grok|qwen(?:[-_.]?\\d[\\w.]*)?|llama(?:[-_.]?\\d[\\w.]*)?|gemma(?:[-_.]?\\d[\\w.]*)?|kimi|basalt[-_ ]?local|clef[-_ ]?local|d1[-_ ]?2b|liquid[-_ ]?ai|lfm[-_.]?\\d[\\w.]*(?:[-_]d\\d+)?|llama[-_.]?cpp|local[-_ ]?mlx";
+	"chatgpt|gpt(?:-?\\d\\w*)?|openai|codex|glm(?:[-_.]?\\d[\\w.]*)?|zai|z\\.ai|zhipu|gemini(?:[-_.]?\\d[\\w.]*)?|deepseek(?:[-_.]?(?:v|r)?\\d[\\w.]*)?|mistral(?:[-_.]?\\d[\\w.]*)?|grok(?:[-_.]?\\d[\\w.]*)?|qwen(?:[-_.]?\\d[\\w.]*)?|llama(?:[-_.]?\\d[\\w.]*)?|gemma(?:[-_.]?\\d[\\w.]*)?|kimi(?:[-_.]?\\d[\\w.]*)?|basalt[-_.\\s]?local|clef[-_.\\s]?local|d1[-_.\\s]?2b|liquid[-_.\\s]?ai|lfm[-_.]?\\d[\\w.]*(?:[-_]d\\d+)?|llama[-_.]?cpp|local[-_.\\s]?mlx";
 const COMMIT_ATTRIBUTION = new RegExp(
 	`^\\s*(?:claude-session|co-authored-by)\\s*:|generated (?:with|by)\\b[^\\n]*(?<![A-Za-z0-9])(?:${MODELS}|claude|copilot|windsurf|tabnine)(?![A-Za-z0-9])|claude\\.ai\\/code`,
 	"im",

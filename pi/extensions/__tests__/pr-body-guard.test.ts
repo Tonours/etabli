@@ -489,12 +489,14 @@ describe("non-Claude model names in work-org repos", () => {
 			expect(decide("git commit -m 'fix: x\n\n~~~\ngpt\n~~~'", work)).toBeNull();
 			for (const name of [
 				"Gemini",
+				"gemini4",
 				"DeepSeek",
 				"deepseekv3",
 				"deepseek-r1",
 				"Mistral",
 				"mistral7b",
 				"Grok",
+				"grok4",
 				"glm4",
 				"Qwen",
 				"qwen4",
@@ -516,9 +518,11 @@ describe("non-Claude model names in work-org repos", () => {
 				"gemma3n",
 				"gemma4",
 				"Kimi",
+				"kimi2",
 				"gpt4o",
 				"basalt-local",
 				"basalt_local",
+				"basalt.local",
 				"BASALT_LOCAL_URL",
 				"clef-local",
 				"clef_local",
@@ -527,6 +531,7 @@ describe("non-Claude model names in work-org repos", () => {
 				"LiquidAI",
 				"Liquid AI",
 				"liquid-ai",
+				"liquid.ai",
 				"lfm3",
 				"lfm-3",
 				"lfm3b",
@@ -541,6 +546,9 @@ describe("non-Claude model names in work-org repos", () => {
 				writeFileSync(prFile, GOOD.replace("- loops", `- loops tuned for ${name}`));
 				expect(decide(`gh pr create --body-file ${prFile}`, work)).not.toBeNull();
 			}
+			const wrappedPrFile = join(work, "pr-wrapped-body.md");
+			writeFileSync(wrappedPrFile, GOOD.replace("- loops", "- loops tuned for Liquid\nAI"));
+			expect(decide(`gh pr create --body-file ${wrappedPrFile}`, work)).not.toBeNull();
 			for (const allowed of ["liquid layout", "liquid_layout", "clef symbol", "basalt rock", "my_basalt_rock"]) {
 				expect(decide(`git commit -m 'fix: adjust ${allowed}'`, work)).toBeNull();
 				const prFile = join(work, "pr-allowed-body.md");
