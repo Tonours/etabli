@@ -85,7 +85,7 @@ PI_SLICE_EXIT="$EXIT_DIR/exit.json" \
   - Une fois armée, `session_start`, `before_agent_start`, `model_select` et compaction ne réinitialisent jamais `turns` ni `stop`, et un changement de modèle ne désarme pas la garde.
   - À l'arrêt, écriture atomique/exclusive (`flag: "wx"`) de `PI_SLICE_EXIT` :
     ```json
-    {"protocol":"pi-slice-exit/1","slice":"S2","trigger":"SLICE_BUDGET","turns":13,"elapsedMs":42180}
+    {"protocol":"pi-slice-exit/1","slice":"S2","trigger":"SLICE_BUDGET","turns":13,"pid":42123,"startedAt":"2026-12-17T20:00:00.000Z","elapsedMs":42180}
     ```
   - En TUI (`ctx.hasUI`), affiche `ctx.ui.setStatus("slice", "S2 7/12")` et conserve le `notify` sans deadline murale.
 
@@ -94,10 +94,11 @@ PI_SLICE_EXIT="$EXIT_DIR/exit.json" \
 | Verdict `local-candidate-check` | `exit.json` | Sortie lanceur / T3 | Action parent |
 | --- | --- | --- | --- |
 | `accept` | (indifférent) | (indifférent) | `integrate` |
-| `reject` | `trigger = T` | — | Escalade `sota-advise` avec trigger `T` |
-| `reject` | absent | exit `124`/`143` ou T3 `task_cancel` deadline | `SLICE_BUDGET kind=seconds` → `sota-advise` |
-| `reject` | absent | exit `0` | Chemin de rejet (`orchestration.md:179-183`) |
-| (aucun signal terminal) | — | — | `blocked` (`orchestration.md:159-162`) |
+| `reject` | `trigger = T` (`pid` vérifié) | — | Escalade `sota-advise` avec trigger `T` |
+| `reject` | absent | exit `124`/`137`/`143` ou T3 `task_cancel` deadline | `SLICE_BUDGET kind=seconds` → `sota-advise` |
+| `reject` | absent | exit `0` | Chemin de rejet (`orchestration.md:190-194`) |
+| `reject` | absent | autre sortie non nulle | `blocked` |
+| (aucun signal terminal) | — | — | `blocked` (`orchestration.md:160-167`) |
 
 > **Point ouvert T3 (`unknown`)** : vérifier si `delegate_task` propage des variables d'environnement personnalisées au processus Pi enfant. Si non, la voie T3 conserve le deadline externe (`task_cancel`), tandis que Pi standalone bénéficie des deux plafonds (`turns` + `seconds`).
 

@@ -162,9 +162,10 @@ use).
   (`~/.pi/scripts/local-candidate-check` or the Etabli checkout), never the
   worker's copy, once a terminal signal exists: a T3 structured terminal state
   (§ Task State), reached directly or after `task_cancel` (a pending cancel
-  is not terminal); for standalone Pi, the recorded handoff and an
-  exited Pi process, or a launcher-observed `timeout` termination
-  (`124`/`137`/`143`) with a recoverable worker checkout. Without one the slice is `blocked`. The check freezes one tree, so
+  is not terminal); for standalone Pi, an exited Pi process with a recoverable
+  worker checkout plus any of: the recorded handoff, a valid `PI_SLICE_EXIT`
+  (`pi-slice-exit/1`, matching the launched Pi `pid`), or a launcher-observed
+  `timeout` termination (`124`/`137`/`143`). Without one the slice is `blocked`. The check freezes one tree, so
   late writes cannot enter it, and rejects an out-of-slice path, a gitlink
   anywhere in the tree, a symlink leaving the tree, a red Verify or a red,
   missing or altered Holdout. The worker's report and exit code never accept
@@ -224,7 +225,7 @@ use).
   `SLICE_BUDGET`, which may occur after a green `Verify`), the parent always
   runs `local-candidate-check check` first:
   - `check` = `accept` → `integrate` (regardless of `exit.json`);
-  - `check` = `reject` + `exit.json` has `trigger=T` → `sota-advise` with `T`;
+  - `check` = `reject` + valid `exit.json` (`pid` matches the launched Pi process) has `trigger=T` → `sota-advise` with `T` (treat a mismatched `pid` as absent);
   - `check` = `reject` + no `exit.json` + launcher exit `124`/`137`/`143` or T3
     `task_cancel` at deadline → `SLICE_BUDGET kind=seconds` → `sota-advise`;
   - `check` = `reject` + no `exit.json` + exit `0` → rejection path above;
