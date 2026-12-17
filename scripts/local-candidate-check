@@ -246,8 +246,9 @@ function runPhase(label, command, args, scratch, logPath) {
   });
 }
 
-function canonicalExisting(path) {
-  return existsSync(path) ? realpathSync.native(path) : real(path);
+function resolveExternal(path) {
+  if (existsSync(path)) return { exists: true, path: realpathSync.native(path) };
+  return { exists: false, path: real(path) };
 }
 
 function repoWorktreeTops(repo) {
@@ -386,8 +387,10 @@ async function check(argv) {
   if (!/^[0-9a-f]{64}$/.test(opts["holdout-sha256"])) fail("--holdout-sha256 must be 64 lowercase hex characters");
   const repo = resolve(opts.repo);
   const out = resolve(opts.out);
-  const contractPath = canonicalExisting(opts.contract);
-  const holdoutPath = canonicalExisting(opts.holdout);
+  const contractRef = resolveExternal(opts.contract);
+  const holdoutRef = resolveExternal(opts.holdout);
+  const contractPath = contractRef.path;
+  const holdoutPath = holdoutRef.path;
   if (existsSync(out)) fail(`--out must not exist: ${out}`);
   const mode = opts.diagnostic ? "diagnostic" : "parent";
   refuseUnsafeConfig(repo);
@@ -398,7 +401,7 @@ async function check(argv) {
   const ignoreCase = git(repo, ["config", "--bool", "--get", "core.ignoreCase"], { allowFail: true }).out?.trim() === "true";
   const fold = ignoreCase ? (path) => path.normalize("NFC").toLowerCase() : (path) => path;
   const depsDirs = parseDepsDirs(opts["deps-dir"], repo, opts.file, out, fold);
-  if (!existsSync(contractPath)) fail(`--contract not found: ${contractPath}`);
+  if (!contractRef.exists) fail(`--contract not found: ${opts.contract}`);
   const contract = readFileSync(contractPath);
   const base = resolveCommit(repo, opts.base);
   const scratch = mkdtempSync(join(tmpdir(), "local-candidate-check-"));
@@ -410,7 +413,7 @@ async function check(argv) {
     // Private Holdout copy, hash-checked before any check runs; only the copy runs.
     const holdoutCopy = join(scratch, "holdout");
     let holdoutSha256 = null;
-    if (!existsSync(holdoutPath)) reasons.push("holdout-missing");
+    if (!holdoutRef.exists) reasons.push("holdout-missing");
     else {
       copyFileSync(holdoutPath, holdoutCopy);
       chmodSync(holdoutCopy, 0o700);

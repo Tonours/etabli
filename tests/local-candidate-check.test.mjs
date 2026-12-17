@@ -534,6 +534,14 @@ describe("local-candidate-check", () => {
         assert.equal(result.status, 2, `${candidate}: ${result.stdout}${result.stderr}`);
         assert.match(result.stderr, /--contract must live outside the checkout/);
       }
+      const missingTraversalHoldout = `${join(dir, "missing-dir")}/../holdout.sh`;
+      const missingHoldoutRes = check({ holdout: missingTraversalHoldout, "holdout-sha256": sha(holdout) });
+      assert.equal(missingHoldoutRes.status, 1, missingHoldoutRes.stdout + missingHoldoutRes.stderr);
+      assert.ok(missingHoldoutRes.record.reasons.includes("holdout-missing"), missingHoldoutRes.record.reasons.join("; "));
+      assert.equal(missingHoldoutRes.record.holdout.exit, "not run");
+      const missingContractRes = check({ contract: `${join(dir, "missing-dir")}/../contract.md` });
+      assert.equal(missingContractRes.status, 2, missingContractRes.stdout + missingContractRes.stderr);
+      assert.match(missingContractRes.stderr, /--contract not found/);
       assert.equal(existsSync(log), false);
     });
 
