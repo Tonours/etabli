@@ -228,7 +228,9 @@ use).
   - `check` = `reject` + valid `exit.json` (`pid` matches the launched Pi process) has `trigger=T` → `sota-advise` with `T` (treat a mismatched `pid` as absent);
   - `check` = `reject` + no `exit.json` + launcher exit `124`/`137`/`143` or T3
     `task_cancel` at deadline → `SLICE_BUDGET kind=seconds` → `sota-advise`;
-  - `check` = `reject` + no `exit.json` + recorded handoff + exit `0` → rejection path above;
+  - `check` = `reject` + no `exit.json` + (T3 structured terminal state other
+    than deadline `task_cancel`, or standalone Pi recorded handoff + exit `0`) →
+    rejection path above;
   - `check` = `reject` + no `exit.json` + recorded handoff + other non-zero exit → `blocked`;
   - no terminal signal → `blocked`.
 - **Escalation packet**: compact input containing `Goal`/`AC`/`Slice`,
