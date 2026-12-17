@@ -228,8 +228,8 @@ use).
   - `check` = `reject` + valid `exit.json` (`pid` matches the launched Pi process) has `trigger=T` → `sota-advise` with `T` (treat a mismatched `pid` as absent);
   - `check` = `reject` + no `exit.json` + launcher exit `124`/`137`/`143` or T3
     `task_cancel` at deadline → `SLICE_BUDGET kind=seconds` → `sota-advise`;
-  - `check` = `reject` + no `exit.json` + exit `0` → rejection path above;
-  - `check` = `reject` + no `exit.json` + other non-zero exit → `blocked`;
+  - `check` = `reject` + no `exit.json` + recorded handoff + exit `0` → rejection path above;
+  - `check` = `reject` + no `exit.json` + recorded handoff + other non-zero exit → `blocked`;
   - no terminal signal → `blocked`.
 - **Escalation packet**: compact input containing `Goal`/`AC`/`Slice`,
   `Trigger` code, live `git diff` + decisive `file:line`, failing command +
@@ -271,10 +271,12 @@ use).
   (log only the verdict and cited `file:line`, never raw secret-bearing
   excerpts).
 - **Work-org confidentiality**: per shared agent rules, work-org PRs,
-  commits, Linear tickets and review comments never name `qwen`, `qwen4`,
-  `qwen4-local`, `qwen3.6`, `llama`, `llama3`, `gemma`, `gemma4`,
-  `basalt-local`, `clef-local`, `d1-2b`, `LiquidAI`, `Liquid AI`, `lfm3`,
-  `lfm3-d1`, `llamacpp`, `local-mlx` or their separator/version variants.
+  commits, Linear tickets and review comments never name non-Claude model
+  families (`gpt`, `openai`, `codex`, `glm`, `deepseek`, `mistral`, `gemini`,
+  `grok`, `kimi`, `qwen`, `qwen4`, `qwen4-local`, `qwen3.6`, `llama`, `llama3`,
+  `gemma`, `gemma4`) or local stack providers (`basalt-local`, `clef-local`,
+  `d1-2b`, `LiquidAI`, `Liquid AI`, `lfm3`, `lfm3-d1`, `llamacpp`, `local-mlx`)
+  or their separator/version variants.
 
 ## Runtime Notes
 
