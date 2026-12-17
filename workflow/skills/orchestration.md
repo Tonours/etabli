@@ -163,7 +163,8 @@ use).
   worker's copy, once a terminal signal exists: a T3 structured terminal state
   (§ Task State), reached directly or after `task_cancel` (a pending cancel
   is not terminal); for standalone Pi, the recorded handoff and an
-  exited Pi process. Without one the slice is `blocked`. The check freezes one tree, so
+  exited Pi process, or a launcher-observed `timeout` termination
+  (`124`/`137`/`143`) with a recoverable worker checkout. Without one the slice is `blocked`. The check freezes one tree, so
   late writes cannot enter it, and rejects an out-of-slice path, a gitlink
   anywhere in the tree, a symlink leaving the tree, a red Verify or a red,
   missing or altered Holdout. The worker's report and exit code never accept
@@ -224,9 +225,10 @@ use).
   runs `local-candidate-check check` first:
   - `check` = `accept` → `integrate` (regardless of `exit.json`);
   - `check` = `reject` + `exit.json` has `trigger=T` → `sota-advise` with `T`;
-  - `check` = `reject` + no `exit.json` + launcher exit `124`/`143` or T3
+  - `check` = `reject` + no `exit.json` + launcher exit `124`/`137`/`143` or T3
     `task_cancel` at deadline → `SLICE_BUDGET kind=seconds` → `sota-advise`;
   - `check` = `reject` + no `exit.json` + exit `0` → rejection path above;
+  - `check` = `reject` + no `exit.json` + other non-zero exit → `blocked`;
   - no terminal signal → `blocked`.
 - **Escalation packet**: compact input containing `Goal`/`AC`/`Slice`,
   `Trigger` code, live `git diff` + decisive `file:line`, failing command +
@@ -268,9 +270,10 @@ use).
   (log only the verdict and cited `file:line`, never raw secret-bearing
   excerpts).
 - **Work-org confidentiality**: per shared agent rules, work-org PRs,
-  commits, Linear tickets and review comments never name `qwen` (or versioned
-  `qwen4`), `llama`, `gemma`, `basalt-local`, `clef-local`, `d1-2b`,
-  `liquidai`, `lfm3`, `llamacpp` or `local-mlx`.
+  commits, Linear tickets and review comments never name `qwen`, `qwen4`,
+  `qwen4-local`, `qwen3.6`, `llama`, `llama3`, `gemma`, `gemma4`,
+  `basalt-local`, `clef-local`, `d1-2b`, `LiquidAI`, `Liquid AI`, `lfm3`,
+  `lfm3-d1`, `llamacpp`, `local-mlx` or their separator/version variants.
 
 ## Runtime Notes
 
