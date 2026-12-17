@@ -136,7 +136,11 @@ Bounded hybrid slices must state at most 3 files with `file:line` entries, one e
 A `qwen4-local` slice also states a slice id, `Inputs`, `Frozen`, `Forbidden`,
 `Stop if` and a parent-held `Holdout` (path + sha256), as in
 `workflow/skills/plan-loop.md` step 4. Scouts run qwen4 at thinking `low`,
-never `off` (`off` loops on hard questions).
+never `off` (`off` loops on hard questions). When the user opts into scouting,
+up to 2–3 independent read-only scouts may run in parallel against a detached
+`HEAD` worktree (keeping the parent checkout untouched, leaving uncommitted
+parent edits parent-only, and reserving 1 of 4 local slots for interactive
+use).
 
 - **Threat model**: a model that takes shortcuts to report done, not an
   attacker. Code under the same account can defeat any same-account check;
