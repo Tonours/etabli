@@ -165,9 +165,15 @@ never `off` (`off` loops on hard questions).
   missing or altered Holdout. The worker's report and exit code never accept
   a candidate. A path with any `filter` attribute (e.g. Git LFS, even with a
   global driver), a symlink leaving the tree at the base, or a non-UTF-8 path
-  is refused, never accepted, and the slice goes `Owner: sota`; submodules are rejected, not checked. Records, `--out` and the registry live outside
+  is refused, never accepted, and the slice goes `Owner: sota`; submodules are rejected, not checked. Records, `--out`, `--holdout`, `--contract`, `--deps-dir` sources and the registry live outside
   every checkout; the script refuses them inside the checked or parent
-  checkout.
+  checkout. For repos whose checks need untracked dependencies (e.g.
+  `node_modules`), pass `--deps-dir <parent-store>:<rel-target>`: the script
+  refuses any store inside a checkout or containing absolute/escaping symlinks
+  (workspace-monorepo relative links leaving the store are unsupported), then
+  copies the store independently into each materialized phase after freezing
+  the candidate tree so Holdout, Verify and the store share no directory path
+  and dependencies never enter `candidate.patch` or `record.tree`.
 - **Integrate and registry**: on accept the parent runs
   `local-candidate-check integrate` in its own clean checkout; it commits the
   checked tree on the base and appends a line to the run registry (a file

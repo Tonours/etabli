@@ -532,6 +532,102 @@ describe("local-candidate-check", () => {
       assert.equal(existsSync(log), false);
     });
 
+    test("copies --deps-dir independently per phase without leaking into candidate patch or tree", () => {
+      write("lib.sh", GOOD);
+      const depsStore = join(dir, "deps-store");
+      mkdirSync(join(depsStore, "pkg", "bin"), { recursive: true });
+      writeFileSync(join(depsStore, "pkg", "val.txt"), "dep-ok\n");
+      symlinkSync("../val.txt", join(depsStore, "pkg", "bin", "val-link.txt"));
+      const depsHoldout = join(dir, "deps-holdout.sh");
+      writeFileSync(
+        depsHoldout,
+        [
+          "#!/bin/sh",
+          "set -e",
+          'test "$(cat node_modules/pkg/bin/val-link.txt)" = "dep-ok"',
+          'printf "poison\\n" > node_modules/poison.txt',
+          ". ./lib.sh",
+          'test "$(value)" = 42',
+        ].join("\n") + "\n",
+      );
+      const verifyCmd = 'test "$(cat node_modules/pkg/bin/val-link.txt)" = "dep-ok" && test ! -e node_modules/poison.txt && sh check.sh';
+      const result = check({
+        holdout: depsHoldout,
+        "holdout-sha256": sha(depsHoldout),
+        verify: verifyCmd,
+        "deps-dir": [`${depsStore}:node_modules`],
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(existsSync(join(depsStore, "poison.txt")), false);
+      const patch = readFileSync(join(result.recordPath, "..", "candidate.patch"), "utf8");
+      assert.doesNotMatch(patch, /node_modules|dep-ok/);
+      const treeEntries = git(worker, "ls-tree", "-r", "--name-only", result.record.tree);
+      assert.doesNotMatch(treeEntries, /node_modules/);
+    });
+
+    test("refuses unsafe --deps-dir sources, escaping symlinks, overlaps and tree collisions", () => {
+      write("lib.sh", GOOD);
+      const goodDeps = join(dir, "good-deps");
+      mkdirSync(goodDeps);
+      writeFileSync(join(goodDeps, "ok.txt"), "ok\n");
+
+      const workerDeps = join(worker, "local-deps");
+      const parentDeps = join(parent, "local-deps");
+      mkdirSync(workerDeps);
+      mkdirSync(parentDeps);
+      const linkedWorkerDeps = join(dir, "linked-worker-deps");
+      symlinkSync(workerDeps, linkedWorkerDeps);
+      for (const badSrc of [workerDeps, parentDeps, linkedWorkerDeps]) {
+        const res = check({ "deps-dir": [`${badSrc}:node_modules`] });
+        assert.equal(res.status, 2, `${badSrc}: ${res.stdout}${res.stderr}`);
+        assert.match(res.stderr, /--deps-dir must live outside the checkout/);
+      }
+
+      const absLinkDeps = join(dir, "abs-link-deps");
+      mkdirSync(absLinkDeps);
+      symlinkSync("/etc/hosts", join(absLinkDeps, "abs"));
+      const absRes = check({ "deps-dir": [`${absLinkDeps}:node_modules`] });
+      assert.equal(absRes.status, 2, absRes.stdout + absRes.stderr);
+      assert.match(absRes.stderr, /absolute symlink/);
+
+      const escapeDeps = join(dir, "escape-deps");
+      mkdirSync(escapeDeps);
+      symlinkSync("../good-deps/ok.txt", join(escapeDeps, "escape"));
+      const escRes = check({ "deps-dir": [`${escapeDeps}:node_modules`] });
+      assert.equal(escRes.status, 2, escRes.stdout + escRes.stderr);
+      assert.match(escRes.stderr, /symlink leaves store/);
+
+      const multiHopDeps = join(dir, "multihop-deps");
+      mkdirSync(join(multiHopDeps, "sub"), { recursive: true });
+      symlinkSync("../good-deps", join(multiHopDeps, "out"));
+      symlinkSync("../out/ok.txt", join(multiHopDeps, "sub", "via"));
+      const hopRes = check({ "deps-dir": [`${multiHopDeps}:node_modules`] });
+      assert.equal(hopRes.status, 2, hopRes.stdout + hopRes.stderr);
+      assert.match(hopRes.stderr, /symlink leaves store/);
+
+      const overlapFile = check({ "deps-dir": [`${goodDeps}:lib.sh`] });
+      assert.equal(overlapFile.status, 2, overlapFile.stdout + overlapFile.stderr);
+      assert.match(overlapFile.stderr, /overlaps --file/);
+
+      const overlapPair = check({ "deps-dir": [`${goodDeps}:vendor`, `${goodDeps}:vendor/sub`] });
+      assert.equal(overlapPair.status, 2, overlapPair.stdout + overlapPair.stderr);
+      assert.match(overlapPair.stderr, /overlaps vendor/);
+
+      const exactCollision = check({ "deps-dir": [`${goodDeps}:other.txt`] });
+      assert.equal(exactCollision.status, 2, exactCollision.stdout + exactCollision.stderr);
+      assert.match(exactCollision.stderr, /collides with tree entry/);
+
+      const ancestorCollision = check({ "deps-dir": [`${goodDeps}:other.txt/node_modules`] });
+      assert.equal(ancestorCollision.status, 2, ancestorCollision.stdout + ancestorCollision.stderr);
+      assert.match(ancestorCollision.stderr, /collides with tree entry/);
+
+      const symlinkAncestorCollision = check({ "deps-dir": [`${goodDeps}:link.sh/node_modules`] });
+      assert.equal(symlinkAncestorCollision.status, 2, symlinkAncestorCollision.stdout + symlinkAncestorCollision.stderr);
+      assert.match(symlinkAncestorCollision.stderr, /collides with tree entry/);
+
+      assert.equal(existsSync(log), false);
+    });
+
     test("does not wait for a background process that keeps the log open", () => {
       write("lib.sh", GOOD);
       const result = check({ verify: "sleep 20 & sh check.sh" });

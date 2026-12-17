@@ -6,13 +6,13 @@
 // Exit 0: accepted or matched. Exit 1: rejected, refused or mismatched. Exit 2: usage or setup error.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
 const USAGE = [
   "usage: local-candidate-check check --repo <worker-checkout> --slice <id> --base <sha> --file <path> [--file <path>]...",
-  "         --verify <cmd> --holdout <path> --holdout-sha256 <hex> --contract <file> --out <new-dir> [--timeout <1-3600>] [--diagnostic]",
+  "         --verify <cmd> --holdout <path> --holdout-sha256 <hex> --contract <file> --out <new-dir> [--deps-dir <src>:<rel-target>]... [--timeout <1-3600>] [--diagnostic]",
   "       local-candidate-check integrate --repo <parent-checkout> --record <record.json> --registry <file> --message <subject> [--timeout <1-3600>]",
   "       local-candidate-check verify --repo <dir> --range <run-base>..<head> --registry <file> [--timeout <1-3600>]",
   "       local-candidate-check preflight --file <resolved-contract> [--file <resolved-contract>]...",
@@ -246,8 +246,71 @@ function runPhase(label, command, args, scratch, logPath) {
   });
 }
 
+function pathsOverlap(a, b) {
+  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}
+
+function assertSafeDepsTree(rootDir) {
+  const stack = [rootDir];
+  while (stack.length) {
+    const current = stack.pop();
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const fullPath = join(current, entry.name);
+      if (entry.isSymbolicLink()) {
+        const target = readlinkSync(fullPath);
+        if (isAbsolute(target)) fail(`--deps-dir contains absolute symlink ${fullPath} -> ${target}`);
+        const lexical = resolve(dirname(fullPath), target);
+        if (!inside(lexical, rootDir)) fail(`--deps-dir symlink leaves store ${fullPath} -> ${target}`);
+        let resolved;
+        try {
+          resolved = existsSync(fullPath) ? realpathSync(fullPath) : lexical;
+        } catch (error) {
+          fail(`--deps-dir symlink cannot be resolved (${fullPath}): ${error.code ?? error.message}`);
+        }
+        if (!inside(resolved, rootDir)) fail(`--deps-dir symlink leaves store ${fullPath} -> ${target}`);
+      } else if (entry.isDirectory()) {
+        stack.push(fullPath);
+      }
+    }
+  }
+}
+
+function parseDepsDirs(specs, repo, allowedFiles) {
+  const parsed = [];
+  for (const spec of specs) {
+    const at = spec.lastIndexOf(":");
+    if (at <= 0 || at === spec.length - 1) fail(`--deps-dir must be <src>:<rel-target>: ${spec}`);
+    const rawSrc = spec.slice(0, at);
+    const target = spec.slice(at + 1);
+    if (target.includes(":") || isAbsolute(target) || normalize(target) !== target || target === "." || target === ".." || target.startsWith("../") || target.endsWith("/")) {
+      fail(`--deps-dir target must be a normalized repo-relative path: ${target}`);
+    }
+    if (!existsSync(rawSrc)) fail(`--deps-dir source not found: ${rawSrc}`);
+    outsideCheckout(rawSrc, repo, "--deps-dir");
+    const src = realpathSync(rawSrc);
+    if (!statSync(src).isDirectory()) fail(`--deps-dir source must be a directory: ${rawSrc}`);
+    for (const file of allowedFiles) {
+      if (pathsOverlap(target, file)) fail(`--deps-dir target ${target} overlaps --file ${file}`);
+    }
+    for (const prev of parsed) {
+      if (pathsOverlap(target, prev.target)) fail(`--deps-dir target ${target} overlaps ${prev.target}`);
+    }
+    assertSafeDepsTree(src);
+    parsed.push({ src, target });
+  }
+  return parsed;
+}
+
+function copyDepsDirs(depsDirs, phaseDir) {
+  for (const { src, target } of depsDirs) {
+    const dest = join(phaseDir, target);
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(src, dest, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+  }
+}
+
 async function check(argv) {
-  const opts = parseArgs(argv, ["repo", "slice", "base", "verify", "holdout", "holdout-sha256", "contract", "out", "timeout"], ["file"], ["diagnostic"]);
+  const opts = parseArgs(argv, ["repo", "slice", "base", "verify", "holdout", "holdout-sha256", "contract", "out", "timeout"], ["file", "deps-dir"], ["diagnostic"]);
   need(opts, ["repo", "slice", "base", "verify", "holdout", "holdout-sha256", "contract", "out"]);
   if (opts.file.length < 1 || opts.file.length > 3) fail("give 1 to 3 --file paths");
   for (const file of opts.file) {
@@ -265,6 +328,7 @@ async function check(argv) {
   outsideCheckout(tmpdir(), repo, "TMPDIR");
   outsideCheckout(holdoutPath, repo, "--holdout");
   outsideCheckout(contractPath, repo, "--contract");
+  const depsDirs = parseDepsDirs(opts["deps-dir"], repo, opts.file);
   if (!existsSync(contractPath)) fail(`--contract not found: ${contractPath}`);
   const contract = readFileSync(contractPath);
   const base = resolveCommit(repo, opts.base);
@@ -313,6 +377,12 @@ async function check(argv) {
     // A case-insensitive checkout resolves names case-insensitively.
     const ignoreCase = git(repo, ["config", "--bool", "--get", "core.ignoreCase"], { allowFail: true }).out?.trim() === "true";
     const fold = ignoreCase ? (path) => path.normalize("NFC").toLowerCase() : (path) => path;
+    for (const { target } of depsDirs) {
+      const foldedTarget = fold(target);
+      for (const { path } of entries) {
+        if (pathsOverlap(fold(path), foldedTarget)) fail(`--deps-dir target ${target} collides with tree entry ${path}`);
+      }
+    }
     const escapes = escaping(treeLinks(repo, tree, fold), fold);
     const atBase = new Set(escapes.length ? escaping(treeLinks(repo, base, fold), fold) : []);
     const folded = new Set(changed.map(fold));
@@ -341,8 +411,12 @@ async function check(argv) {
     let verify = { exit: "not run", timedOut: false };
     const holdoutOk = !reasons.some((reason) => reason.startsWith("holdout-"));
     if (holdoutOk && (reasons.length === 0 || opts.diagnostic)) {
-      materialize(repo, tree, join(scratch, "holdout-checkout"), scratch);
-      materialize(repo, tree, join(scratch, "verify-checkout"), scratch);
+      const holdoutDir = join(scratch, "holdout-checkout");
+      const verifyDir = join(scratch, "verify-checkout");
+      materialize(repo, tree, holdoutDir, scratch);
+      materialize(repo, tree, verifyDir, scratch);
+      copyDepsDirs(depsDirs, holdoutDir);
+      copyDepsDirs(depsDirs, verifyDir);
       holdout = await runPhase("holdout", holdoutCopy, [], scratch, join(out, "holdout.log"));
       verify = await runPhase("verify", "sh", ["-c", opts.verify], scratch, join(out, "verify.log"));
       if (holdout.timedOut) reasons.push("holdout-timeout");
