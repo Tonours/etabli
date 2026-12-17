@@ -1,4 +1,4 @@
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute } from "node:path";
 import type { CodemodeToolDetails, ExtensionAPI, ExtensionContext, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 
@@ -34,6 +34,15 @@ function isEmptyCodeMode(event: ToolResultEvent, quietBashCalls: number): boolea
   return payload.every((block) => block.type === "text" && /^(?:\{\s*\}|undefined)?$/.test(block.text.trim()));
 }
 
+function pathOccupied(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
 function loadArmedSlice(): ArmedState | undefined {
   const store = globalThis as Record<symbol, ArmedState | undefined>;
   if (store[SLICE_SLOT]) return store[SLICE_SLOT];
@@ -59,7 +68,7 @@ function loadArmedSlice(): ArmedState | undefined {
   if (!exitPath || !isAbsolute(exitPath)) return warn("PI_SLICE_EXIT must be an absolute path");
   const parentDir = dirname(exitPath);
   if (!existsSync(parentDir) || !statSync(parentDir).isDirectory()) return warn(`PI_SLICE_EXIT parent directory missing (${parentDir})`);
-  if (existsSync(exitPath)) return warn(`PI_SLICE_EXIT already exists (${exitPath})`);
+  if (pathOccupied(exitPath)) return warn(`PI_SLICE_EXIT already exists (${exitPath})`);
   const armed: ArmedState = { slice: { id, maxTurns, exitPath }, startedAtMs: Date.now(), turns: 0, stop: undefined };
   store[SLICE_SLOT] = armed;
   return armed;

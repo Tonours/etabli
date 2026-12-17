@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -329,6 +329,8 @@ describe("Qwen4 launch-env slice budget (I1–I11)", () => {
   test("I9 & I10: scrubs env at arming and fails open on malformed or invalid exit env", () => {
     const existing = join(exitDir, "already.json");
     writeFileSync(existing, "{}\n");
+    const dangling = join(exitDir, "dangling.json");
+    symlinkSync(join(exitDir, "missing-target.json"), dangling);
     for (const [id, max, path] of [
       ["", "3", join(exitDir, "e1.json")],
       ["S1", "0", join(exitDir, "e2.json")],
@@ -337,6 +339,7 @@ describe("Qwen4 launch-env slice budget (I1–I11)", () => {
       ["S1", "3", "relative/exit.json"],
       ["S1", "3", join(exitDir, "missing-dir", "exit.json")],
       ["S1", "3", existing],
+      ["S1", "3", dangling],
     ] as const) {
       clearSliceState();
       arm(max, path, id);
