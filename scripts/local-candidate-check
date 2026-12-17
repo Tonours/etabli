@@ -258,29 +258,44 @@ function pathsOverlap(a, b) {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
 
+const exactPath = (path) => path;
+
 function assertSafeDepsTree(rootDir, fold) {
-  const links = new Map();
+  const exactLinks = new Map();
+  const foldedLinks = new Map();
+  const seenFolded = new Set();
   const stack = [{ dir: rootDir, prefix: "" }];
-  while (stack.length) {
-    const { dir, prefix } = stack.pop();
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const fullPath = join(dir, entry.name);
-      const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isSymbolicLink()) {
-        const target = readlinkSync(fullPath);
-        if (isAbsolute(target)) fail(`--deps-dir contains absolute symlink ${fullPath} -> ${target}`);
+  try {
+    while (stack.length) {
+      const { dir, prefix } = stack.pop();
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = join(dir, entry.name);
+        const relPath = prefix ? `${prefix}/${entry.name}` : entry.name;
         const folded = fold(relPath);
-        if (links.has(folded)) fail(`--deps-dir symlink ${relPath} collides under core.ignoreCase`);
-        links.set(folded, target);
-      } else if (entry.isDirectory()) {
-        stack.push({ dir: fullPath, prefix: relPath });
+        if (seenFolded.has(folded)) fail(`--deps-dir entry ${relPath} collides under core.ignoreCase`);
+        seenFolded.add(folded);
+        if (entry.isSymbolicLink()) {
+          const target = readlinkSync(fullPath);
+          if (isAbsolute(target)) fail(`--deps-dir contains absolute symlink ${fullPath} -> ${target}`);
+          exactLinks.set(relPath, target);
+          foldedLinks.set(folded, target);
+        } else if (entry.isDirectory()) {
+          stack.push({ dir: fullPath, prefix: relPath });
+        } else if (!entry.isFile()) {
+          fail(`--deps-dir contains unsupported special file ${fullPath}`);
+        }
       }
     }
+  } catch (error) {
+    fail(`--deps-dir read failed for ${rootDir}: ${error.code ?? error.message}`);
   }
-  for (const [key, target] of links) {
-    if (!staysInside(key, links, fold)) fail(`--deps-dir symlink leaves store ${join(rootDir, key)} -> ${target}`);
+  for (const [key, target] of exactLinks) {
+    if (!staysInside(key, exactLinks, exactPath)) fail(`--deps-dir symlink leaves store ${join(rootDir, key)} -> ${target}`);
   }
-  return links;
+  for (const [key, target] of foldedLinks) {
+    if (!staysInside(key, foldedLinks, fold)) fail(`--deps-dir symlink leaves store ${join(rootDir, key)} -> ${target}`);
+  }
+  return { exactLinks, foldedLinks };
 }
 
 function parseDepsDirs(specs, repo, allowedFiles, outPath, fold) {
@@ -297,9 +312,16 @@ function parseDepsDirs(specs, repo, allowedFiles, outPath, fold) {
       fail(`--deps-dir target must be a normalized repo-relative path: ${target}`);
     }
     if (!existsSync(rawSrc)) fail(`--deps-dir source not found: ${rawSrc}`);
-    const src = realpathSync.native(rawSrc);
+    let src;
+    let isDir = false;
+    try {
+      src = realpathSync.native(rawSrc);
+      isDir = statSync(src).isDirectory();
+    } catch (error) {
+      fail(`--deps-dir source unreadable (${rawSrc}): ${error.code ?? error.message}`);
+    }
     outsideCheckout(src, repo, "--deps-dir");
-    if (!statSync(src).isDirectory()) fail(`--deps-dir source must be a directory: ${rawSrc}`);
+    if (!isDir) fail(`--deps-dir source must be a directory: ${rawSrc}`);
     for (const top of tops) {
       if (inside(top, src)) fail(`--deps-dir source must not contain checkout ${top}: ${src}`);
     }
@@ -312,8 +334,8 @@ function parseDepsDirs(specs, repo, allowedFiles, outPath, fold) {
     for (const prev of parsed) {
       if (pathsOverlap(foldedTarget, fold(prev.target))) fail(`--deps-dir target ${target} overlaps ${prev.target}`);
     }
-    const links = assertSafeDepsTree(src, fold);
-    parsed.push({ src, target, links });
+    const { exactLinks, foldedLinks } = assertSafeDepsTree(src, fold);
+    parsed.push({ src, target, exactLinks, foldedLinks });
   }
   return parsed;
 }
@@ -321,8 +343,12 @@ function parseDepsDirs(specs, repo, allowedFiles, outPath, fold) {
 function copyDepsDirs(depsDirs, phaseDir) {
   for (const { src, target } of depsDirs) {
     const dest = join(phaseDir, target);
-    mkdirSync(dirname(dest), { recursive: true });
-    cpSync(src, dest, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+    try {
+      mkdirSync(dirname(dest), { recursive: true });
+      cpSync(src, dest, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+    } catch (error) {
+      fail(`--deps-dir copy failed for ${src} -> ${target}: ${error.code ?? error.message}`);
+    }
   }
 }
 
@@ -410,13 +436,28 @@ async function check(argv) {
       }
     }
     const candidateLinks = treeLinks(repo, tree, fold);
-    const combinedLinks = new Map(candidateLinks);
-    for (const { target, links } of depsDirs) {
-      for (const [rel, linkTarget] of links) {
-        combinedLinks.set(fold(`${target}/${rel}`), linkTarget);
+    const candidateEscapes = escaping(candidateLinks, fold);
+    let combinedEscapes = [];
+    if (depsDirs.length) {
+      const combinedLinks = new Map(candidateLinks);
+      for (const { target, foldedLinks } of depsDirs) {
+        for (const [rel, linkTarget] of foldedLinks) {
+          combinedLinks.set(fold(`${target}/${rel}`), linkTarget);
+        }
+      }
+      combinedEscapes = escaping(combinedLinks, fold);
+      if (ignoreCase) {
+        const candidateExact = treeLinks(repo, tree, exactPath);
+        const combinedExact = new Map(candidateExact);
+        for (const { target, exactLinks } of depsDirs) {
+          for (const [rel, linkTarget] of exactLinks) {
+            combinedExact.set(`${target}/${rel}`, linkTarget);
+          }
+        }
+        combinedEscapes = [...new Set([...combinedEscapes, ...escaping(combinedExact, exactPath).map(fold)])];
       }
     }
-    const escapes = escaping(combinedLinks, fold);
+    const escapes = [...new Set([...candidateEscapes, ...combinedEscapes])];
     const atBase = new Set(escapes.length ? escaping(treeLinks(repo, base, fold), fold) : []);
     const folded = new Set(changed.map(fold));
     const inherited = escapes.filter((path) => atBase.has(path) && !folded.has(path));

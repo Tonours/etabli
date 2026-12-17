@@ -654,9 +654,31 @@ describe("local-candidate-check", () => {
 
       git(worker, "config", "core.ignoreCase", "true");
       const caseOverlap = check({ "deps-dir": [`${goodDeps}:node_modules`, `${goodDeps}:Node_modules`] });
-      git(worker, "config", "core.ignoreCase", "false");
       assert.equal(caseOverlap.status, 2, caseOverlap.stdout + caseOverlap.stderr);
       assert.match(caseOverlap.stderr, /overlaps node_modules/);
+
+      const caseCollideDeps = join(dir, "case-collide-deps");
+      mkdirSync(join(caseCollideDeps, "PKG"), { recursive: true });
+      mkdirSync(join(caseCollideDeps, "real", "deep"), { recursive: true });
+      symlinkSync("real/deep", join(caseCollideDeps, "pkg"));
+      symlinkSync("PKG/../../outside", join(caseCollideDeps, "alias"));
+      const caseCollideRes = check({ "deps-dir": [`${caseCollideDeps}:node_modules`] });
+      git(worker, "config", "core.ignoreCase", "false");
+      assert.equal(caseCollideRes.status, 2, caseCollideRes.stdout + caseCollideRes.stderr);
+      assert.match(caseCollideRes.stderr, /collides under core\.ignoreCase|symlink leaves store/);
+
+      if (process.getuid?.() !== 0) {
+        const unreadableDeps = join(dir, "unreadable-deps");
+        mkdirSync(join(unreadableDeps, "locked"), { recursive: true });
+        chmodSync(join(unreadableDeps, "locked"), 0o000);
+        try {
+          const unreadRes = check({ "deps-dir": [`${unreadableDeps}:node_modules`] });
+          assert.equal(unreadRes.status, 2, unreadRes.stdout + unreadRes.stderr);
+          assert.match(unreadRes.stderr, /--deps-dir read failed/);
+        } finally {
+          chmodSync(join(unreadableDeps, "locked"), 0o700);
+        }
+      }
 
       const exactCollision = check({ "deps-dir": [`${goodDeps}:other.txt`] });
       assert.equal(exactCollision.status, 2, exactCollision.stdout + exactCollision.stderr);
@@ -673,7 +695,7 @@ describe("local-candidate-check", () => {
       assert.equal(existsSync(log), false);
     });
 
-    test("rejects candidate symlinks escaping through --deps-dir and candidate-added deps collisions with a record", () => {
+    test("rejects candidate symlinks escaping with or without --deps-dir and candidate-added deps collisions with a record", () => {
       write("lib.sh", GOOD);
       const chainDeps = join(dir, "chain-deps");
       mkdirSync(chainDeps);
@@ -684,6 +706,17 @@ describe("local-candidate-check", () => {
       assert.ok(chainRes.record.reasons.some((r) => r.startsWith("symlink-escape:")), chainRes.record.reasons.join("; "));
       assert.equal(chainRes.record.holdout.exit, "not run");
       assert.equal(chainRes.record.verify.exit, "not run");
+      rmSync(join(worker, "alias"));
+
+      const maskedDeps = join(dir, "masked-deps");
+      mkdirSync(join(maskedDeps, "real", "deep"), { recursive: true });
+      symlinkSync("real/deep", join(maskedDeps, "pkg"));
+      symlinkSync("node_modules/pkg/../../../outside", join(worker, "alias"));
+      const maskedRes = check({ "deps-dir": [`${maskedDeps}:node_modules`] });
+      assert.equal(maskedRes.status, 1, maskedRes.stdout + maskedRes.stderr);
+      assert.ok(maskedRes.record.reasons.some((r) => r.startsWith("symlink-escape:")), maskedRes.record.reasons.join("; "));
+      assert.equal(maskedRes.record.holdout.exit, "not run");
+      assert.equal(maskedRes.record.verify.exit, "not run");
       rmSync(join(worker, "alias"));
 
       mkdirSync(join(worker, "vendor"), { recursive: true });
