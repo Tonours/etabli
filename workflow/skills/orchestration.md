@@ -240,8 +240,9 @@ never `off` (`off` loops on hard questions).
   (log only the verdict and cited `file:line`, never raw secret-bearing
   excerpts).
 - **Work-org confidentiality**: per shared agent rules, work-org PRs,
-  commits, Linear tickets and review comments never name `qwen` or
-  `basalt-local`.
+  commits, Linear tickets and review comments never name `qwen` (or versioned
+  `qwen4`), `llama`, `gemma`, `basalt-local`, `clef-local`, `d1-2b`,
+  `liquidai`, `lfm3`, `llamacpp` or `local-mlx`.
 
 ## Runtime Notes
 

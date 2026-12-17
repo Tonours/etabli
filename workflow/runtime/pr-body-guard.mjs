@@ -15,7 +15,8 @@ const COMMIT = new RegExp(
 const CD = /(?:^|[;&|(){}\n])[ \t]*cd[ \t]+([^\s;&|()]+)/g;
 const OUR_HEADINGS = ["## What", "## Why", "## How to test"];
 const ATTRIBUTION = /claude-session:|generated with|co-authored-by:|claude\.ai\/code/i;
-const MODELS = "chatgpt|gpt(?:-?\\d\\w*)?|openai|codex|glm|zai|z\\.ai|zhipu|gemini|deepseek|mistral|grok|qwen|llama|kimi";
+const MODELS =
+	"chatgpt|gpt(?:-?\\d\\w*)?|openai|codex|glm|zai|z\\.ai|zhipu|gemini|deepseek|mistral|grok|qwen(?:-?\\d[\\d.]*)?|llama(?:-?\\d[\\d.]*)?|gemma(?:-?\\d[\\d.]*)?|kimi|basalt-local|clef-local|d1-2b|liquid ?ai|lfm\\d+(?:-d\\d+)?|llamacpp|local-mlx";
 const COMMIT_ATTRIBUTION = new RegExp(
 	`^\\s*(?:claude-session|co-authored-by)\\s*:|generated (?:with|by)\\b[^\\n]*\\b(?:${MODELS}|claude|copilot|windsurf|tabnine)\\b|claude\\.ai\\/code`,
 	"im",

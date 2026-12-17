@@ -487,9 +487,39 @@ describe("non-Claude model names in work-org repos", () => {
 			expect(decide(`git -C ${work} commit -m "fix: z.ai fallback"`)).not.toBeNull();
 			expect(decide('git commit -m "fix: call `openai` client"', work)).toBeNull();
 			expect(decide("git commit -m 'fix: x\n\n~~~\ngpt\n~~~'", work)).toBeNull();
-			for (const name of ["Gemini", "DeepSeek", "Mistral", "Grok", "Qwen", "Llama", "Kimi", "gpt4o"]) {
+			for (const name of [
+				"Gemini",
+				"DeepSeek",
+				"Mistral",
+				"Grok",
+				"Qwen",
+				"qwen4",
+				"Qwen4",
+				"qwen4-local",
+				"qwen3.6",
+				"Llama",
+				"llama3",
+				"Gemma",
+				"gemma4",
+				"Kimi",
+				"gpt4o",
+				"basalt-local",
+				"clef-local",
+				"d1-2b",
+				"LiquidAI",
+				"Liquid AI",
+				"lfm3",
+				"lfm3-d1",
+				"llamacpp",
+				"local-mlx",
+			]) {
 				expect(decide(`git commit -m 'fix: tune the ${name} prompt'`, work)).not.toBeNull();
 			}
+			for (const allowed of ["liquid layout", "clef symbol", "basalt rock"]) {
+				expect(decide(`git commit -m 'fix: adjust ${allowed}'`, work)).toBeNull();
+			}
+			expect(decide("git commit -m 'fix: x\n\nGenerated with qwen4-local'", work)?.hookSpecificOutput.permissionDecisionReason).toContain("AI attribution");
+			expect(decide("git commit -m 'fix: keep `qwen4-local` identifier'", work)).toBeNull();
 			expect(decide("git commit -m 'fix: <!-- reviewed by Codex -->'", work)).not.toBeNull();
 			expect(decide("git commit -m 'fix: x\n\n<!--\n\n    Reviewed by Codex\n-->'", work)).not.toBeNull();
 			expect(decide("git commit -m 'fix: move to gpt-5'", work)).not.toBeNull();
