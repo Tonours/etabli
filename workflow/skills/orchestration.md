@@ -214,10 +214,11 @@ never `off` (`off` loops on hard questions).
   - `ASK_USER` — human checkpoint.
 - **Caps & failure states**: max `2` verdicts per slice and `3` per run; cap
   exhausted -> `blocked` uniformly across T3 and Pi CLI (matches
-  `workflow/spec.md` § Rules). For plan-free `small` and `bounded-fix` runs on
+  `workflow/spec.md` § Rules). For plan-free `small` and opt-in scouting runs on
   `qwen4-local`, the triggers and `3/run` cap remain active; record each
   `[advisory]` line, provenance and handoff in the final report instead of
-  `PLAN.md`. Unavailable (`exit 2`) or timed-out (`exit 3`)
+  `PLAN.md`. A `bounded-fix` runs on SOTA, or uses a hybrid plan with
+  `local-candidate-check` when delegating to `qwen4-local`. Unavailable (`exit 2`) or timed-out (`exit 3`)
   advisory calls do not spend a verdict slot and retry once on the next
   eligible route; if all routes fail -> `blocked`. If the local endpoint drops
   mid-slice, preserve the working tree (`git diff` intact, never silently

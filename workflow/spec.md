@@ -24,7 +24,7 @@ reproducer, focused checks and one fresh-context review. A review-only request
 returns findings and stops; host-restricted effects follow § Human checkpoints.
 
 Without a plan-route match, non-semantic editorial edits on any repo
-surface take `answer`, self-review and core checks. For exclusions and other tiers see `workflow/skills/implementation-loop.md` § Risk tiers. In-flight delta escalation follows `workflow/skills/review-rounds.md`. `small` and `bounded-fix` tasks (exploration, framed fixes, tests, mechanical refactors) may run on `qwen4-local` in Pi with SOTA advisory escalation per `workflow/skills/orchestration.md` and fresh-context SOTA review for `bounded-fix`.
+surface take `answer`, self-review and core checks. For exclusions and other tiers see `workflow/skills/implementation-loop.md` § Risk tiers. In-flight delta escalation follows `workflow/skills/review-rounds.md`. Plan-free `small` tasks and opt-in scouting may run on `qwen4-local` in Pi with SOTA advisory escalation per `workflow/skills/orchestration.md`; `bounded-fix` runs on SOTA (or via a hybrid plan with `local-candidate-check`).
 
 Choose the narrowest matching exposed project skill, otherwise local sources. No per-prompt injection.
 
