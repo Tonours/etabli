@@ -168,9 +168,10 @@ function parseArgs(argv) {
   return opts;
 }
 
-function appendTail(prev, chunk, maxBytes = MAX_CAPTURE_BYTES) {
-  const next = prev + chunk;
-  return next.length <= maxBytes ? next : next.slice(next.length - maxBytes);
+function appendSanitizedTail(prev, chunk, maxBytes = MAX_CAPTURE_BYTES) {
+  const combined = sanitizeText(prev + chunk);
+  if (combined.length <= maxBytes) return combined;
+  return combined.slice(combined.length - maxBytes);
 }
 
 function sleep(ms) {
@@ -266,8 +267,20 @@ function redactAndFence(raw, maxChars) {
 let activeChildPid = 0;
 let shuttingDown = false;
 
-function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine }) {
+function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdoutOverflow }) {
   return new Promise((resolveRun) => {
+    if (shuttingDown) {
+      resolveRun({
+        exitCode: 143,
+        timedOut: false,
+        spawnError: null,
+        pid: 0,
+        wallSec: 0,
+        stdoutTail: "",
+        stderrTail: "",
+      });
+      return;
+    }
     const started = Date.now();
     const child = spawn(cmd, args, {
       cwd,
@@ -304,6 +317,10 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine }) {
       if (onStdoutLine && !lineOverflow && lineBuf.trim()) {
         try {
           onStdoutLine(lineBuf);
+        } catch {}
+      } else if (lineOverflow && onStdoutOverflow) {
+        try {
+          onStdoutOverflow();
         } catch {}
       }
       const exitCode = spawnError
@@ -353,10 +370,20 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine }) {
               } catch {}
             } else {
               lineBuf = "";
+              if (onStdoutOverflow) {
+                try {
+                  onStdoutOverflow();
+                } catch {}
+              }
             }
           } else {
             lineBuf = "";
             lineOverflow = false;
+            if (onStdoutOverflow) {
+              try {
+                onStdoutOverflow();
+              } catch {}
+            }
           }
         }
         const rem = s.slice(start);
@@ -366,20 +393,25 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine }) {
           } else {
             lineBuf = "";
             lineOverflow = true;
+            if (onStdoutOverflow) {
+              try {
+                onStdoutOverflow();
+              } catch {}
+            }
           }
         }
       } else {
-        stdoutTail = appendTail(stdoutTail, s);
+        stdoutTail = appendSanitizedTail(stdoutTail, s);
       }
     });
 
     child.stderr.on("data", (buf) => {
-      stderrTail = appendTail(stderrTail, buf.toString("utf8"));
+      stderrTail = appendSanitizedTail(stderrTail, buf.toString("utf8"));
     });
 
     child.on("error", (err) => {
       spawnError = String(err?.code || err?.message || err);
-      stderrTail = appendTail(stderrTail, String(err?.message ?? err));
+      stderrTail = appendSanitizedTail(stderrTail, String(err?.message ?? err));
       void finish(127, null);
     });
 
@@ -525,17 +557,24 @@ async function main() {
       let d1Nudges = 0;
       let finalText = "";
       let lastTurnHadToolCall = false;
+      let lastStopReason = null;
+      let streamUncertain = false;
 
       const piRun = await runProcessGroup(opts.piBin, piArgs, {
         cwd: opts.cwd,
         env: piEnv,
         timeoutMs: opts.timeoutSec * 1000,
+        onStdoutOverflow() {
+          streamUncertain = true;
+          finalText = "";
+        },
         onStdoutLine(line) {
           if (!line.trim()) return;
           let ev;
           try {
             ev = JSON.parse(line);
           } catch {
+            streamUncertain = true;
             return;
           }
           if (!ev || typeof ev !== "object" || ev.type !== "message_end") return;
@@ -556,6 +595,7 @@ async function main() {
               }
             }
             lastTurnHadToolCall = sawTool;
+            lastStopReason = typeof m.stopReason === "string" ? m.stopReason : null;
             finalText = texts.join("\n");
           } else if (m.role === "toolResult" && m.isError) {
             toolErrors++;
@@ -564,6 +604,8 @@ async function main() {
           }
         },
       });
+
+      if (shuttingDown) break;
 
       const sliceExit = readValidSliceExit(exitPath, piRun.pid);
       lastFinalText = finalText;
@@ -597,8 +639,15 @@ async function main() {
         baselineGit.porcelain === "" &&
         afterGit.porcelain === "" &&
         baselineGit.head === afterGit.head;
+      const validStopReason =
+        lastStopReason === null || lastStopReason === "stop" || lastStopReason === "end_turn";
       const normalTerminalReply =
-        piRun.exitCode === 0 && !piRun.timedOut && !sliceExit && !lastTurnHadToolCall;
+        piRun.exitCode === 0 &&
+        !piRun.timedOut &&
+        !sliceExit &&
+        !lastTurnHadToolCall &&
+        !streamUncertain &&
+        validStopReason;
       const reportedBlocked = normalTerminalReply && isStrictStatusBlocked(finalText);
 
       if (reportedBlocked && (gitCleanAndUnchanged || opts.allowBlockedDirty)) {
@@ -621,12 +670,15 @@ async function main() {
         break;
       }
 
+      if (shuttingDown) break;
+
       // Always run external --verify gate (never trust model prose alone)
       const verifyRun = await runProcessGroup("sh", ["-c", opts.verify], {
         cwd: opts.cwd,
         env: process.env,
         timeoutMs: opts.verifyTimeoutSec * 1000,
       });
+      if (shuttingDown) break;
       lastVerify = verifyRun;
 
       const record = {
@@ -664,8 +716,10 @@ async function main() {
       }
     }
   } finally {
-    cleanup();
+    if (!shuttingDown) cleanup();
   }
+
+  if (shuttingDown) return;
 
   const totalWallSec = Number(((Date.now() - runStarted) / 1000).toFixed(1));
   const summary = {

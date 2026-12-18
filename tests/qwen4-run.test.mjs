@@ -601,4 +601,169 @@ describe("qwen4-run", () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test("SIGTERM with cooperative child never runs --verify and never returns PASS", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "q4r-sigcoop-"));
+    const readyFile = join(tmp, "ready.flag");
+    const verifyRanFile = join(tmp, "verify-ran.flag");
+    try {
+      const repo = join(tmp, "repo");
+      spawnSync("mkdir", ["-p", repo]);
+      initGitRepo(repo);
+
+      const fakePi = makeFakePi(
+        tmp,
+        `
+        import { writeFileSync } from "node:fs";
+        writeFileSync(${JSON.stringify(readyFile)}, "1");
+        setInterval(() => {}, 1000);
+        `
+      );
+
+      let stdout = "";
+      const child = spawn(
+        process.execPath,
+        [
+          SCRIPT,
+          "--cwd",
+          repo,
+          "--pi-bin",
+          fakePi,
+          "--prompt",
+          "Wait",
+          "--verify",
+          `touch ${JSON.stringify(verifyRanFile)} && true`,
+          "--timeout",
+          "30",
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] }
+      );
+      child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
+
+      const dl = Date.now() + 3000;
+      while (Date.now() < dl && !existsSync(readyFile)) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.ok(existsSync(readyFile), "cooperative child should have started");
+
+      const code = await new Promise((resolveExit) => {
+        child.once("exit", (c) => resolveExit(c));
+        child.kill("SIGTERM");
+      });
+
+      assert.equal(code, 143);
+      assert.equal(existsSync(verifyRanFile), false, "--verify must NOT run after SIGTERM");
+      assert.doesNotMatch(stdout, /PASS/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("secret spanning 16KB capture truncation boundary is redacted before slicing", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "q4r-boundary-"));
+    try {
+      const repo = join(tmp, "repo");
+      const promptsLog = join(tmp, "prompts.jsonl");
+      spawnSync("mkdir", ["-p", repo]);
+      initGitRepo(repo);
+
+      const fakePi = makeFakePi(
+        tmp,
+        `
+        import { appendFileSync } from "node:fs";
+        const pIdx = process.argv.indexOf("-p");
+        appendFileSync(${JSON.stringify(promptsLog)}, JSON.stringify(pIdx >= 0 ? process.argv[pIdx + 1] : "") + "\\n");
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } }));
+        `
+      );
+
+      const secretVal = "Boundary" + "Secret" + "4321";
+      const verifyScript = join(tmp, "emit-boundary.mjs");
+      writeFileSync(
+        verifyScript,
+        `process.stderr.write("x".repeat(4000) + " password=" + ${JSON.stringify(secretVal)} + " " + "y".repeat(16380) + "\\n"); process.exit(1);\n`,
+        "utf8"
+      );
+
+      const r = runWrapper([
+        "--cwd",
+        repo,
+        "--pi-bin",
+        fakePi,
+        "--prompt",
+        "Check",
+        "--verify",
+        `${process.execPath} ${JSON.stringify(verifyScript)}`,
+        "--max-retries",
+        "1",
+        "--json",
+      ]);
+
+      assert.equal(r.status, 1);
+      const out = JSON.parse(r.stdout);
+      assert.doesNotMatch(out.lastVerifyTail, new RegExp(secretVal));
+      const prompts = readFileSync(promptsLog, "utf8");
+      assert.doesNotMatch(prompts, new RegExp(secretVal));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("oversized JSONL line or non-terminal stopReason invalidates earlier STATUS: BLOCKED", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "q4r-overflow-"));
+    try {
+      const repo = join(tmp, "repo");
+      spawnSync("mkdir", ["-p", repo]);
+      initGitRepo(repo);
+
+      // 1. STATUS: BLOCKED followed by oversized (>256KB) line -> must NOT exit 3
+      const fakeOverflow = makeFakePi(
+        tmp,
+        `
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Early claim" }] } }));
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "A".repeat(280000) }] } }));
+        `,
+        "fake-overflow.mjs"
+      );
+      const r1 = runWrapper([
+        "--cwd",
+        repo,
+        "--pi-bin",
+        fakeOverflow,
+        "--prompt",
+        "Check",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(r1.status, 1);
+
+      // 2. stopReason: "aborted" -> must NOT exit 3
+      const fakeAborted = makeFakePi(
+        tmp,
+        `
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", stopReason: "aborted", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Aborted" }] } }));
+        `,
+        "fake-aborted.mjs"
+      );
+      const r2 = runWrapper([
+        "--cwd",
+        repo,
+        "--pi-bin",
+        fakeAborted,
+        "--prompt",
+        "Check",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(r2.status, 1);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
