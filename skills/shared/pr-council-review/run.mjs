@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const USAGE = "usage: run.mjs <PR number or URL> [owner/repo] [--dry-run] [--model NAME] [--effort low|medium|high|xhigh|max]";
-const EXIT = { CLEAN: 0, FINDINGS: 1, INCOMPLETE: 4 };
+const EXIT = { CLEAN: 0, FINDINGS: 1, COMMENTED: 3, INCOMPLETE: 4 };
 const TIMEOUT_MS = Number(process.env.PR_REVIEW_TIMEOUT_MS) || 20 * 60_000;
+const WORK_TIMEOUT_MS = Number(process.env.PR_REVIEW_TIMEOUT_MS) || 60 * 60_000;
+const WORK_ORGS = process.env.ETABLI_WORK_ORGS_FILE || join(homedir(), ".config/etabli/work-orgs");
+const WORK_REVIEW = process.env.PR_REVIEW_WORK_CONFIG || join(homedir(), ".config/etabli/work-review.json");
+const CLAUDE = process.env.PR_REVIEW_CLAUDE ?? "claude";
 
 function parseArgs(argv) {
   const options = { post: true, model: "claude-opus-5-5", effort: "medium" };
@@ -33,7 +38,7 @@ const git = (...args) => run("git", ["-c", "core.hooksPath=/dev/null", ...args])
 const gh = (args, input) => run("gh", args, input);
 
 const readPr = (number, repo) =>
-  JSON.parse(gh(["pr", "view", number, "--repo", repo, "--json", "state,headRefOid,baseRefName,baseRefOid,title,body,url,author"]));
+  JSON.parse(gh(["pr", "view", number, "--repo", repo, "--json", "state,headRefOid,baseRefName,baseRefOid,title,body,url,author,isCrossRepository"]));
 
 function fetched(ref) {
   git("fetch", "-q", "--no-tags", "origin", ref);
@@ -75,10 +80,14 @@ function review(cwd, range, { model, effort }) {
     "--disallowedTools", "WebFetch,WebSearch,Edit,Write,NotebookEdit",
     "--strict-mcp-config", "--setting-sources", "", "--settings", '{"disableAllHooks":true}', "--output-format", "json"];
   const env = { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_SUBAGENT_MODEL: model };
+  return runClaude(args, cwd, env, TIMEOUT_MS);
+}
+
+function runClaude(args, cwd, env, timeoutMs) {
   return new Promise((resolve, reject) => {
     if (stopped) return reject(new Error("interrupted"));
-    child = spawn(process.env.PR_REVIEW_CLAUDE ?? "claude", args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
-    const timer = setTimeout(stop, TIMEOUT_MS);
+    child = spawn(CLAUDE, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
+    const timer = setTimeout(stop, timeoutMs);
     let out = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => (out += chunk));
     child.on("error", reject);
@@ -94,6 +103,63 @@ function review(cwd, range, { model, effort }) {
       }
     });
   });
+}
+
+const readLines = (path) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")) : []);
+
+/** The work review setup when the repository belongs to a work org and the machine configures one, else null. */
+export function workReviewConfig(repo) {
+  const owner = repo.split("/")[0].toLowerCase();
+  if (!readLines(WORK_ORGS).some((org) => org.toLowerCase() === owner) || !existsSync(WORK_REVIEW)) return null;
+  const config = JSON.parse(readFileSync(WORK_REVIEW, "utf8"));
+  if (![config.plugin, config.review, config.verify].every((name) => /^[\w-]+$/.test(name ?? ""))) throw new Error(`${WORK_REVIEW} needs plugin, review and verify names`);
+  return config;
+}
+
+function pluginRoot(plugin) {
+  const installed = JSON.parse(run(CLAUDE, ["plugin", "list", "--json"]));
+  const usable = installed.find(({ id, enabled, errors, installPath }) =>
+    id.startsWith(`${plugin}@`) && enabled && !errors?.length && installPath && existsSync(join(installPath, "scripts/finding-set.mjs")));
+  if (!usable) throw new Error(`no loaded ${plugin} plugin with scripts/finding-set.mjs`);
+  return usable.installPath;
+}
+
+/** Verify when an open finding of this account has an answer from the author, wait when none has, review otherwise. */
+async function workSkill(config, repo, number, me) {
+  const root = pluginRoot(config.plugin);
+  const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
+  if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
+  const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
+  const open = set.findings.filter((f) => String(f.author).toLowerCase() === me.toLowerCase() && f.run && isOpen(f));
+  if (open.length === 0) return config.review;
+  if (open.some((f) => f.acted_since_last_word === true)) return config.verify;
+  throw new Error(`${open.length} open finding(s) wait for the author`);
+}
+
+const VERDICT = { APPROVED: "CLEAN", CHANGES_REQUESTED: "FINDINGS", COMMENTED: "COMMENTED" };
+
+async function workReview(config, options, number, repo, outcome) {
+  const pr = readPr(number, repo);
+  outcome.head = pr.headRefOid;
+  const me = gh(["api", "user", "--jq", ".login"]);
+  const skill = await workSkill(config, repo, number, me);
+  if (!options.post && skill === config.verify) throw new Error("a verification writes to the PR; nothing run on --dry-run");
+  const fork = pr.isCrossRepository === true;
+  const env = { ...process.env, ...((fork ? config.fork_env : config.env) ?? {}) };
+  delete env.GITHUB_ACTIONS;
+  const args = ["-p", `/${config.plugin}:${skill} ${pr.url}${options.post ? "" : " --dry-run"}`, "--effort", options.effort, "--output-format", "json",
+    ...(fork ? ["--permission-mode", "auto", "--permission-prompts", "none"] : ["--permission-mode", "bypassPermissions"])];
+  const started = Date.now() - 5_000;
+  outcome.skill = skill;
+  const result = await runClaude(args, process.cwd(), env, WORK_TIMEOUT_MS);
+  console.log(result.result);
+  outcome.cost_usd = result.total_cost_usd;
+  outcome.report = result.result.trim().split("\n")[0];
+  const reviews = JSON.parse(gh(["api", `repos/${repo}/pulls/${number}/reviews?per_page=100`, "--paginate", "--slurp"])).flat();
+  const last = reviews.filter((r) => r.user?.login === me && Date.parse(r.submitted_at) >= started).at(-1);
+  if (!last) throw new Error(options.post ? "nothing was posted; read the report" : "dry run; read the report");
+  outcome.review_url = last.html_url;
+  outcome.verdict = VERDICT[last.state] ?? "COMMENTED";
 }
 
 const SEVERITY = { "🔴": "important", "🟡": "nit", "🟣": "pre_existing" };
@@ -170,6 +236,12 @@ async function main() {
   let tree;
   try {
     const repo = options.repo ?? gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
+    const work = workReviewConfig(repo);
+    if (work) {
+      await workReview(work, options, number, repo, outcome);
+      console.log(JSON.stringify(outcome));
+      return EXIT[outcome.verdict];
+    }
     const pr = readPr(number, repo);
     outcome.head = pr.headRefOid;
     const { parent, commit } = snapshot(pr, number);

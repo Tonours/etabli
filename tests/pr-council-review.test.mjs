@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -22,10 +22,15 @@ const args = process.argv.slice(2);
 fs.appendFileSync(FIX + '/gh.log', args.join(' ') + '\\n');
 if (args[0] === 'repo') console.log('org/repo');
 else if (args[0] === 'api' && args[1] === 'user') console.log('reviewer');
+else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
+  const at = new Date().toISOString();
+  const own = process.env.WORK_STATE ? [{ user: { login: 'reviewer' }, state: process.env.WORK_STATE, submitted_at: at, html_url: 'https://example.test/work' }] : [];
+  console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
+}
 else if (args[0] === 'pr') {
   const again = fs.existsSync(FIX + '/claude.log');
   console.log(JSON.stringify({ state: again && SCENE === 'closed' ? 'MERGED' : 'OPEN', baseRefName: 'main', baseRefOid: BASE,
-    headRefOid: SCENE === 'stale' || (again && SCENE === 'moved') ? BASE : HEAD, title: 'Purpose', body: 'Why it matters', url: 'u', author: { login: SCENE === 'own' ? 'reviewer' : 'author' } }));
+    headRefOid: SCENE === 'stale' || (again && SCENE === 'moved') ? BASE : HEAD, title: 'Purpose', body: 'Why it matters', url: 'u', isCrossRepository: SCENE === 'fork', author: { login: SCENE === 'own' ? 'reviewer' : 'author' } }));
 } else if (SCENE === 'refused') { console.error('HTTP 422'); process.exit(1); }
 else { fs.writeFileSync(FIX + '/post.json', fs.readFileSync(0)); console.log('{"html_url":"https://example.test/review"}'); }
 `;
@@ -33,6 +38,17 @@ const FAKE_CLAUDE = `#!/usr/bin/env node
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { FIX, SCENE, REPLY } = process.env;
+const argv = process.argv.slice(2);
+if (argv[0] === 'plugin') {
+  console.log(JSON.stringify([{ id: 'acme@broken', enabled: true, errors: ['cache-miss'], installPath: FIX + '/nowhere' }, { id: 'acme@ok', enabled: true, installPath: FIX + '/plugin' }]));
+  process.exit(0);
+}
+if (argv[1].startsWith('/acme:')) {
+  const { ACME_AUTO = null, ACME_NO_EXEC = null, GITHUB_ACTIONS = null } = process.env;
+  fs.writeFileSync(FIX + '/work.log', JSON.stringify({ args: argv, cwd: process.cwd(), ACME_AUTO, ACME_NO_EXEC, GITHUB_ACTIONS }));
+  console.log(JSON.stringify({ subtype: 'success', is_error: false, result: 'approved after the run\\nmore', total_cost_usd: 0.3 }));
+  process.exit(0);
+}
 fs.writeFileSync(FIX + '/claude.log', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), lib: fs.readFileSync('lib.js', 'utf8'),
   rules: ['CLAUDE.md', 'sub/AGENTS.md', '.claude/rules/new.md'].map((name) => fs.existsSync(name) ? fs.readFileSync(name, 'utf8') : null),
   log: execFileSync('git', ['log', '-1', '--format=%B'], { encoding: 'utf8' }) }));
@@ -74,7 +90,8 @@ function fixture(scene, reply) {
     writeFileSync(join(dir, 'bin', name), body);
     chmodSync(join(dir, 'bin', name), 0o755);
   }
-  const env = { ...process.env, FIX: dir, HEAD, BASE, SCENE: scene, REPLY: reply, TMPDIR: join(dir, 'tmp'), PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+  const env = { ...process.env, FIX: dir, HEAD, BASE, SCENE: scene, REPLY: reply,
+    ETABLI_WORK_ORGS_FILE: join(dir, 'work-orgs'), PR_REVIEW_WORK_CONFIG: join(dir, 'work-review.json'), TMPDIR: join(dir, 'tmp'), PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.test' };
   delete env.PR_REVIEW_CLAUDE;
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
@@ -191,6 +208,73 @@ test('denied calls are counted and shown', () => {
   const r = review('denied', json([]));
   assert.equal(r.outcome.denied, 1);
   assert.match(r.stderr, /denied: Bash .*curl x/);
+});
+
+const WORK = { plugin: 'acme', review: 'validate', verify: 'verify', env: { ACME_AUTO: '1' }, fork_env: { ACME_NO_EXEC: '1' } };
+
+function workRun(scene, { findings = [], state = '', args = ['7'], config = WORK } = {}) {
+  const f = fixture(scene, json([]));
+  writeFileSync(f.env.ETABLI_WORK_ORGS_FILE, '# work\nOrg\n');
+  if (config) writeFileSync(f.env.PR_REVIEW_WORK_CONFIG, JSON.stringify(config));
+  const plugin = join(f.env.FIX, 'plugin', 'scripts');
+  mkdirSync(join(plugin, 'lib'), { recursive: true });
+  writeFileSync(join(plugin, 'finding-set.mjs'), 'console.log(process.env.FINDING_SET);\n');
+  writeFileSync(join(plugin, 'lib', 'index.mjs'), 'export const isOpen = (f) => f.open;\n');
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), WORK_STATE: state, GITHUB_ACTIONS: 'true' };
+  const child = spawnSync(process.execPath, [script, ...args], { cwd: f.clone, env, encoding: 'utf8' });
+  return { ...f, status: child.status, outcome: JSON.parse(child.stdout.trim().split('\n').at(-1) || 'null'),
+    work: f.read('work.log') && JSON.parse(f.read('work.log')) };
+}
+
+const open = (acted) => ({ author: 'Reviewer', run: 'r1', open: true, acted_since_last_word: acted });
+
+test('a work repo goes to its review plugin, unattended, and its approval reads CLEAN', () => {
+  const r = workRun('ok', { state: 'APPROVED', findings: [{ ...open(true), open: false }, { ...open(true), run: null }] });
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.outcome, { verdict: 'CLEAN', findings: null, head: r.HEAD, review_url: 'https://example.test/work', skill: 'validate', cost_usd: 0.3, report: 'approved after the run' });
+  assert.deepEqual(r.work.args, ['-p', '/acme:validate u', '--effort', 'medium', '--output-format', 'json', '--permission-mode', 'bypassPermissions']);
+  assert.equal(realpathSync(r.work.cwd), realpathSync(r.clone));
+  assert.equal(r.work.ACME_AUTO, '1');
+  assert.equal(r.work.GITHUB_ACTIONS, null);
+  assert.equal(r.read('claude.log'), '');
+});
+
+test('an open finding the author answered goes to verification', () => {
+  const r = workRun('ok', { state: 'CHANGES_REQUESTED', findings: [open(false), open(true)] });
+  assert.equal(r.status, 1);
+  assert.equal(r.outcome.verdict, 'FINDINGS');
+  assert.equal(r.work.args[1], '/acme:verify u');
+});
+
+test('open findings nobody answered run nothing', () => {
+  const r = workRun('ok', { findings: [open(false)] });
+  assert.equal(r.status, 4);
+  assert.match(r.outcome.error, /1 open finding\(s\) wait for the author/);
+  assert.equal(r.work, '');
+});
+
+test('a fork PR gets the fork environment, no bypass, and a comment reads COMMENTED', () => {
+  const r = workRun('fork', { state: 'COMMENTED' });
+  assert.equal(r.status, 3);
+  assert.deepEqual([r.work.ACME_AUTO, r.work.ACME_NO_EXEC], [null, '1']);
+  assert.deepEqual(r.work.args.slice(-4), ['--permission-mode', 'auto', '--permission-prompts', 'none']);
+});
+
+test('a work run that posts nothing is INCOMPLETE, and a dry run never verifies', () => {
+  const quiet = workRun('ok', { args: ['7', '--dry-run'] });
+  assert.equal(quiet.status, 4);
+  assert.equal(quiet.work.args[1], '/acme:validate u --dry-run');
+  assert.match(quiet.outcome.error, /dry run/);
+  const verify = workRun('ok', { args: ['7', '--dry-run'], findings: [open(true)] });
+  assert.match(verify.outcome.error, /nothing run on --dry-run/);
+  assert.equal(verify.work, '');
+});
+
+test('a work org without a work review setup keeps the built-in review', () => {
+  const r = workRun('ok', { config: null, state: 'APPROVED' });
+  assert.equal(r.work, '');
+  assert.notEqual(r.read('claude.log'), '');
+  assert.equal(r.outcome.verdict, 'CLEAN');
 });
 
 test('a timeout ends INCOMPLETE and cleans up', () => {
