@@ -60,6 +60,7 @@ pi_import_smoke() {
     "./extensions/prefer-ipv4-dns.ts",
     "./extensions/no-comments.ts",
     "./extensions/qwen4-tool-loop-guard.ts",
+    "./extensions/qwen4-hybrid-router.ts",
     "./extensions/pr-body.ts",
   ]) await import(path)'
 }

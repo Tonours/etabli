@@ -12,6 +12,7 @@ const pinnedPackageRoot = join(root, "pi/node_modules", piPackageName);
 const repositoryExtensions = [
 	"no-comments.ts",
 	"qwen4-tool-loop-guard.ts",
+	"qwen4-hybrid-router.ts",
 	"pr-body.ts",
 	"prefer-ipv4-dns.ts",
 ];
