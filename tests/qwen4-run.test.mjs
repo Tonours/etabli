@@ -760,12 +760,13 @@ describe("qwen4-run", () => {
       ]);
       assert.equal(r1.status, 1);
 
-      // 2. Multibyte UTF-8 line (140,000 'é' = 280KB > 256KB) must trigger overflow too!
+      // 2. Neutral non-assistant multibyte UTF-8 line (140,000 'é' = 280KB > 256KB)
+      //    would preserve earlier STATUS: BLOCKED if byte-overflow were NOT detected!
       const fakeUtf8Overflow = makeFakePi(
         tmp,
         `
         console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Early claim" }] } }));
-        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "é".repeat(140000) }] } }));
+        console.log(JSON.stringify({ type: "neutral_event", payload: "é".repeat(140000) }));
         `,
         "fake-utf8-overflow.mjs"
       );

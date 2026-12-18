@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { sanitizeText } from "../workflow/runtime/d1-client.mjs";
 
 const USAGE = `Usage: qwen4-run --verify <cmd> (--prompt <text> | --prompt-file <path>)
@@ -367,6 +368,8 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
 
     const stdoutCap = new SanitizedLineTail();
     const stderrCap = new SanitizedLineTail();
+    const stdoutDecoder = new StringDecoder("utf8");
+    const stderrDecoder = new StringDecoder("utf8");
     let lineBuf = "";
     let lineBufBytes = 0;
     let lineOverflow = false;
@@ -376,60 +379,8 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
     let exitInfo = null;
     let drainTimer = null;
 
-    const finish = async (code, signal) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (drainTimer) clearTimeout(drainTimer);
-      try {
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-      } catch {}
-      if (pid > 0 && isGroupAlive(pid)) {
-        await terminateGroup(pid, timedOut ? KILL_GRACE_MS : 600);
-      }
-      if (activeChildPid === pid) activeChildPid = 0;
-      if (onStdoutLine && !lineOverflow && lineBuf.trim()) {
-        try {
-          onStdoutLine(lineBuf);
-        } catch {}
-      } else if (lineOverflow && onStdoutOverflow) {
-        try {
-          onStdoutOverflow();
-        } catch {}
-      }
-      const exitCode = spawnError
-        ? 127
-        : timedOut
-          ? 124
-          : code !== null
-            ? code
-            : signal === "SIGTERM"
-              ? 143
-              : signal === "SIGKILL"
-                ? 137
-                : 1;
-      resolveRun({
-        exitCode,
-        timedOut,
-        spawnError,
-        pid,
-        wallSec: Number(((Date.now() - started) / 1000).toFixed(1)),
-        stdoutTail: stdoutCap.finish(),
-        stderrTail: stderrCap.finish(),
-      });
-    };
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      void terminateGroup(pid, KILL_GRACE_MS).finally(() => {
-        void finish(124, "SIGKILL");
-      });
-    }, timeoutMs);
-    timer.unref();
-
-    child.stdout.on("data", (buf) => {
-      const s = buf.toString("utf8");
+    const handleStdoutText = (s) => {
+      if (!s) return;
       if (onStdoutLine) {
         let start = 0;
         let nl;
@@ -485,10 +436,70 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
       } else {
         stdoutCap.write(s);
       }
+    };
+
+    const finish = async (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (drainTimer) clearTimeout(drainTimer);
+      try {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      } catch {}
+      if (pid > 0 && isGroupAlive(pid)) {
+        await terminateGroup(pid, timedOut ? KILL_GRACE_MS : 600);
+      }
+      if (activeChildPid === pid) activeChildPid = 0;
+      handleStdoutText(stdoutDecoder.end());
+      const remErr = stderrDecoder.end();
+      if (remErr) stderrCap.write(remErr);
+      if (onStdoutLine && !lineOverflow && lineBuf.trim()) {
+        try {
+          onStdoutLine(lineBuf);
+        } catch {}
+      } else if (lineOverflow && onStdoutOverflow) {
+        try {
+          onStdoutOverflow();
+        } catch {}
+      }
+      const exitCode = spawnError
+        ? 127
+        : timedOut
+          ? 124
+          : code !== null
+            ? code
+            : signal === "SIGTERM"
+              ? 143
+              : signal === "SIGKILL"
+                ? 137
+                : 1;
+      resolveRun({
+        exitCode,
+        timedOut,
+        spawnError,
+        pid,
+        wallSec: Number(((Date.now() - started) / 1000).toFixed(1)),
+        stdoutTail: stdoutCap.finish(),
+        stderrTail: stderrCap.finish(),
+      });
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      void terminateGroup(pid, KILL_GRACE_MS).finally(() => {
+        void finish(124, "SIGKILL");
+      });
+    }, timeoutMs);
+    timer.unref();
+
+    child.stdout.on("data", (buf) => {
+      handleStdoutText(stdoutDecoder.write(buf));
     });
 
     child.stderr.on("data", (buf) => {
-      stderrCap.write(buf.toString("utf8"));
+      const s = stderrDecoder.write(buf);
+      if (s) stderrCap.write(s);
     });
 
     child.on("error", (err) => {
