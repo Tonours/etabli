@@ -168,10 +168,69 @@ function parseArgs(argv) {
   return opts;
 }
 
-function appendSanitizedTail(prev, chunk, maxBytes = MAX_CAPTURE_BYTES) {
-  const combined = sanitizeText(prev + chunk);
-  if (combined.length <= maxBytes) return combined;
-  return combined.slice(combined.length - maxBytes);
+class SanitizedLineTail {
+  constructor(maxTailChars = MAX_CAPTURE_BYTES, maxLineChars = MAX_LINE_BYTES) {
+    this.maxTailChars = maxTailChars;
+    this.maxLineChars = maxLineChars;
+    this.tail = "";
+    this.pending = "";
+    this.pendingOverflow = false;
+  }
+
+  pushLine(rawLine) {
+    const clean = sanitizeText(rawLine);
+    const next = this.tail ? `${this.tail}\n${clean}` : clean;
+    if (next.length <= this.maxTailChars) {
+      this.tail = next;
+      return;
+    }
+    const sliced = next.slice(next.length - this.maxTailChars);
+    const firstNl = sliced.indexOf("\n");
+    this.tail = firstNl !== -1 ? sliced.slice(firstNl + 1) : sliced;
+  }
+
+  write(chunk) {
+    let start = 0;
+    let nl;
+    while ((nl = chunk.indexOf("\n", start)) !== -1) {
+      const piece = chunk.slice(start, nl);
+      start = nl + 1;
+      if (this.pendingOverflow) {
+        this.pending = "";
+        this.pendingOverflow = false;
+        this.pushLine("[oversized output line omitted]");
+      } else if (this.pending.length + piece.length <= this.maxLineChars) {
+        const line = this.pending + piece;
+        this.pending = "";
+        this.pushLine(line);
+      } else {
+        this.pending = "";
+        this.pushLine("[oversized output line omitted]");
+      }
+    }
+    const rem = chunk.slice(start);
+    if (!this.pendingOverflow) {
+      if (this.pending.length + rem.length <= this.maxLineChars) {
+        this.pending += rem;
+      } else {
+        this.pending = "";
+        this.pendingOverflow = true;
+      }
+    }
+  }
+
+  finish() {
+    if (this.pendingOverflow) {
+      this.pending = "";
+      this.pendingOverflow = false;
+      this.pushLine("[oversized output line omitted]");
+    } else if (this.pending.length > 0) {
+      const line = this.pending;
+      this.pending = "";
+      this.pushLine(line);
+    }
+    return this.tail;
+  }
 }
 
 function sleep(ms) {
@@ -291,8 +350,8 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
     const pid = child.pid ?? 0;
     activeChildPid = pid;
 
-    let stdoutTail = "";
-    let stderrTail = "";
+    const stdoutCap = new SanitizedLineTail();
+    const stderrCap = new SanitizedLineTail();
     let lineBuf = "";
     let lineOverflow = false;
     let timedOut = false;
@@ -340,8 +399,8 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
         spawnError,
         pid,
         wallSec: Number(((Date.now() - started) / 1000).toFixed(1)),
-        stdoutTail,
-        stderrTail,
+        stdoutTail: stdoutCap.finish(),
+        stderrTail: stderrCap.finish(),
       });
     };
 
@@ -401,17 +460,17 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
           }
         }
       } else {
-        stdoutTail = appendSanitizedTail(stdoutTail, s);
+        stdoutCap.write(s);
       }
     });
 
     child.stderr.on("data", (buf) => {
-      stderrTail = appendSanitizedTail(stderrTail, buf.toString("utf8"));
+      stderrCap.write(buf.toString("utf8"));
     });
 
     child.on("error", (err) => {
       spawnError = String(err?.code || err?.message || err);
-      stderrTail = appendSanitizedTail(stderrTail, String(err?.message ?? err));
+      stderrCap.write(String(err?.message ?? err) + "\n");
       void finish(127, null);
     });
 

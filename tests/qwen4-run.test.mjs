@@ -659,7 +659,7 @@ describe("qwen4-run", () => {
     }
   });
 
-  test("secret spanning 16KB capture truncation boundary is redacted before slicing", () => {
+  test("split-chunk Bearer secrets and 16KB boundary secrets are redacted in retry prompt and JSON tail", () => {
     const tmp = mkdtempSync(join(tmpdir(), "q4r-boundary-"));
     try {
       const repo = join(tmp, "repo");
@@ -677,11 +677,24 @@ describe("qwen4-run", () => {
         `
       );
 
-      const secretVal = "Boundary" + "Secret" + "4321";
-      const verifyScript = join(tmp, "emit-boundary.mjs");
+      const s1 = "Synthetic" + "Suffix91";
+      const s2 = "Synthetic" + "Value92";
+      const s3 = "Boundary" + "Secret93";
+      const verifyScript = join(tmp, "emit-split-chunks.mjs");
       writeFileSync(
         verifyScript,
-        `process.stderr.write("x".repeat(4000) + " password=" + ${JSON.stringify(secretVal)} + " " + "y".repeat(16380) + "\\n"); process.exit(1);\n`,
+        `
+        // Emit >16KB first, then split secrets across timed chunks right inside the final 500 bytes!
+        for (let i = 0; i < 400; i++) process.stderr.write("line-" + i + "-" + "x".repeat(45) + "\\n");
+        process.stderr.write("auth1: Bearer demo");
+        setTimeout(() => {
+          process.stderr.write(${JSON.stringify(s1)} + "\\nauth2: Bearer ");
+          setTimeout(() => {
+            process.stderr.write(${JSON.stringify(s2)} + "\\nauth3: password=" + ${JSON.stringify(s3)} + "\\nTAIL_MARKER\\n");
+            process.exit(1);
+          }, 30);
+        }, 30);
+        `,
         "utf8"
       );
 
@@ -701,9 +714,16 @@ describe("qwen4-run", () => {
 
       assert.equal(r.status, 1);
       const out = JSON.parse(r.stdout);
-      assert.doesNotMatch(out.lastVerifyTail, new RegExp(secretVal));
+      assert.match(out.lastVerifyTail, /TAIL_MARKER/, "tail must include final lines where secrets were emitted");
+      assert.match(out.lastVerifyTail, /\[REDACTED\]/);
+      for (const secret of [s1, s2, s3]) {
+        assert.doesNotMatch(out.lastVerifyTail, new RegExp(secret));
+      }
       const prompts = readFileSync(promptsLog, "utf8");
-      assert.doesNotMatch(prompts, new RegExp(secretVal));
+      assert.match(prompts, /TAIL_MARKER/);
+      for (const secret of [s1, s2, s3]) {
+        assert.doesNotMatch(prompts, new RegExp(secret));
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
