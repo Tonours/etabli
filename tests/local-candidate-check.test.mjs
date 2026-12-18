@@ -1149,5 +1149,121 @@ describe("local-candidate-check", () => {
     test("verify refuses a missing registry with exit 2", () => {
       assert.equal(verify(`${base}..HEAD`).status, 2);
     });
+
+    test("integrate and verify refuse hand-crafted partial or schema-invalid accept records", () => {
+      assert.equal(integrate(accepted.recordPath).status, 0);
+      const validEntry = JSON.parse(registryLines()[0]);
+      const baseRecord = JSON.parse(readFileSync(accepted.recordPath, "utf8"));
+      const mutations = [
+        ["prose-reasons", { ...baseRecord, reasons: ["manual check ok"] }],
+        ["missing-holdout", { ...baseRecord, holdout: undefined }],
+        ["missing-verify", { ...baseRecord, verify: undefined }],
+        ["holdout-hash-mismatch", { ...baseRecord, holdout: { ...baseRecord.holdout, expectedSha256: "0".repeat(64) } }],
+        ["holdout-bad-hex", { ...baseRecord, holdout: { ...baseRecord.holdout, sha256: "not-hex", expectedSha256: "not-hex" } }],
+        ["holdout-timeout", { ...baseRecord, holdout: { ...baseRecord.holdout, timedOut: true } }],
+        ["verify-timeout", { ...baseRecord, verify: { ...baseRecord.verify, timedOut: true } }],
+        ["verify-empty-cmd", { ...baseRecord, verify: { ...baseRecord.verify, command: "   " } }],
+        ["bad-base-oid", { ...baseRecord, base: "abc1234" }],
+        ["bad-tree-oid", { ...baseRecord, tree: "HEAD" }],
+        ["empty-files", { ...baseRecord, files: [], changed: [] }],
+        ["too-many-files", { ...baseRecord, files: ["a.sh", "b.sh", "c.sh", "lib.sh"] }],
+        ["out-of-slice-changed", { ...baseRecord, changed: ["lib.sh", "other.txt"] }],
+        ["duplicate-changed", { ...baseRecord, changed: ["lib.sh", "lib.sh"] }],
+        ["relative-contract-path", { ...baseRecord, contract: { ...baseRecord.contract, path: "contract.md" } }],
+        ["bad-contract-sha", { ...baseRecord, contract: { ...baseRecord.contract, sha256: "short" } }],
+      ];
+      for (const [name, mutated] of mutations) {
+        const forgedPath = join(dir, "state", `forged-${name}.json`);
+        writeFileSync(forgedPath, `${JSON.stringify(mutated, null, 2)}\n`);
+        const intRes = integrate(forgedPath);
+        assert.equal(intRes.status, 1, `${name} integrate should refuse: ${intRes.stdout}${intRes.stderr}`);
+        assert.match(intRes.stdout, /not an accepted parent record/);
+        writeFileSync(
+          registry,
+          `${JSON.stringify({ ...validEntry, record: { path: forgedPath, sha256: sha(forgedPath) } })}\n`,
+        );
+        const verRes = verify(`${base}..HEAD`);
+        assert.equal(verRes.status, 1, `${name} verify should flag mismatch: ${verRes.stdout}${verRes.stderr}`);
+        assert.match(verRes.stdout, /not an accepted parent record/);
+      }
+    });
+
+    test("verify flags mismatch when commit tree diff disagrees with record.files or record.changed", () => {
+      write("lib.sh", GOOD, parent);
+      write("other.txt", "sneaky out-of-slice edit\n", parent);
+      git(parent, "add", "lib.sh", "other.txt");
+      git(parent, "commit", "-qm", "feat: sneaky commit");
+      const sneakyCommit = git(parent, "rev-parse", "HEAD");
+      const sneakyTree = git(parent, "rev-parse", `${sneakyCommit}^{tree}`);
+      const baseRecord = JSON.parse(readFileSync(accepted.recordPath, "utf8"));
+      const forgedRecord = {
+        ...baseRecord,
+        base,
+        tree: sneakyTree,
+        files: ["lib.sh"],
+        changed: ["lib.sh"],
+      };
+      const forgedPath = join(dir, "state", "forged-tree-diff.json");
+      writeFileSync(forgedPath, `${JSON.stringify(forgedRecord, null, 2)}\n`);
+      writeFileSync(
+        registry,
+        `${JSON.stringify({
+          commit: sneakyCommit,
+          base,
+          tree: sneakyTree,
+          slice: forgedRecord.slice,
+          contract: { path: forgedRecord.contract.path, sha256: forgedRecord.contract.sha256 },
+          record: { path: forgedPath, sha256: sha(forgedPath) },
+        })}\n`,
+      );
+      const res = verify(`${base}..HEAD`);
+      assert.equal(res.status, 1, res.stdout + res.stderr);
+      assert.match(res.stdout, /changed paths disagree with record files\/changed/);
+
+      const underReportedPath = join(dir, "state", "forged-underreport.json");
+      writeFileSync(
+        underReportedPath,
+        `${JSON.stringify({ ...forgedRecord, files: ["lib.sh", "other.txt"], changed: ["lib.sh"] }, null, 2)}\n`,
+      );
+      writeFileSync(
+        registry,
+        `${JSON.stringify({
+          commit: sneakyCommit,
+          base,
+          tree: sneakyTree,
+          slice: forgedRecord.slice,
+          contract: { path: forgedRecord.contract.path, sha256: forgedRecord.contract.sha256 },
+          record: { path: underReportedPath, sha256: sha(underReportedPath) },
+        })}\n`,
+      );
+      const res2 = verify(`${base}..HEAD`);
+      assert.equal(res2.status, 1, res2.stdout + res2.stderr);
+      assert.match(res2.stdout, /changed paths disagree with record files\/changed/);
+    });
+
+    test("verify refuses registry entries with missing or mismatched contract.path", () => {
+      assert.equal(integrate(accepted.recordPath).status, 0);
+      const validEntry = JSON.parse(registryLines()[0]);
+      const altContract = join(dir, "state", "other-contract.md");
+      copyFileSync(validEntry.contract.path, altContract);
+
+      const missingPathEntry = {
+        ...validEntry,
+        contract: { sha256: validEntry.contract.sha256 },
+      };
+      writeFileSync(registry, `${JSON.stringify(missingPathEntry)}\n`);
+      const missingRes = verify(`${base}..HEAD`);
+      assert.equal(missingRes.status, 1, missingRes.stdout + missingRes.stderr);
+      assert.match(missingRes.stdout, /contract missing or altered/);
+
+      const mismatchedPathEntry = {
+        ...validEntry,
+        contract: { path: altContract, sha256: validEntry.contract.sha256 },
+      };
+      writeFileSync(registry, `${JSON.stringify(mismatchedPathEntry)}\n`);
+      const mismatchRes = verify(`${base}..HEAD`);
+      assert.equal(mismatchRes.status, 1, mismatchRes.stdout + mismatchRes.stderr);
+      assert.match(mismatchRes.stdout, /contract missing or altered/);
+    });
   });
 });
