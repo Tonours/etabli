@@ -760,7 +760,31 @@ describe("qwen4-run", () => {
       ]);
       assert.equal(r1.status, 1);
 
-      // 2. stopReason: "aborted" -> must NOT exit 3
+      // 2. Multibyte UTF-8 line (140,000 'é' = 280KB > 256KB) must trigger overflow too!
+      const fakeUtf8Overflow = makeFakePi(
+        tmp,
+        `
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Early claim" }] } }));
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "é".repeat(140000) }] } }));
+        `,
+        "fake-utf8-overflow.mjs"
+      );
+      const rUtf8 = runWrapper([
+        "--cwd",
+        repo,
+        "--pi-bin",
+        fakeUtf8Overflow,
+        "--prompt",
+        "Check",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(rUtf8.status, 1);
+
+      // 3. stopReason: "aborted" -> must NOT exit 3
       const fakeAborted = makeFakePi(
         tmp,
         `

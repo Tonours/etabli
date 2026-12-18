@@ -169,24 +169,30 @@ function parseArgs(argv) {
 }
 
 class SanitizedLineTail {
-  constructor(maxTailChars = MAX_CAPTURE_BYTES, maxLineChars = MAX_LINE_BYTES) {
-    this.maxTailChars = maxTailChars;
-    this.maxLineChars = maxLineChars;
-    this.tail = "";
+  constructor(maxTailBytes = MAX_CAPTURE_BYTES, maxLineBytes = MAX_LINE_BYTES) {
+    this.maxTailBytes = maxTailBytes;
+    this.maxLineBytes = maxLineBytes;
+    this.lines = [];
+    this.totalBytes = 0;
     this.pending = "";
+    this.pendingBytes = 0;
     this.pendingOverflow = false;
   }
 
   pushLine(rawLine) {
-    const clean = sanitizeText(rawLine);
-    const next = this.tail ? `${this.tail}\n${clean}` : clean;
-    if (next.length <= this.maxTailChars) {
-      this.tail = next;
-      return;
+    let clean = sanitizeText(rawLine);
+    let bytes = Buffer.byteLength(clean, "utf8");
+    if (bytes > this.maxTailBytes) {
+      clean = "[long output line omitted]";
+      bytes = Buffer.byteLength(clean, "utf8");
     }
-    const sliced = next.slice(next.length - this.maxTailChars);
-    const firstNl = sliced.indexOf("\n");
-    this.tail = firstNl !== -1 ? sliced.slice(firstNl + 1) : sliced;
+    const sep = this.lines.length > 0 ? 1 : 0;
+    this.lines.push({ text: clean, bytes });
+    this.totalBytes += bytes + sep;
+    while (this.lines.length > 1 && this.totalBytes > this.maxTailBytes) {
+      const dropped = this.lines.shift();
+      this.totalBytes -= dropped.bytes + 1;
+    }
   }
 
   write(chunk) {
@@ -194,26 +200,33 @@ class SanitizedLineTail {
     let nl;
     while ((nl = chunk.indexOf("\n", start)) !== -1) {
       const piece = chunk.slice(start, nl);
+      const pieceBytes = Buffer.byteLength(piece, "utf8");
       start = nl + 1;
       if (this.pendingOverflow) {
         this.pending = "";
+        this.pendingBytes = 0;
         this.pendingOverflow = false;
         this.pushLine("[oversized output line omitted]");
-      } else if (this.pending.length + piece.length <= this.maxLineChars) {
+      } else if (this.pendingBytes + pieceBytes <= this.maxLineBytes) {
         const line = this.pending + piece;
         this.pending = "";
+        this.pendingBytes = 0;
         this.pushLine(line);
       } else {
         this.pending = "";
+        this.pendingBytes = 0;
         this.pushLine("[oversized output line omitted]");
       }
     }
     const rem = chunk.slice(start);
-    if (!this.pendingOverflow) {
-      if (this.pending.length + rem.length <= this.maxLineChars) {
+    if (!this.pendingOverflow && rem.length > 0) {
+      const remBytes = Buffer.byteLength(rem, "utf8");
+      if (this.pendingBytes + remBytes <= this.maxLineBytes) {
         this.pending += rem;
+        this.pendingBytes += remBytes;
       } else {
         this.pending = "";
+        this.pendingBytes = 0;
         this.pendingOverflow = true;
       }
     }
@@ -222,14 +235,16 @@ class SanitizedLineTail {
   finish() {
     if (this.pendingOverflow) {
       this.pending = "";
+      this.pendingBytes = 0;
       this.pendingOverflow = false;
       this.pushLine("[oversized output line omitted]");
     } else if (this.pending.length > 0) {
       const line = this.pending;
       this.pending = "";
+      this.pendingBytes = 0;
       this.pushLine(line);
     }
-    return this.tail;
+    return this.lines.map((l) => l.text).join("\n");
   }
 }
 
@@ -353,6 +368,7 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
     const stdoutCap = new SanitizedLineTail();
     const stderrCap = new SanitizedLineTail();
     let lineBuf = "";
+    let lineBufBytes = 0;
     let lineOverflow = false;
     let timedOut = false;
     let settled = false;
@@ -419,16 +435,19 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
         let nl;
         while ((nl = s.indexOf("\n", start)) !== -1) {
           const piece = s.slice(start, nl);
+          const pieceBytes = Buffer.byteLength(piece, "utf8");
           start = nl + 1;
           if (!lineOverflow) {
-            if (lineBuf.length + piece.length <= MAX_LINE_BYTES) {
+            if (lineBufBytes + pieceBytes <= MAX_LINE_BYTES) {
               const full = lineBuf + piece;
               lineBuf = "";
+              lineBufBytes = 0;
               try {
                 onStdoutLine(full);
               } catch {}
             } else {
               lineBuf = "";
+              lineBufBytes = 0;
               if (onStdoutOverflow) {
                 try {
                   onStdoutOverflow();
@@ -437,6 +456,7 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
             }
           } else {
             lineBuf = "";
+            lineBufBytes = 0;
             lineOverflow = false;
             if (onStdoutOverflow) {
               try {
@@ -446,11 +466,14 @@ function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine, onStdou
           }
         }
         const rem = s.slice(start);
-        if (!lineOverflow) {
-          if (lineBuf.length + rem.length <= MAX_LINE_BYTES) {
+        if (!lineOverflow && rem.length > 0) {
+          const remBytes = Buffer.byteLength(rem, "utf8");
+          if (lineBufBytes + remBytes <= MAX_LINE_BYTES) {
             lineBuf += rem;
+            lineBufBytes += remBytes;
           } else {
             lineBuf = "";
+            lineBufBytes = 0;
             lineOverflow = true;
             if (onStdoutOverflow) {
               try {
