@@ -97,7 +97,7 @@ function review(cwd, range, { model, effort }) {
 }
 
 const SEVERITY = { "🔴": "important", "🟡": "nit", "🟣": "pre_existing" };
-const LABEL = { important: "Important", nit: "Nit", pre_existing: "Pre-existing" };
+const LABEL = { important: "Must fix", nit: "Preferential", pre_existing: "Pre-existing" };
 
 // /code-review answers with a JSON list or a counted, numbered list. Anything else is null, never clean.
 export function parseFindings(text) {
@@ -108,7 +108,7 @@ export function parseFindings(text) {
       const valid = Array.isArray(list) && list.every((item) => typeof item?.file === "string" && typeof item.summary === "string");
       if (!valid) return null;
       return list.map(({ file, line, severity, summary, failure_scenario: scenario }) => ({
-        file, line, severity, text: scenario ? `${summary}\n\nFailure scenario: ${scenario}` : summary,
+        file, line, severity, text: summary, ...(scenario ? { scenario } : {}),
       }));
     } catch {
       return null;
@@ -135,19 +135,28 @@ export function commentable(diff) {
 }
 
 export function reviewPayload(findings, head, lines) {
+  const sha = `\`${head.slice(0, 7)}\``;
+  if (findings.length === 0) return { commit_id: head, event: "APPROVE", body: `Approved after review of ${sha}: no finding posted.` };
   const inline = findings.filter(({ file, line }) => lines.has(`${file}:${line}`));
   const rest = findings.filter((finding) => !inline.includes(finding));
-  const label = ({ severity }) => `**${LABEL[severity] ?? "Finding"}**`;
-  // A zero-width space keeps an @name in the text from notifying anyone.
-  const quiet = (text) => text.replace(/@(?=\w)/g, "@\u200b");
-  const count = `${findings.length} finding${findings.length > 1 ? "s" : ""} on ${head.slice(0, 8)}.`;
+  const label = ({ severity }) => LABEL[severity] ?? "Finding";
+  const render = (f) => [`**${label(f)}**: ${f.text}`, ...(f.scenario ? [`<details><summary>Failure scenario</summary>\n\n${f.scenario}\n</details>`] : [])].join("\n");
+  const muteMentions = (text) => text.replace(/@(?=\w)/g, "@\u200b");
+  const counts = new Map();
+  for (const f of findings) counts.set(label(f).toLowerCase(), (counts.get(label(f).toLowerCase()) ?? 0) + 1);
+  const tally = [...counts].map(([name, n]) => `${n} ${name}`).join(", ");
+  const body = [
+    `Reviewed ${sha}: ${tally} posted${rest.length > 0 ? `, ${rest.length} outside the diff below` : ""}.`,
+    ...rest.map((f) => `**Applies to:** \`${f.file}${f.line ? `:${f.line}` : ""}\`\n${render(f)}`),
+  ];
   return {
     commit_id: head,
     event: "COMMENT",
-    body: quiet([count, ...rest.map((f) => `${label(f)} \`${f.file}${f.line ? `:${f.line}` : ""}\`\n${f.text}`)].join("\n\n")),
-    comments: inline.map((f) => ({ path: f.file, line: f.line, side: "RIGHT", body: quiet(`${label(f)}: ${f.text}`) })),
+    body: muteMentions(body.join("\n\n")),
+    comments: inline.map((f) => ({ path: f.file, line: f.line, side: "RIGHT", body: muteMentions(render(f)) })),
   };
 }
+
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
@@ -181,7 +190,7 @@ async function main() {
       const now = readPr(number, repo);
       if (now.state !== "OPEN" || now.headRefOid !== pr.headRefOid) throw new Error("the PR moved or closed during the review; nothing posted");
       const diff = git("-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "-U3", parent, commit);
-      const payload = approvable ? { commit_id: pr.headRefOid, event: "APPROVE" } : reviewPayload(findings, pr.headRefOid, commentable(diff));
+      const payload = reviewPayload(findings, pr.headRefOid, commentable(diff));
       outcome.review_url = "unknown: check the PR before any retry";
       const posted = gh(["api", `repos/${repo}/pulls/${number}/reviews`, "--input", "-"], JSON.stringify(payload));
       outcome.review_url = JSON.parse(posted).html_url;

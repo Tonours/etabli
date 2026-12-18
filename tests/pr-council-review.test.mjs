@@ -128,8 +128,13 @@ test('the default adds one comment review pinned to the head when it finds somet
   assert.equal(r.post.event, 'COMMENT');
   assert.equal(r.post.commit_id, r.HEAD);
   assert.deepEqual(r.post.comments.map(({ path, line, side }) => [path, line, side]), [['lib.js', 1, 'RIGHT']]);
-  assert.match(r.post.body, /^3 findings on /);
-  assert.match(r.post.body, /`lib\.js:18`[\s\S]*`other\.js:3`/);
+  assert.equal(r.post.body, [
+    `Reviewed \`${r.HEAD.slice(0, 7)}\`: 3 must fix posted, 2 outside the diff below.`,
+    '**Applies to:** `lib.js:18`\n**Must fix**: Wrong default\n<details><summary>Failure scenario</summary>\n\nempty input\n</details>',
+    '**Applies to:** `other.js:3`\n**Must fix**: Wrong default\n<details><summary>Failure scenario</summary>\n\nempty input\n</details>',
+  ].join('\n\n'));
+  assert.equal(r.post.comments[0].body, '**Must fix**: Wrong default\n<details><summary>Failure scenario</summary>\n\nempty input\n</details>');
+  assert.doesNotMatch(JSON.stringify(r.post), /claude|opus|sonnet/i);
   assert.equal(r.read('gh.log').match(/^api/gm).length, 1);
   assert.doesNotMatch(readFileSync(script, 'utf8'), /REQUEST_CHANGES/);
 });
@@ -139,7 +144,9 @@ test('a clean review approves the reviewed head', () => {
   assert.equal(r.status, 0);
   assert.equal(r.outcome.verdict, 'CLEAN');
   assert.equal(r.outcome.review_url, 'https://example.test/review');
-  assert.deepEqual(r.post, { commit_id: r.HEAD, event: 'APPROVE' });
+  assert.equal(r.post.event, 'APPROVE');
+  assert.equal(r.post.commit_id, r.HEAD);
+  assert.equal(r.post.body, `Approved after review of \`${r.HEAD.slice(0, 7)}\`: no finding posted.`);
 });
 
 test('a clean review of the reviewer own PR posts nothing', () => {
@@ -219,7 +226,7 @@ test('both /code-review formats are read, anything else is not', () => {
     { file: 'a/b.rs', line: 12, severity: 'important', text: 'First.\nMore on it.' },
     { file: 'c.rs', line: 3, severity: 'nit', text: 'Second.' },
   ]);
-  assert.equal(parseFindings(json([finding(1)]))[0].text, 'Wrong default\n\nFailure scenario: empty input');
+  assert.deepEqual(parseFindings(json([finding(1)]))[0], { file: 'lib.js', line: 1, severity: 'important', text: 'Wrong default', scenario: 'empty input' });
   assert.deepEqual(parseFindings('[]'), []);
   assert.deepEqual(parseFindings('No findings.'), []);
   for (const bad of ['', 'All good', text.replace('2 findings', '3 findings'), '```json\n[{"file":1}]\n```', '```json\n{\n```']) assert.equal(parseFindings(bad), null, bad);
@@ -229,6 +236,6 @@ test('only new-side diff lines take an inline comment, and @names notify nobody'
   const diff = 'diff --git a/a b.js b/a b.js\n--- a/a b.js\t\n+++ b/a b.js\t\n@@ -1,2 +4,2 @@\n x\n++++ b/fake\n@@ -9 +9,0 @@\n-y\ndiff --git a/gone b/gone\n--- a/gone\n+++ /dev/null\n@@ -1 +0,0 @@\n-z';
   assert.deepEqual([...commentable(diff)], ['a b.js:4', 'a b.js:5']);
   const { body, comments } = reviewPayload([{ file: 'a b.js', line: 4, severity: 'nit', text: 'ask @someone' }], 'a'.repeat(40), commentable(diff));
-  assert.equal(body, '1 finding on aaaaaaaa.');
-  assert.equal(comments[0].body, '**Nit**: ask @​someone');
+  assert.equal(body, 'Reviewed `aaaaaaa`: 1 preferential posted.');
+  assert.equal(comments[0].body, '**Preferential**: ask @​someone');
 });
