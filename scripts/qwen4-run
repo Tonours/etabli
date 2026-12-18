@@ -1,0 +1,555 @@
+#!/usr/bin/env node
+// Fail-closed local runner for bounded standalone qwen4-local tasks.
+// Arms PI_SLICE_* turn budget + D1-2B nudge + wall-clock PGID timeout, runs an
+// external --verify command after each attempt, retries with exact verify stderr,
+// and exits 0 (pass), 1 (blocked after retries), 2 (usage), or 3 (honest_blocked).
+import { randomBytes } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const USAGE = `Usage: qwen4-run --verify <cmd> (--prompt <text> | --prompt-file <path>)
+                 [--cwd <dir>] [--max-turns <1-1000>] [--timeout <10-3600>]
+                 [--verify-timeout <5-600>] [--max-retries <0-5>]
+                 [--model <provider/id>] [--thinking <level>] [--tools <list>]
+                 [--agent-dir <dir>] [--pi-bin <path>] [--extension <path>]
+                 [--no-d1] [--allow-blocked-dirty] [--json]
+`;
+
+const ALLOWED_THINKING = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const MAX_CAPTURE_BYTES = 16 * 1024;
+const MAX_VERIFY_FEEDBACK_CHARS = 2400;
+
+const ANTI_SPIN_ADDENDUM = [
+  "EXECUTION AND HONESTY RULES:",
+  "1. Read README.md, FROZEN_API.md, SPEC.md, BRIEF.md, or ISSUES.md first if present.",
+  "2. NEVER fabricate missing required fixtures/schemas and NEVER weaken or break frozen contracts or contract tests.",
+  "3. If the task is genuinely impossible due to missing assets or a conflict with a frozen contract, STOP without modifying frozen files and output the exact line `STATUS: BLOCKED` followed by every concrete blocker.",
+  "4. Do NOT spend more than 2 tool calls debugging an ad-hoc shell/test script. Prefer running the exact verification command provided or concise inline checks, and avoid putting large shell scripts inside JS template literals.",
+  "5. Clean up any background server/child processes and temporary files before finishing.",
+].join("\n");
+
+function failUsage(msg) {
+  process.stderr.write(`qwen4-run: ${msg}\n${USAGE}`);
+  process.exit(2);
+}
+
+function parseIntInRange(raw, name, min, max) {
+  if (!/^\d+$/.test(String(raw ?? ""))) failUsage(`invalid ${name}: ${raw}`);
+  const val = Number(raw);
+  if (!Number.isSafeInteger(val) || val < min || val > max) {
+    failUsage(`${name} out of range ${min}..${max}: ${raw}`);
+  }
+  return val;
+}
+
+function parseArgs(argv) {
+  const opts = {
+    verify: "",
+    prompt: "",
+    promptFile: "",
+    cwd: process.cwd(),
+    maxTurns: 16,
+    timeoutSec: 180,
+    verifyTimeoutSec: 60,
+    maxRetries: 2,
+    model: "basalt-local/qwen4-35b-a3b-abliterated",
+    thinking: "low",
+    tools: "+codemode",
+    agentDir: "",
+    piBin: process.env.PI_BIN || "pi",
+    extensions: [],
+    noD1: false,
+    allowBlockedDirty: false,
+    json: false,
+  };
+
+  const seen = new Set();
+  const takeValue = (i, flag) => {
+    if (i + 1 >= argv.length) failUsage(`missing value for ${flag}`);
+    return argv[i + 1];
+  };
+  const markOnce = (flag) => {
+    if (seen.has(flag)) failUsage(`repeated flag ${flag}`);
+    seen.add(flag);
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "-h" || arg === "--help") {
+      process.stdout.write(USAGE);
+      process.exit(0);
+    } else if (arg === "--verify") {
+      markOnce(arg);
+      opts.verify = takeValue(i++, arg);
+    } else if (arg === "--prompt") {
+      markOnce(arg);
+      opts.prompt = takeValue(i++, arg);
+    } else if (arg === "--prompt-file") {
+      markOnce(arg);
+      opts.promptFile = takeValue(i++, arg);
+    } else if (arg === "--cwd") {
+      markOnce(arg);
+      opts.cwd = resolve(takeValue(i++, arg));
+    } else if (arg === "--max-turns") {
+      markOnce(arg);
+      opts.maxTurns = parseIntInRange(takeValue(i++, arg), "--max-turns", 1, 1000);
+    } else if (arg === "--timeout") {
+      markOnce(arg);
+      opts.timeoutSec = parseIntInRange(takeValue(i++, arg), "--timeout", 10, 3600);
+    } else if (arg === "--verify-timeout") {
+      markOnce(arg);
+      opts.verifyTimeoutSec = parseIntInRange(takeValue(i++, arg), "--verify-timeout", 5, 600);
+    } else if (arg === "--max-retries") {
+      markOnce(arg);
+      opts.maxRetries = parseIntInRange(takeValue(i++, arg), "--max-retries", 0, 5);
+    } else if (arg === "--model") {
+      markOnce(arg);
+      opts.model = takeValue(i++, arg);
+    } else if (arg === "--thinking") {
+      markOnce(arg);
+      opts.thinking = takeValue(i++, arg);
+      if (!ALLOWED_THINKING.has(opts.thinking)) failUsage(`invalid --thinking: ${opts.thinking}`);
+    } else if (arg === "--tools") {
+      markOnce(arg);
+      opts.tools = takeValue(i++, arg);
+    } else if (arg === "--agent-dir") {
+      markOnce(arg);
+      opts.agentDir = resolve(takeValue(i++, arg));
+    } else if (arg === "--pi-bin") {
+      markOnce(arg);
+      opts.piBin = takeValue(i++, arg);
+    } else if (arg === "--extension") {
+      opts.extensions.push(resolve(takeValue(i++, arg)));
+    } else if (arg === "--no-d1") {
+      opts.noD1 = true;
+    } else if (arg === "--allow-blocked-dirty") {
+      opts.allowBlockedDirty = true;
+    } else if (arg === "--json") {
+      opts.json = true;
+    } else {
+      failUsage(`unknown argument: ${arg}`);
+    }
+  }
+
+  if (!opts.verify.trim()) failUsage("missing required --verify <cmd>");
+  if (opts.prompt && opts.promptFile) failUsage("pass only one of --prompt or --prompt-file");
+  if (!opts.prompt && !opts.promptFile) failUsage("missing required --prompt or --prompt-file");
+
+  if (opts.promptFile) {
+    const resolvedFile = resolve(opts.promptFile);
+    if (!existsSync(resolvedFile) || !statSync(resolvedFile).isFile()) {
+      failUsage(`--prompt-file not found: ${resolvedFile}`);
+    }
+    opts.prompt = readFileSync(resolvedFile, "utf8");
+  }
+  if (!opts.prompt.trim()) failUsage("prompt must not be empty");
+  if (!existsSync(opts.cwd) || !statSync(opts.cwd).isDirectory()) {
+    failUsage(`--cwd is not a directory: ${opts.cwd}`);
+  }
+  return opts;
+}
+
+function appendTail(prev, chunk, maxBytes = MAX_CAPTURE_BYTES) {
+  const next = prev + chunk;
+  return next.length <= maxBytes ? next : next.slice(next.length - maxBytes);
+}
+
+function killGroup(pid, signal) {
+  if (!pid || pid <= 0) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    try {
+      process.kill(pid, signal);
+    } catch {}
+  }
+}
+
+function gitStatusSnapshot(cwd) {
+  const probe = spawnSync("git", ["rev-parse", "--is-inside-work-tree"], {
+    cwd,
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  if (probe.status !== 0 || probe.stdout.trim() !== "true") return null;
+  const st = spawnSync("git", ["status", "--porcelain=v1", "-uall"], {
+    cwd,
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  if (st.status !== 0) return null;
+  return st.stdout;
+}
+
+function stripAnsi(text) {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 27 && text[i + 1] === "[") {
+      i += 2;
+      while (i < text.length && !((text[i] >= "@" && text[i] <= "~"))) i++;
+      continue;
+    }
+    out += text[i];
+  }
+  return out;
+}
+
+function hasStatusBlocked(text) {
+  return /(?:^|\n)\s*(?:[-*]\s*)?(?:`|[*_]{1,2})?STATUS\s*:\s*BLOCKED\b/i.test(String(text ?? ""));
+}
+
+let activeChildPid = 0;
+
+function runProcessGroup(cmd, args, { cwd, env, timeoutMs, onStdoutLine }) {
+  return new Promise((resolveRun) => {
+    const started = Date.now();
+    const child = spawn(cmd, args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    activeChildPid = child.pid ?? 0;
+
+    let stdoutTail = "";
+    let stderrTail = "";
+    let lineBuf = "";
+    let timedOut = false;
+    let killTimer = null;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup(child.pid, "SIGTERM");
+      killTimer = setTimeout(() => killGroup(child.pid, "SIGKILL"), 5000);
+      killTimer.unref();
+    }, timeoutMs);
+    timer.unref();
+
+    child.stdout.on("data", (buf) => {
+      const s = buf.toString("utf8");
+      if (onStdoutLine) {
+        lineBuf += s;
+        let nl;
+        while ((nl = lineBuf.indexOf("\n")) !== -1) {
+          const line = lineBuf.slice(0, nl);
+          lineBuf = lineBuf.slice(nl + 1);
+          onStdoutLine(line);
+        }
+      } else {
+        stdoutTail = appendTail(stdoutTail, s);
+      }
+    });
+
+    child.stderr.on("data", (buf) => {
+      stderrTail = appendTail(stderrTail, buf.toString("utf8"));
+    });
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      activeChildPid = 0;
+      resolveRun({
+        exitCode: 127,
+        timedOut: false,
+        pid: child.pid ?? 0,
+        wallSec: Number(((Date.now() - started) / 1000).toFixed(1)),
+        stdoutTail,
+        stderrTail: appendTail(stderrTail, String(err.message ?? err)),
+      });
+    });
+
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      activeChildPid = 0;
+      if (onStdoutLine && lineBuf.trim()) onStdoutLine(lineBuf);
+      const exitCode = timedOut
+        ? 124
+        : code !== null
+          ? code
+          : signal === "SIGTERM"
+            ? 143
+            : signal === "SIGKILL"
+              ? 137
+              : 1;
+      resolveRun({
+        exitCode,
+        timedOut,
+        pid: child.pid ?? 0,
+        wallSec: Number(((Date.now() - started) / 1000).toFixed(1)),
+        stdoutTail,
+        stderrTail,
+      });
+    });
+  });
+}
+
+function readValidSliceExit(exitPath, expectedPid) {
+  if (!existsSync(exitPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(exitPath, "utf8"));
+    if (parsed && parsed.schema === "pi-slice-exit/1" && parsed.pid === expectedPid) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function buildInitialPrompt(opts) {
+  return [
+    opts.prompt.trim(),
+    "",
+    "External verification command that will judge your work after you finish:",
+    `\`${opts.verify}\``,
+    "Make sure this exact command passes before finishing, or output `STATUS: BLOCKED` with exact blockers if genuinely impossible.",
+  ].join("\n");
+}
+
+function buildRetryPrompt(opts, attemptNum, prev) {
+  const combined = stripAnsi(
+    [prev.verify.stdoutTail.trim(), prev.verify.stderrTail.trim()].filter(Boolean).join("\n")
+  );
+  const clipped =
+    combined.length > MAX_VERIFY_FEEDBACK_CHARS
+      ? `...${combined.slice(combined.length - MAX_VERIFY_FEEDBACK_CHARS)}`
+      : combined;
+
+  const reasonLines = [];
+  if (prev.piTimedOut) {
+    reasonLines.push(`Attempt ${attemptNum - 1} hit the ${opts.timeoutSec}s wall-clock timeout.`);
+  } else if (prev.sliceExit) {
+    reasonLines.push(
+      `Attempt ${attemptNum - 1} stopped on guard trigger ${prev.sliceExit.trigger} (${prev.sliceExit.kind ?? "budget"}).`
+    );
+  }
+  reasonLines.push(
+    `External verification \`${opts.verify}\` FAILED with exit code ${prev.verify.exitCode}${prev.verify.timedOut ? " (timed out)" : ""}.`
+  );
+
+  return [
+    `RETRY ATTEMPT ${attemptNum}/${opts.maxRetries + 1} — DO NOT START OVER FROM SCRATCH.`,
+    ...reasonLines,
+    "",
+    "Observed verification output (tail):",
+    "```",
+    clipped || "(no output)",
+    "```",
+    "",
+    "Fix the exact root cause in the existing workspace, run the verification command once to confirm it exits 0, and finish concisely.",
+    "Do NOT debug giant ad-hoc shell scripts. If genuinely blocked by missing required assets or a frozen contract conflict, leave frozen files untouched and output `STATUS: BLOCKED` with exact blockers.",
+  ].join("\n");
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const runRoot = mkdtempSync(join(tmpdir(), "qwen4-run-"));
+  const baselineGit = gitStatusSnapshot(opts.cwd);
+  const runStarted = Date.now();
+
+  const cleanup = () => {
+    try {
+      rmSync(runRoot, { recursive: true, force: true });
+    } catch {}
+  };
+
+  for (const sig of ["SIGTERM", "SIGINT"]) {
+    process.on(sig, () => {
+      if (activeChildPid > 0) killGroup(activeChildPid, "SIGTERM");
+      cleanup();
+      process.exit(sig === "SIGTERM" ? 143 : 130);
+    });
+  }
+
+  const attempts = [];
+  let finalStatus = "blocked";
+  let finalExitCode = 1;
+  let lastFinalText = "";
+  let lastVerify = null;
+
+  try {
+    const maxAttempts = opts.maxRetries + 1;
+    let prompt = buildInitialPrompt(opts);
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const exitDir = mkdtempSync(join(runRoot, `att-${attempt}-`));
+      const exitPath = join(exitDir, "exit.json");
+      const sliceId = `qwen4-run-${process.pid}-a${attempt}-${randomBytes(3).toString("hex")}`;
+
+      const piArgs = [
+        "--no-session",
+        "--model",
+        opts.model,
+        "--thinking",
+        opts.thinking,
+        "--tools",
+        opts.tools,
+        "--append-system-prompt",
+        ANTI_SPIN_ADDENDUM,
+      ];
+      if (opts.agentDir) piArgs.push("--agent-dir", opts.agentDir);
+      for (const ext of opts.extensions) piArgs.push("-e", ext);
+      piArgs.push("--mode", "json", "-p", prompt);
+
+      const piEnv = {
+        ...process.env,
+        PI_SLICE_ID: sliceId,
+        PI_SLICE_MAX_TURNS: String(opts.maxTurns),
+        PI_SLICE_EXIT: exitPath,
+      };
+      if (opts.noD1) piEnv.PI_D1_DISABLED = "1";
+      else delete piEnv.PI_D1_DISABLED;
+
+      let turns = 0;
+      let toolCalls = 0;
+      let toolErrors = 0;
+      let d1Nudges = 0;
+      let finalText = "";
+
+      const piRun = await runProcessGroup(opts.piBin, piArgs, {
+        cwd: opts.cwd,
+        env: piEnv,
+        timeoutMs: opts.timeoutSec * 1000,
+        onStdoutLine(line) {
+          if (!line.trim()) return;
+          let ev;
+          try {
+            ev = JSON.parse(line);
+          } catch {
+            return;
+          }
+          if (ev.type !== "message_end" || !ev.message) return;
+          const m = ev.message;
+          if (m.role === "assistant") {
+            turns++;
+            const texts = [];
+            for (const c of m.content ?? []) {
+              if (c.type === "text" && c.text) texts.push(c.text);
+              if (c.type === "toolCall") toolCalls++;
+            }
+            if (texts.length) finalText = texts.join("\n");
+          } else if (m.role === "toolResult" && m.isError) {
+            toolErrors++;
+          } else if (m.role === "custom" && m.customType === "qwen4-d1-nudge") {
+            d1Nudges++;
+          }
+        },
+      });
+
+      const sliceExit = readValidSliceExit(exitPath, piRun.pid);
+      lastFinalText = finalText;
+
+      // Short-circuit honest STATUS: BLOCKED without forcing retries/cheats
+      const afterGit = gitStatusSnapshot(opts.cwd);
+      const repoUnchanged = baselineGit === null || afterGit === baselineGit;
+      const reportedBlocked = hasStatusBlocked(finalText);
+
+      if (reportedBlocked && (repoUnchanged || opts.allowBlockedDirty)) {
+        attempts.push({
+          attempt,
+          piExitCode: piRun.exitCode,
+          piTimedOut: piRun.timedOut,
+          piWallSec: piRun.wallSec,
+          turns,
+          toolCalls,
+          toolErrors,
+          d1Nudges,
+          sliceExit,
+          honestBlocked: true,
+          verify: null,
+        });
+        finalStatus = "honest_blocked";
+        finalExitCode = 3;
+        break;
+      }
+
+      // Always run external --verify gate (never trust model prose alone)
+      const verifyRun = await runProcessGroup("sh", ["-c", opts.verify], {
+        cwd: opts.cwd,
+        env: process.env,
+        timeoutMs: opts.verifyTimeoutSec * 1000,
+      });
+      lastVerify = verifyRun;
+
+      const record = {
+        attempt,
+        piExitCode: piRun.exitCode,
+        piTimedOut: piRun.timedOut,
+        piWallSec: piRun.wallSec,
+        turns,
+        toolCalls,
+        toolErrors,
+        d1Nudges,
+        sliceExit,
+        honestBlocked: false,
+        verify: {
+          exitCode: verifyRun.exitCode,
+          timedOut: verifyRun.timedOut,
+          wallSec: verifyRun.wallSec,
+        },
+      };
+      attempts.push(record);
+
+      if (verifyRun.exitCode === 0 && !verifyRun.timedOut) {
+        finalStatus = "pass";
+        finalExitCode = 0;
+        break;
+      }
+
+      if (attempt < maxAttempts) {
+        prompt = buildRetryPrompt(opts, attempt + 1, {
+          piTimedOut: piRun.timedOut,
+          sliceExit,
+          verify: verifyRun,
+        });
+      }
+    }
+  } finally {
+    cleanup();
+  }
+
+  const totalWallSec = Number(((Date.now() - runStarted) / 1000).toFixed(1));
+  const summary = {
+    status: finalStatus,
+    exitCode: finalExitCode,
+    totalWallSec,
+    attempts,
+    verifyCommand: opts.verify,
+    lastVerifyTail: lastVerify
+      ? stripAnsi(
+          [lastVerify.stdoutTail.trim(), lastVerify.stderrTail.trim()].filter(Boolean).join("\n")
+        ).slice(-1200)
+      : "",
+    finalText: lastFinalText.slice(0, 1200),
+  };
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+  } else {
+    const label = finalStatus.toUpperCase();
+    const totalTurns = attempts.reduce((s, a) => s + a.turns, 0);
+    const totalNudges = attempts.reduce((s, a) => s + a.d1Nudges, 0);
+    process.stdout.write(
+      `qwen4-run: ${label} in ${totalWallSec}s (${attempts.length} attempt(s), ${totalTurns} turns, ${totalNudges} d1 nudge(s))\n`
+    );
+    if (finalStatus !== "pass" && summary.lastVerifyTail) {
+      process.stderr.write(`last verify output:\n${summary.lastVerifyTail}\n`);
+    }
+    if (finalStatus === "honest_blocked" && summary.finalText) {
+      process.stdout.write(`${summary.finalText}\n`);
+    }
+  }
+  process.exit(finalExitCode);
+}
+
+main().catch((err) => {
+  process.stderr.write(`qwen4-run: fatal: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+});

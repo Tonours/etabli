@@ -140,7 +140,11 @@ never `off` (`off` loops on hard questions). When the user opts into scouting,
 up to 2–3 independent read-only scouts may run in parallel against a detached
 `HEAD` worktree (keeping the parent checkout untouched, leaving uncommitted
 parent edits parent-only, and reserving 1 of 4 local slots for interactive
-use).
+use). For standalone `qwen4-local` runs outside full hybrid orchestration, use
+`scripts/qwen4-run` (`~/.pi/scripts/qwen4-run`), which arms `PI_SLICE_*`, D1-2B
+nudge, wall-clock PGID timeout, and an external `--verify` retry loop that exits
+`blocked` (`1`) rather than reporting fake-done (`3` on clean
+`STATUS: BLOCKED`).
 
 - **Threat model**: a model that takes shortcuts to report done, not an
   attacker. Code under the same account can defeat any same-account check;
@@ -165,7 +169,14 @@ use).
   is not terminal); for standalone Pi, an exited Pi process with a recoverable
   worker checkout plus any of: the recorded handoff, a valid `PI_SLICE_EXIT`
   (`pi-slice-exit/1`, matching the launched Pi `pid`), or a launcher-observed
-  `timeout` termination (`124`/`137`/`143`). Without one the slice is `blocked`. The check freezes one tree, so
+  `timeout` termination (`124`/`137`/`143`). Without one the slice is `blocked`. For any slice that creates or edits a CLI or HTTP entrypoint, the
+  parent-held `Holdout` must invoke the real entrypoint on at least one
+  happy-path (`exit 0` / `2xx`) and one error/edge case (never only an internal
+  module import), while `--verify` must compile, typecheck, or run tests
+  without triggering a CLI's side-effecting `main()`. Disambiguate file-path
+  versus inline-data CLI flags explicitly in the slice contract, and ignore or
+  avoid untracked tool caches (`node_modules/.vite`, etc.) in repos without
+  `.gitignore`. The check freezes one tree, so
   late writes cannot enter it, and rejects an out-of-slice path, a gitlink
   anywhere in the tree, a symlink leaving the tree, a red Verify or a red,
   missing or altered Holdout. The worker's report and exit code never accept
@@ -314,9 +325,11 @@ use).
 
 - Pi lacks Task* tracking (`pi-tasks` absent). Use `PLAN.md`.
 - Pi Code Mode runs in QuickJS: `setTimeout` is undefined (`ReferenceError`),
-  and oversized multi-step scripts trigger frequent JS syntax errors. Keep
-  `codemode` scripts short, synchronous/awaited on tool promises only, and
-  focused on one concrete step.
+  and oversized multi-step scripts or large shell scripts inside JS template
+  literals trigger frequent JS syntax errors. Keep `codemode` scripts short,
+  synchronous/awaited on tool promises only, and focused on one concrete step;
+  never spend more than 2 turns debugging an ad-hoc self-test script (prefer
+  running the declared `Verify` command or concise inline checks).
 - On Claude and Codex, pair native `/goal` where available with a measurable
   outcome and an iteration or time cap. Record evidence in `PLAN.md`.
 - Hooks do not route or inject context, and they do not replace task state or
