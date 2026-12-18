@@ -67,3 +67,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0063](0063-support-hybrid-sota-planning-with-local-qwen4-implementation-and-read.md) — Support hybrid SOTA planning with local Qwen4 implementation and read-only SOTA advisory [accepted]
 - [0064](0064-replace-the-pr-council-engine-with-the-built-in-code-review.md) — Replace the PR council engine with the built-in code review [accepted]
 - [0065](0065-harden-qwen4-slice-budget-and-local-candidate-isolation.md) — Harden Qwen4 slice budget and local candidate isolation [accepted]
+- [0066](0066-add-non-blocking-d1-loop-nudge-and-enforce-sota-hybrid-parent.md) — Add non-blocking d1-2b loop nudge and enforce SOTA hybrid parent [accepted]

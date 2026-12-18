@@ -181,13 +181,21 @@ use).
   the candidate tree so Holdout, Verify and the store share no directory path
   and dependencies never enter `candidate.patch` or `record.tree`.
 - **Integrate and registry**: on accept the parent runs
-  `local-candidate-check integrate` in its own clean checkout; it commits the
-  checked tree on the base and appends a line to the run registry (a file
-  outside the workspace, named in `PLAN.md`). An advanced parent branch or a
+  `local-candidate-check integrate` in its own clean checkout; it validates
+  the full parent-accept schema emitted by `check` (empty `reasons`, valid Git
+  OIDs, 1–3 `files`, `changed` subset of `files`, green non-timed-out `holdout`
+  with matching `sha256 === expectedSha256`, green non-timed-out `verify` with
+  non-empty `command`, absolute `contract.path` and `contract.sha256`), commits
+  the checked tree on the base, and appends a line to the run registry (a file
+  outside the workspace, named in `PLAN.md`). Hand-authored partial records or
+  registry lines are forbidden and refused. An advanced parent branch or a
   dirty checkout refuses; relaunch the slice on the new base without counting
   a rejection. Review reconciles the registry with
   `local-candidate-check verify` over `<run base>..<pinned head>`
-  (`workflow/skills/review.md`).
+  (`workflow/skills/review.md`), re-validating the full accept schema, verifying
+  that `entry.contract.path` matches `record.contract.path` and resolves
+  outside every checkout (`realpathSync.native`), and cross-checking `git diff`
+  against `record.files`/`record.changed`.
 - **Rejection path**: rejection is a parent decision. Discard the candidate,
   then relaunch once with an amended slice (back through the READY gate when
   the contract changes) or implement the slice yourself. A second rejection
@@ -199,11 +207,33 @@ use).
   `local-candidate-check protocol: 1`; a `stale` file (e.g. a `PROTECTED`
   project copy) means refresh it or set `Owner: sota`.
 
-- **Model & Pi profile**: `basalt-local/qwen4-35b-a3b-abliterated`
-  (`family: qwen`, `workflow/runtime/model-routing.json` `hybrid_plan_local_impl`),
-  compatible with ADR-0061 `codemode.mode: "only"` +
-  `defaultThinkingLevel: "low"` (empirically calibrated 2/2 in 4-6s, keeping
-  `no-comments` and `pr-body` guards active).
+- **Model, role boundary & Pi profile**:
+  `basalt-local/qwen4-35b-a3b-abliterated` (`family: qwen`,
+  `workflow/runtime/model-routing.json` `hybrid_plan_local_impl`), compatible
+  with ADR-0061 `codemode.mode: "only"` + `defaultThinkingLevel: "low"`
+  (empirically calibrated 2/2 in 4-6s, keeping `no-comments` and `pr-body`
+  guards active). **SOTA-only hybrid
+  parent & integration ownership**: `qwen4-local` is strictly a bounded-slice
+  worker (`1–3` leaf files) or read-only scout, never the hybrid parent
+  orchestrator, never the author of cross-file service integration or wiring
+  (`Owner: sota`), and never hand-authors `record.json` or `registry.jsonl`.
+- **Non-blocking async `d1-2b` advisory nudge**: on personal hosts where
+  `clef-local` (`d1-2b`, `workflow/runtime/d1-client.mjs`,
+  `model-routing.json` `d1_local`) is configured in `CLEF_LOCAL_*` env or host
+  `models.json`, `pi/extensions/qwen4-tool-loop-guard.ts` dispatches a strictly
+  non-blocking asynchronous loop check on `turn_end` at `runTurns` 6, 9, 12, 15
+  (hard-capped at `4` calls and `2` nudges per run; `<= 600`-char sanitized
+  `clipMiddle` summary of the last 4 top-level tool calls; `spinning` gate
+  `p >= 0.85` & `confidence >= 0.70`; neutral wording with zero local model or
+  provider names; `AbortController` cancelled immediately on `agent_end` /
+  `session_shutdown` / resets; process-global circuit breaker; total
+  fail-open; automatically disabled inside work-org repos listed in
+  `~/.config/etabli/work-orgs`). The nudge is advisory only (`triggerTurn: false`): it never
+  blocks tools, never calls `ctx.abort()`, never writes `PI_SLICE_EXIT`, and
+  never replaces `SLICE_BUDGET` or `local-candidate-check`. Opt out via
+  `PI_D1_NUDGE=0` or `PI_D1_DISABLED=1`. **Trust boundary**: sanitized tool
+  summaries (`<= 600` chars) are sent to the configured `clef-local` host,
+  assumed to share the same private LAN/Tailscale boundary as `basalt-local`.
 - **5 objective triggers**:
   - `FAILED_HYPOTHESIS_2X` — 2 failed attempts on the same fix hypothesis;
   - `IDENTICAL_RED_3X` — 3 identical red check runs without a new diff;
@@ -283,6 +313,10 @@ use).
 ## Runtime Notes
 
 - Pi lacks Task* tracking (`pi-tasks` absent). Use `PLAN.md`.
+- Pi Code Mode runs in QuickJS: `setTimeout` is undefined (`ReferenceError`),
+  and oversized multi-step scripts trigger frequent JS syntax errors. Keep
+  `codemode` scripts short, synchronous/awaited on tool promises only, and
+  focused on one concrete step.
 - On Claude and Codex, pair native `/goal` where available with a measurable
   outcome and an iteration or time cap. Record evidence in `PLAN.md`.
 - Hooks do not route or inject context, and they do not replace task state or
