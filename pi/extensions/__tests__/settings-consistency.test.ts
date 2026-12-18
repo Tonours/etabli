@@ -22,6 +22,7 @@ const modelRouting = JSON.parse(
   pi_default: string;
   models: Record<string, {
     family: string;
+    role?: string;
     harness: string;
     provider?: string;
     model: string | null;
@@ -260,6 +261,34 @@ describe("Pi settings consistency", () => {
         ),
     )).toBe(false);
     expect(modelRouting.pi_enabled_models).toContain("qwen4_local");
+  });
+
+  test("isolates local d1 classifier from chat, review, and hybrid execution pools", () => {
+    const classifier = modelRouting.models.d1_local;
+    expect(classifier).toEqual({
+      family: "liquid",
+      role: "classifier",
+      harness: "pi",
+      provider: "clef-local",
+      model: "d1-2b",
+      host_local: true,
+    });
+    expect(modelRouting.pi_enabled_models).not.toContain("d1_local");
+    expect(Object.keys(modelRouting.author_family_routes)).not.toContain("liquid");
+    expect(Object.values(modelRouting.author_family_routes).flat()).not.toContain("d1_local");
+    expect(adversaryPolicy.frontier_pool.some(
+      ({ family, model, routes }) =>
+        family === classifier.family ||
+        model === classifier.model ||
+        routes.some(
+          (route) =>
+            route.model === classifier.model ||
+            route.model === `${classifier.provider}/${classifier.model}`,
+        ),
+    )).toBe(false);
+    const hybrid = modelRouting.tasks.hybrid_plan_local_impl;
+    expect([hybrid.plan, hybrid.implement, ...hybrid.advisory, ...hybrid.fallback]).not.toContain("d1_local");
+    expect(Object.keys(piModels.providers).sort()).toEqual(["basalt-local", "zai"]);
   });
 
   test("pins the hybrid plan and implementation routing contract", () => {

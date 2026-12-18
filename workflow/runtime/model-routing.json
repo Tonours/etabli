@@ -23,6 +23,14 @@
       "model": "qwen4-35b-a3b-abliterated",
       "host_local": true
     },
+    "d1_local": {
+      "family": "liquid",
+      "role": "classifier",
+      "harness": "pi",
+      "provider": "clef-local",
+      "model": "d1-2b",
+      "host_local": true
+    },
     "sol": {
       "family": "openai",
       "harness": "codex",
