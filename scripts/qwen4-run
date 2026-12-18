@@ -528,7 +528,7 @@ function readValidSliceExit(exitPath, expectedPid) {
   if (!existsSync(exitPath)) return null;
   try {
     const parsed = JSON.parse(readFileSync(exitPath, "utf8"));
-    if (parsed && parsed.schema === "pi-slice-exit/1" && parsed.pid === expectedPid) {
+    if (parsed && parsed.protocol === "pi-slice-exit/1" && parsed.pid === expectedPid) {
       return parsed;
     }
   } catch {}

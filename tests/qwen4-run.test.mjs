@@ -525,11 +525,18 @@ describe("qwen4-run", () => {
       );
 
       const dl = Date.now() + 3000;
-      while (Date.now() < dl && !existsSync(pidFile)) {
+      while (
+        Date.now() < dl &&
+        (!existsSync(pidFile) ||
+          !existsSync(exitFileLog) ||
+          !readFileSync(pidFile, "utf8").trim() ||
+          !readFileSync(exitFileLog, "utf8").trim())
+      ) {
         await new Promise((r) => setTimeout(r, 30));
       }
-      assert.ok(existsSync(pidFile), "fakePi should have started");
+      assert.ok(existsSync(pidFile) && existsSync(exitFileLog), "fakePi should have written pid and exit path");
       const childPid = Number(readFileSync(pidFile, "utf8").trim());
+      assert.ok(childPid > 0, "childPid must be positive");
       const exitPath = readFileSync(exitFileLog, "utf8").trim();
 
       const exitCode = await new Promise((resolveExit) => {
@@ -566,11 +573,10 @@ describe("qwen4-run", () => {
         import { writeFileSync } from "node:fs";
         writeFileSync("ok.flag", "1");
         writeFileSync(process.env.PI_SLICE_EXIT, JSON.stringify({
-          schema: "pi-slice-exit/1",
+          protocol: "pi-slice-exit/1",
           slice: process.env.PI_SLICE_ID,
           pid: process.pid,
           trigger: "SLICE_BUDGET",
-          kind: "turns",
           turns: 12,
         }));
         console.log(JSON.stringify({ type: "message_end", message: { role: "custom", customType: "qwen4-d1-nudge", content: "nudge" } }));
