@@ -554,7 +554,30 @@ async function check(argv) {
   }
 }
 
-const accepted = (record) => record.mode === "parent" && record.verdict === "accept" && record.holdout?.exit === 0 && record.verify?.exit === 0;
+const GIT_OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const nonEmptyString = (value) => typeof value === "string" && value.trim().length > 0;
+
+function accepted(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return false;
+  if (record.mode !== "parent" || record.verdict !== "accept") return false;
+  if (!Array.isArray(record.reasons) || record.reasons.length !== 0) return false;
+  if (!nonEmptyString(record.slice)) return false;
+  if (typeof record.base !== "string" || !GIT_OID.test(record.base)) return false;
+  if (typeof record.tree !== "string" || !GIT_OID.test(record.tree)) return false;
+  if (!Array.isArray(record.files) || record.files.length < 1 || record.files.length > 3 || !record.files.every(nonEmptyString)) return false;
+  if (!Array.isArray(record.changed) || new Set(record.changed).size !== record.changed.length) return false;
+  if (!record.changed.every((path) => nonEmptyString(path) && record.files.includes(path))) return false;
+  const h = record.holdout;
+  if (!h || typeof h !== "object" || h.exit !== 0 || h.timedOut !== false) return false;
+  if (typeof h.sha256 !== "string" || !SHA256_HEX.test(h.sha256) || h.sha256 !== h.expectedSha256) return false;
+  const v = record.verify;
+  if (!v || typeof v !== "object" || v.exit !== 0 || v.timedOut !== false || !nonEmptyString(v.command)) return false;
+  const c = record.contract;
+  if (!c || typeof c !== "object" || !nonEmptyString(c.path) || !isAbsolute(c.path)) return false;
+  if (typeof c.sha256 !== "string" || !SHA256_HEX.test(c.sha256)) return false;
+  return true;
+}
 
 function identity(repo) {
   // The parent's own identity from its local and global config; no env-injected config or Git variables.
@@ -584,7 +607,9 @@ function integrate(argv) {
   refuseUnsafeConfig(repo);
   outsideCheckout(registry, repo, "--registry");
   outsideCheckout(recordPath, repo, "--record");
-  if (!existsSync(record.contract?.path ?? "") || sha256(readFileSync(record.contract.path)) !== record.contract.sha256) refuse(`contract ${record.contract?.path} is missing or altered since the check`);
+  outsideCheckout(record.contract.path, repo, "record.contract");
+  const resolvedContract = existsSync(record.contract.path) ? realpathSync.native(record.contract.path) : "";
+  if (!resolvedContract || sha256(readFileSync(resolvedContract)) !== record.contract.sha256) refuse(`contract ${record.contract?.path} is missing or altered since the check`);
   if (git(repo, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]) !== "") refuse("parent checkout is not clean");
   const head = resolveCommit(repo, "HEAD");
   if (head !== record.base) refuse(`parent HEAD ${head} is not record base ${record.base}; relaunch on the new base`);
@@ -660,11 +685,29 @@ function verify(argv) {
       problems.push(`${label}: record missing or altered`);
       continue;
     }
-    const record = JSON.parse(readFileSync(recordPath, "utf8"));
-    if (!accepted(record)) problems.push(`${label}: record is not an accepted parent record with both checks green`);
-    if (record.slice !== entry.slice || record.base !== entry.base || record.tree !== entry.tree) problems.push(`${label}: record does not describe this commit`);
-    const contractOk = existsSync(record.contract?.path ?? "") && sha256(readFileSync(record.contract.path)) === record.contract.sha256 && record.contract.sha256 === entry.contract?.sha256;
+    let record;
+    try {
+      record = JSON.parse(readFileSync(recordPath, "utf8"));
+    } catch {
+      problems.push(`${label}: record is not valid JSON`);
+      continue;
+    }
+    const isAccepted = accepted(record);
+    if (!isAccepted) problems.push(`${label}: record is not an accepted parent record with both checks green`);
+    if (record?.slice !== entry.slice || record?.base !== entry.base || record?.tree !== entry.tree) problems.push(`${label}: record does not describe this commit`);
+    const contractPathMatch = typeof entry.contract?.path === "string" && isAbsolute(entry.contract.path) && entry.contract.path === record?.contract?.path;
+    const resolvedContract = contractPathMatch && existsSync(entry.contract.path) ? realpathSync.native(entry.contract.path) : "";
+    const contractOk = Boolean(resolvedContract) && !checkoutHolding(resolvedContract, repo) && sha256(readFileSync(resolvedContract)) === record.contract.sha256 && record.contract.sha256 === entry.contract?.sha256;
     if (!contractOk) problems.push(`${label}: contract missing or altered`);
+    if (isAccepted && parents.length === 1 && parents[0] === entry.base && tree === entry.tree) {
+      const actualChanged = gitFields(repo, ["diff", ...DIFF_FLAGS, "--name-only", "-z", entry.base, entry.tree]);
+      const allowedSet = new Set(record.files);
+      const outside = actualChanged.filter((path) => !allowedSet.has(path));
+      const actualSorted = [...actualChanged].sort();
+      const recordedSorted = [...record.changed].sort();
+      const differs = actualSorted.length !== recordedSorted.length || actualSorted.some((path, idx) => path !== recordedSorted[idx]);
+      if (outside.length || differs) problems.push(`${label}: changed paths disagree with record files/changed`);
+    }
   }
   const registered = new Set(entries.map((entry) => entry.commit));
   for (const entry of entries) if (!problems.some((problem) => problem.startsWith(`${entry.slice} ${entry.commit}:`))) process.stdout.write(`match ${entry.slice} ${entry.commit}\n`);
