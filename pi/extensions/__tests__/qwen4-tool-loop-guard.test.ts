@@ -6,6 +6,8 @@ import { join, resolve } from "node:path";
 import { SettingsManager } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 import { shouldCompact } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/compaction/compaction.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { resetD1Breaker } from "../../../workflow/runtime/d1-client.mjs";
+import { prBodyGuardDecision } from "../../../workflow/runtime/pr-body-guard.mjs";
 import register from "../qwen4-tool-loop-guard.ts";
 
 const SLICE_SLOT = Symbol.for("etabli.qwen4.slice");
@@ -18,24 +20,64 @@ function clearSliceState() {
   delete process.env.PI_SLICE_EXIT;
 }
 
-function fixture(model = "qwen4-35b-a3b-abliterated", options: { hasUI?: boolean } = {}) {
+function clearD1Env() {
+  resetD1Breaker();
+  delete process.env.CLEF_LOCAL_BASE_URL;
+  delete process.env.CLEF_LOCAL_API_KEY;
+  delete process.env.PI_D1_NUDGE;
+  process.env.PI_D1_DISABLED = "1";
+}
+
+beforeEach(() => {
+  clearD1Env();
+});
+
+afterEach(() => {
+  clearD1Env();
+});
+
+function fixture(
+  model = "qwen4-35b-a3b-abliterated",
+  options: {
+    cwd?: string;
+    hasUI?: boolean;
+    throwOnAppend?: boolean;
+    throwOnSend?: boolean;
+    throwOnNotify?: boolean;
+  } = {},
+) {
   const events = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   const reasons: string[] = [];
+  const entries: Array<{ type: string; data: unknown }> = [];
+  const messages: Array<{ message: Record<string, unknown>; options: Record<string, unknown> }> = [];
+  const notifications: Array<{ text: string; level: string }> = [];
   const statuses: string[] = [];
   let aborts = 0;
   let id = 0;
   const ctx = {
+    cwd: options.cwd ?? tmpdir(),
     model: { provider: "basalt-local", id: model },
     hasUI: options.hasUI ?? false,
     ui: {
-      notify: () => {},
+      notify: (text: string, level: string) => {
+        if (options.throwOnNotify) throw new Error("notify failed");
+        notifications.push({ text, level });
+      },
       setStatus: (_key: string, value: string) => statuses.push(value),
     },
     abort: () => { aborts++; },
   };
   register({
     on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => events.set(name, handler),
-    appendEntry: (_type: string, entry: { reason: string }) => reasons.push(entry.reason),
+    appendEntry: (type: string, entry: { reason?: string }) => {
+      if (options.throwOnAppend) throw new Error("append failed");
+      entries.push({ type, data: entry });
+      if (typeof entry?.reason === "string") reasons.push(entry.reason);
+    },
+    sendMessage: (message: Record<string, unknown>, sendOptions: Record<string, unknown>) => {
+      if (options.throwOnSend) throw new Error("send failed");
+      messages.push({ message, options: sendOptions });
+    },
   } as unknown as ExtensionAPI);
   const emit = (name: string, data = {}) => events.get(name)?.(data, ctx);
   function call(toolName: string, args: unknown, opts: { nested?: boolean; rejects?: boolean } = {}) {
@@ -47,7 +89,7 @@ function fixture(model = "qwen4-35b-a3b-abliterated", options: { hasUI?: boolean
       end: () => emit("tool_execution_end", event),
     };
   }
-  return { call, emit, reasons, statuses, ctx, aborts: () => aborts };
+  return { call, emit, reasons, entries, messages, notifications, statuses, ctx, aborts: () => aborts };
 }
 
 const header = { type: "text", text: "Script completed\nWall time 0.1 seconds\nOutput:\n" };
@@ -143,7 +185,7 @@ const MODEL = "qwen4-35b-a3b-abliterated";
 async function piScenario(
   turns: ScriptedCall[][],
   tools: string,
-  options: { env?: Record<string, string>; commandPrefix?: string[]; expectExit?: number } = {},
+  options: { env?: Record<string, string | undefined>; commandPrefix?: string[]; expectExit?: number } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "qwen4-loop-"));
   const extensionDir = resolve(import.meta.dir, "..");
@@ -181,6 +223,20 @@ async function piScenario(
       codemode: { mode: "only" },
     }));
     const trace = join(root, "trace.jsonl");
+    const spawnEnv: Record<string, string | undefined> = {
+      ...process.env,
+      HOME: root,
+      PI_D1_DISABLED: "1",
+    };
+    delete spawnEnv.CLEF_LOCAL_BASE_URL;
+    delete spawnEnv.CLEF_LOCAL_API_KEY;
+    delete spawnEnv.PI_D1_NUDGE;
+    if (options.env) {
+      for (const [key, value] of Object.entries(options.env)) {
+        if (value === undefined) delete spawnEnv[key];
+        else spawnEnv[key] = value;
+      }
+    }
     const pi = Bun.spawn([
       ...(options.commandPrefix ?? []),
       resolve(import.meta.dir, "../../node_modules/.bin/pi"), "--offline", "--agent-dir", root,
@@ -188,7 +244,7 @@ async function piScenario(
       "-e", join(extensionDir, "no-comments.ts"), "-e", join(extensionDir, "qwen4-tool-loop-guard.ts"),
       "--tools", tools, "--model", `basalt-local/${MODEL}`, "--session", trace, "--session-dir", root,
       "--mode", "json", "-p", "Run tool fixture.",
-    ], { cwd: root, env: { ...process.env, ...options.env }, stdout: "pipe", stderr: "pipe" });
+    ], { cwd: root, env: spawnEnv, stdout: "pipe", stderr: "pipe" });
     const timer = setTimeout(() => pi.kill(), 15000);
     try {
       const [stdout, stderr, exit] = await Promise.all([
@@ -488,4 +544,389 @@ describe("Qwen4 launch-env slice budget (I1–I11)", () => {
     }
     expect(alive).toBe(false);
   }, 15000);
+});
+
+describe("Qwen4 async d1-2b loop nudge (D1–D8)", () => {
+  function runToolTurn(run: ReturnType<typeof fixture>, index: number) {
+    const step = run.call("read", { path: `file-${index}.ts` });
+    expect(step.preflight).toBeUndefined();
+    step.result([{ type: "text", text: `output-${index}` }], index % 2 === 0);
+    step.end();
+    run.emit("turn_end");
+  }
+
+  function d1Json(choice: string, probability: number) {
+    const other = Number(((1 - probability) / 2).toFixed(4));
+    const probabilities: Record<string, number> = {
+      progressing: other,
+      spinning: other,
+      blocked_external: other,
+    };
+    probabilities[choice] = probability;
+    return new Response(
+      JSON.stringify({
+        answers: {
+          loop_state: { type: "choice", choice, confidence: probability, probabilities },
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
+  test("D5 & D6: makes zero outbound calls when disabled, unconfigured, or on non-Qwen4 models", async () => {
+    let hits = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        hits += 1;
+        return d1Json("spinning", 0.95);
+      },
+    });
+    try {
+      process.env.CLEF_LOCAL_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
+      process.env.CLEF_LOCAL_API_KEY = "loopback-key";
+      process.env.PI_D1_DISABLED = "1";
+      const disabledRun = fixture();
+      disabledRun.emit("before_agent_start");
+      for (let i = 1; i <= 9; i++) runToolTurn(disabledRun, i);
+      await Bun.sleep(40);
+      expect(hits).toBe(0);
+
+      delete process.env.PI_D1_DISABLED;
+      process.env.PI_D1_NUDGE = "0";
+      const optOutRun = fixture();
+      optOutRun.emit("before_agent_start");
+      for (let i = 1; i <= 9; i++) runToolTurn(optOutRun, i);
+      await Bun.sleep(40);
+      expect(hits).toBe(0);
+
+      delete process.env.PI_D1_NUDGE;
+      const nonQwenRun = fixture("glm-5.4");
+      nonQwenRun.ctx.model = { provider: "zai", id: "glm-5.4" };
+      nonQwenRun.emit("before_agent_start");
+      for (let i = 1; i <= 9; i++) runToolTurn(nonQwenRun, i);
+      await Bun.sleep(40);
+      expect(hits).toBe(0);
+
+      const workRoot = mkdtempSync(join(tmpdir(), "d1-guard-workorg-"));
+      const origWorkOrgs = process.env.ETABLI_WORK_ORGS_FILE;
+      try {
+        const workOrgsFile = join(workRoot, "work-orgs");
+        writeFileSync(workOrgsFile, "acme-work\n");
+        const workRepo = join(workRoot, "repo");
+        mkdirSync(join(workRepo, ".git"), { recursive: true });
+        writeFileSync(join(workRepo, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:acme-work/proj.git\n');
+        process.env.ETABLI_WORK_ORGS_FILE = workOrgsFile;
+        const workRun = fixture(MODEL, { cwd: workRepo });
+        workRun.emit("before_agent_start");
+        for (let i = 1; i <= 9; i++) runToolTurn(workRun, i);
+        await Bun.sleep(40);
+        expect(hits).toBe(0);
+      } finally {
+        if (origWorkOrgs === undefined) delete process.env.ETABLI_WORK_ORGS_FILE;
+        else process.env.ETABLI_WORK_ORGS_FILE = origWorkOrgs;
+        rmSync(workRoot, { recursive: true, force: true });
+      }
+
+      const emptyAgentDir = mkdtempSync(join(tmpdir(), "d1-guard-empty-agent-"));
+      const origAgentDir = process.env.PI_CODING_AGENT_DIR;
+      const origFetch = globalThis.fetch;
+      let unconfiguredFetchCalls = 0;
+      try {
+        delete process.env.CLEF_LOCAL_BASE_URL;
+        delete process.env.CLEF_LOCAL_API_KEY;
+        delete process.env.PI_D1_DISABLED;
+        delete process.env.PI_D1_NUDGE;
+        process.env.PI_CODING_AGENT_DIR = emptyAgentDir;
+        globalThis.fetch = ((() => {
+          unconfiguredFetchCalls += 1;
+          return Promise.resolve(d1Json("spinning", 0.95));
+        }) as unknown) as typeof fetch;
+        const unconfiguredRun = fixture();
+        unconfiguredRun.emit("before_agent_start");
+        for (let i = 1; i <= 9; i++) runToolTurn(unconfiguredRun, i);
+        await Bun.sleep(40);
+        expect(unconfiguredFetchCalls).toBe(0);
+      } finally {
+        globalThis.fetch = origFetch;
+        if (origAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+        else process.env.PI_CODING_AGENT_DIR = origAgentDir;
+        rmSync(emptyAgentDir, { recursive: true, force: true });
+      }
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("D1, D2, D4: fires on turn_end at turns 6 and 9, caps nudges at 2, uses neutral text, and never aborts", async () => {
+    let hits = 0;
+    const seenStates: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        hits += 1;
+        const body = await req.json() as { state: string };
+        seenStates.push(body.state);
+        return d1Json("spinning", 0.92);
+      },
+    });
+    try {
+      delete process.env.PI_D1_DISABLED;
+      process.env.CLEF_LOCAL_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
+      process.env.CLEF_LOCAL_API_KEY = "loopback-key";
+
+      const run = fixture(MODEL, { hasUI: true });
+      run.emit("before_agent_start");
+      run.emit("turn_end");
+      run.emit("turn_end");
+      for (let i = 1; i <= 5; i++) runToolTurn(run, i);
+      await Bun.sleep(40);
+      expect(hits).toBe(0);
+      expect(run.messages).toHaveLength(0);
+
+      runToolTurn(run, 6);
+      await Bun.sleep(50);
+      expect(hits).toBe(1);
+      expect(run.messages).toHaveLength(1);
+      expect(run.messages[0]?.options).toEqual({ triggerTurn: false });
+      expect(run.messages[0]?.message.customType).toBe("qwen4-d1-nudge");
+      const content = String(run.messages[0]?.message.content ?? "");
+      const workRepo = mkdtempSync(join(tmpdir(), "d1-nudge-work-"));
+      const origHome = process.env.HOME;
+      try {
+        mkdirSync(join(workRepo, ".git"), { recursive: true });
+        writeFileSync(join(workRepo, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:acme-work/app.git\n');
+        mkdirSync(join(workRepo, ".config", "etabli"), { recursive: true });
+        writeFileSync(join(workRepo, ".config", "etabli", "work-orgs"), "acme-work\n");
+        process.env.HOME = workRepo;
+        expect(
+          prBodyGuardDecision({
+            cwd: workRepo,
+            tool_name: "Bash",
+            tool_input: { command: `git commit -m ${JSON.stringify(content)}` },
+          }),
+        ).toBeNull();
+      } finally {
+        process.env.HOME = origHome;
+        rmSync(workRepo, { recursive: true, force: true });
+      }
+      expect(content.toLowerCase()).not.toContain("d1");
+      expect(content.toLowerCase()).not.toContain("clef");
+      expect(content.toLowerCase()).not.toContain("liquid");
+      expect(run.entries.filter((e) => e.type === "qwen4-d1-nudge")).toHaveLength(1);
+      expect(run.notifications).toHaveLength(1);
+      expect(run.aborts()).toBe(0);
+
+      for (let i = 7; i <= 9; i++) runToolTurn(run, i);
+      await Bun.sleep(50);
+      expect(hits).toBe(2);
+      expect(run.messages).toHaveLength(2);
+      expect(run.aborts()).toBe(0);
+
+      for (let i = 10; i <= 15; i++) runToolTurn(run, i);
+      await Bun.sleep(50);
+      expect(hits).toBe(2);
+      expect(run.messages).toHaveLength(2);
+      expect(run.aborts()).toBe(0);
+      expect(seenStates[0]).toContain("RECENT TOOL TURNS:\n");
+      expect(seenStates[0].length).toBeLessThanOrEqual(600);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("D2: bounds total classifier calls to 4 per run (turns 6, 9, 12, 15) even on repeated abstentions", async () => {
+    let hits = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        hits += 1;
+        return d1Json("progressing", 0.91);
+      },
+    });
+    try {
+      delete process.env.PI_D1_DISABLED;
+      process.env.CLEF_LOCAL_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
+      process.env.CLEF_LOCAL_API_KEY = "loopback-key";
+
+      const run = fixture();
+      run.emit("before_agent_start");
+      for (let i = 1; i <= 21; i++) {
+        runToolTurn(run, i);
+        await Bun.sleep(25);
+      }
+      expect(hits).toBe(4);
+      expect(run.messages).toHaveLength(0);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("D2: pinned trigger turns never drift past turn 15 when an earlier slot is skipped while inFlight", async () => {
+    let hits = 0;
+    let releaseFirst: (() => void) | undefined;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        hits += 1;
+        if (hits === 1) {
+          return new Promise<Response>((resolve) => {
+            releaseFirst = () => resolve(d1Json("progressing", 0.9));
+          });
+        }
+        return d1Json("progressing", 0.9);
+      },
+    });
+    try {
+      delete process.env.PI_D1_DISABLED;
+      process.env.CLEF_LOCAL_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
+      process.env.CLEF_LOCAL_API_KEY = "loopback-key";
+      const run = fixture();
+      run.emit("before_agent_start");
+      for (let i = 1; i <= 9; i++) runToolTurn(run, i);
+      await Bun.sleep(30);
+      expect(hits).toBe(1);
+      releaseFirst?.();
+      await Bun.sleep(40);
+      for (let i = 10; i <= 21; i++) {
+        runToolTurn(run, i);
+        await Bun.sleep(20);
+      }
+      expect(hits).toBe(3);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("D3: aborts in-flight fetch immediately on agent_end and session_shutdown and discards stale delivery", async () => {
+    for (const endEvent of ["agent_end", "session_shutdown"] as const) {
+      resetD1Breaker();
+      let abortedCount = 0;
+      let releaseServer: (() => void) | undefined;
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(req) {
+          return new Promise<Response>((resolve) => {
+            req.signal.addEventListener("abort", () => {
+              abortedCount += 1;
+              resolve(new Response("aborted", { status: 499 }));
+            });
+            releaseServer = () => resolve(d1Json("spinning", 0.95));
+          });
+        },
+      });
+      try {
+        delete process.env.PI_D1_DISABLED;
+        process.env.CLEF_LOCAL_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
+        process.env.CLEF_LOCAL_API_KEY = "loopback-key";
+
+        const run = fixture();
+        run.emit("before_agent_start");
+        for (let i = 1; i <= 6; i++) runToolTurn(run, i);
+        await Bun.sleep(30);
+        run.emit(endEvent);
+        await Bun.sleep(40);
+        releaseServer?.();
+        await Bun.sleep(30);
+        expect(abortedCount).toBe(1);
+        expect(run.messages).toHaveLength(0);
+        expect(run.entries.filter((e) => e.type === "qwen4-d1-nudge")).toHaveLength(0);
+      } finally {
+        server.stop(true);
+      }
+    }
+  });
+
+  test("D3 & D8: swallows throwing appendEntry, sendMessage, and ui.notify without unhandledRejection", async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        return d1Json("spinning", 0.95);
+      },
+    });
+    try {
+      delete process.env.PI_D1_DISABLED;
+      process.env.CLEF_LOCAL_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
+      process.env.CLEF_LOCAL_API_KEY = "loopback-key";
+
+      const run = fixture(MODEL, {
+        hasUI: true,
+        throwOnAppend: true,
+        throwOnSend: true,
+        throwOnNotify: true,
+      });
+      run.emit("before_agent_start");
+      for (let i = 1; i <= 6; i++) runToolTurn(run, i);
+      await Bun.sleep(60);
+      expect(rejections).toHaveLength(0);
+      expect(run.aborts()).toBe(0);
+    } finally {
+      process.off("unhandledRejection", onRejection);
+      server.stop(true);
+    }
+  });
+
+  test("D1, D4 & D7 live loopback Pi: delivers non-blocking qwen4-d1-nudge at tail without mutating prior context or leaking escaped JSON secrets", async () => {
+    let d1Hits = 0;
+    const seenBodies: string[] = [];
+    const d1Server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        d1Hits += 1;
+        seenBodies.push(await req.text());
+        return d1Json("spinning", 0.93);
+      },
+    });
+    try {
+      const turns: ScriptedCall[][] = [
+        [["bash", { command: "printf step1" }]],
+        [["bash", { command: "printf step2" }]],
+        [["bash", { command: "printf step3" }]],
+        [["bash", { command: "printf step4" }]],
+        [["bash", { command: 'printf \'{"password":"escapedSecretValue99"}\'' }]],
+        [["bash", { command: "printf step6" }]],
+        [["bash", { command: "sleep 0.15 && printf step7" }]],
+        [["bash", { command: "printf step8" }]],
+      ];
+      const baseline = await piScenario(turns, "bash");
+      const result = await piScenario(turns, "bash", {
+        env: {
+          PI_D1_DISABLED: undefined,
+          CLEF_LOCAL_BASE_URL: `http://127.0.0.1:${d1Server.port}/v1`,
+          CLEF_LOCAL_API_KEY: "loopback-live-key",
+        },
+      });
+      expect(result.exit).toBe(0);
+      expect(result.requests).toBe(9);
+      expect(d1Hits).toBeGreaterThanOrEqual(1);
+      expect(seenBodies.join("\n")).not.toContain("escapedSecretValue99");
+      expect(result.trace).toContain('"customType":"qwen4-d1-nudge"');
+      expect(result.trace).toContain("[loop-check]");
+      expect(result.trace).not.toContain('"customType":"qwen4-loop-guard"');
+      const parseTrace = (raw: string) => raw.trim().split("\n").map((line) => JSON.parse(line) as { type: string; customType?: string; message?: { role?: string; content?: unknown } });
+      const baseEvents = parseTrace(baseline.trace);
+      const d1Events = parseTrace(result.trace);
+      const firstNudgeIdx = d1Events.findIndex((ev) => ev.customType === "qwen4-d1-nudge" || ev.message?.role === "custom");
+      expect(firstNudgeIdx).toBeGreaterThanOrEqual(12);
+      const normalize = (ev: { type: string; customType?: string; message?: { role?: string; content?: unknown } }) => ({
+        type: ev.type,
+        customType: ev.customType ?? null,
+        role: ev.message?.role ?? null,
+        content: ev.message?.content ?? null,
+      });
+      expect(d1Events.slice(0, firstNudgeIdx).map(normalize)).toEqual(baseEvents.slice(0, firstNudgeIdx).map(normalize));
+    } finally {
+      d1Server.stop(true);
+    }
+  }, 20000);
 });
