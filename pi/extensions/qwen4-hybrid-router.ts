@@ -42,8 +42,19 @@ function stripGitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 function isTargetWorkOrg(cwd: string, env: NodeJS.ProcessEnv, homeDir?: string): boolean {
+	let realCwd: string;
+	try {
+		realCwd = realpathSync.native(cwd);
+	} catch {
+		return true;
+	}
+	const cleanEnv = stripGitEnv(env);
 	if (isWorkOrgRepo(cwd, { env, homeDir })) return true;
-	if (isWorkOrgRepo(cwd, { env: stripGitEnv(env), homeDir })) return true;
+	if (isWorkOrgRepo(cwd, { env: cleanEnv, homeDir })) return true;
+	if (realCwd !== cwd) {
+		if (isWorkOrgRepo(realCwd, { env, homeDir })) return true;
+		if (isWorkOrgRepo(realCwd, { env: cleanEnv, homeDir })) return true;
+	}
 	return false;
 }
 
@@ -159,13 +170,25 @@ function isGroupAlive(pid: number): boolean {
 	}
 }
 
-function terminateGroupAsync(pid: number): void {
+function sleep(ms: number): Promise<void> {
+	return new Promise((r) => setTimeout(r, ms));
+}
+
+async function terminateGroup(pid: number, graceMs = KILL_GRACE_MS): Promise<void> {
 	if (!pid || pid <= 0 || !isGroupAlive(pid)) return;
 	killGroup(pid, "SIGTERM");
-	const t = setTimeout(() => {
-		if (isGroupAlive(pid)) killGroup(pid, "SIGKILL");
-	}, KILL_GRACE_MS);
-	t.unref();
+	const dl = Date.now() + graceMs;
+	while (Date.now() < dl) {
+		if (!isGroupAlive(pid)) return;
+		await sleep(30);
+	}
+	if (isGroupAlive(pid)) {
+		killGroup(pid, "SIGKILL");
+		const kdl = Date.now() + 500;
+		while (Date.now() < kdl && isGroupAlive(pid)) {
+			await sleep(25);
+		}
+	}
 }
 
 function appendBoundedUtf8(prev: string, chunk: string, maxBytes: number): { text: string; truncated: boolean } {
@@ -223,16 +246,18 @@ function runDispatcher(
 		let timedOut = false;
 		let settled = false;
 
-		const finish = (code: number | null, errMsg?: string) => {
+		const finish = async (code: number | null, errMsg?: string) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
-			activeChildren.delete(child);
 			try {
 				child.stdout?.destroy();
 				child.stderr?.destroy();
 			} catch {}
-			if (pid > 0 && isGroupAlive(pid)) terminateGroupAsync(pid);
+			if (pid > 0 && isGroupAlive(pid)) {
+				await terminateGroup(pid, KILL_GRACE_MS);
+			}
+			activeChildren.delete(child);
 
 			const remOut = outDec.end();
 			const remErr = errDec.end();
@@ -258,25 +283,35 @@ function runDispatcher(
 				return;
 			}
 			try {
-				const parsed = JSON.parse(stdout) as {
-					runner?: string;
-					model?: string;
-					effort?: string;
-					stdout?: string;
-					stderr?: string;
-					exitCode?: number;
-				};
-				if (!parsed || typeof parsed !== "object" || typeof parsed.exitCode !== "number") {
+				const parsed = JSON.parse(stdout) as Record<string, unknown>;
+				const validSchema =
+					parsed &&
+					typeof parsed === "object" &&
+					typeof parsed.exitCode === "number" &&
+					typeof parsed.stdout === "string" &&
+					typeof parsed.stderr === "string" &&
+					(parsed.timedOut === undefined || typeof parsed.timedOut === "boolean") &&
+					(parsed.spawnError === undefined || parsed.spawnError === null || typeof parsed.spawnError === "string");
+				if (!validSchema) {
 					resolveRun({ ok: false, output: "hybrid-sota-dispatch returned invalid JSON payload." });
 					return;
 				}
-				const body = (parsed.stdout || parsed.stderr || "").trim();
+				const succeeded =
+					code === 0 &&
+					parsed.exitCode === 0 &&
+					parsed.timedOut !== true &&
+					(parsed.spawnError === undefined || parsed.spawnError === null);
+				const body = ((parsed.stdout as string) || (parsed.stderr as string) || "").trim();
 				resolveRun({
-					ok: code === 0 && parsed.exitCode === 0,
-					runner: parsed.runner,
-					model: parsed.model,
-					effort: parsed.effort,
-					output: body || `SOTA dispatch finished with exit ${parsed.exitCode}.`,
+					ok: succeeded,
+					runner: typeof parsed.runner === "string" ? parsed.runner : undefined,
+					model: typeof parsed.model === "string" ? parsed.model : undefined,
+					effort: typeof parsed.effort === "string" ? parsed.effort : undefined,
+					output:
+						body ||
+						(parsed.timedOut === true
+							? "SOTA dispatch timed out."
+							: `SOTA dispatch finished with exit ${parsed.exitCode}.`),
 				});
 			} catch {
 				const fallback = (stderr || stdout).trim();
@@ -289,8 +324,7 @@ function runDispatcher(
 
 		const timer = setTimeout(() => {
 			timedOut = true;
-			if (pid > 0) terminateGroupAsync(pid);
-			finish(124);
+			void finish(124);
 		}, resolveRouterTimeoutMs());
 		timer.unref();
 
@@ -307,10 +341,10 @@ function runDispatcher(
 			if (s) stderr = appendBoundedUtf8(stderr, s, MAX_STDERR_BYTES).text;
 		});
 		child.on("error", (err) => {
-			finish(127, `hybrid-sota-dispatch spawn error: ${err.message}`);
+			void finish(127, `hybrid-sota-dispatch spawn error: ${err.message}`);
 		});
 		child.on("close", (code) => {
-			finish(code);
+			void finish(code);
 		});
 	});
 }
@@ -326,27 +360,31 @@ export default function register(pi: ExtensionAPI): void {
 		meta: { runner?: string; model?: string; effort?: string } = {},
 	) => {
 		if (shutdown) return;
-		pi.appendEntry("qwen4-hybrid-route", {
-			mode,
-			ok,
-			runner: meta.runner ?? null,
-			model: meta.model ?? null,
-			effort: meta.effort ?? null,
-		});
-		pi.sendMessage(
-			{
-				customType: "qwen4-hybrid-route",
-				content,
-				display: true,
-			},
-			{ triggerTurn: false },
-		);
+		try {
+			pi.appendEntry("qwen4-hybrid-route", {
+				mode,
+				ok,
+				runner: meta.runner ?? null,
+				model: meta.model ?? null,
+				effort: meta.effort ?? null,
+			});
+		} catch {}
+		try {
+			pi.sendMessage(
+				{
+					customType: "qwen4-hybrid-route",
+					content,
+					display: true,
+				},
+				{ triggerTurn: false },
+			);
+		} catch {}
 	};
 
 	pi.on("session_shutdown", () => {
 		shutdown = true;
 		for (const child of activeChildren) {
-			if (child.pid) terminateGroupAsync(child.pid);
+			if (child.pid) void terminateGroup(child.pid, KILL_GRACE_MS);
 		}
 		activeChildren.clear();
 	});
@@ -362,62 +400,74 @@ export default function register(pi: ExtensionAPI): void {
 			return { action: "continue" };
 		}
 
-		// Once matched, NEVER fall back to Qwen as hybrid parent (ADR-0066/0068).
-		if (Array.isArray(event.images) && event.images.length > 0) {
+		// Once matched, NEVER throw or fall back to Qwen as hybrid parent (ADR-0066/0068).
+		try {
+			if (Array.isArray(event.images) && event.images.length > 0) {
+				publish(
+					decision.mode,
+					false,
+					`[hybrid-sota-route] Refused /${decision.mode}: attached image(s) cannot be forwarded to SOTA CLI. Run this request directly in a SOTA session or retry without images.`,
+				);
+				return { action: "handled" };
+			}
+
+			const resolved = resolveDispatcherPath();
+			if (!resolved.path) {
+				try {
+					ctx.ui.notify(`SOTA hybrid handoff blocked: ${resolved.error ?? "dispatcher missing"}`, "error");
+				} catch {}
+				publish(
+					decision.mode,
+					false,
+					`[hybrid-sota-route] Blocked /${decision.mode}: ${resolved.error ?? "hybrid-sota-dispatch not found"}. Refused to fall back to local Qwen as hybrid parent.`,
+				);
+				return { action: "handled" };
+			}
+
+			if (activeChildren.size > 0) {
+				publish(
+					decision.mode,
+					false,
+					`[hybrid-sota-route] Blocked /${decision.mode}: another SOTA hybrid dispatch is already running in this session. Wait for it to finish before starting a second one.`,
+				);
+				return { action: "handled" };
+			}
+
+			try {
+				ctx.ui.notify(
+					`Routing /${decision.mode} to SOTA hybrid parent (Opus 5.5 high / Astra medium / Neon high)...`,
+					"info",
+				);
+			} catch {}
+
+			const result = await runDispatcher(
+				resolved.path,
+				decision.mode,
+				event.text,
+				ctx.cwd,
+				activeChildren,
+				() => shutdown,
+			);
+
+			if (shutdown) return { action: "handled" };
+
+			const header = result.model
+				? `[hybrid-sota-route] /${decision.mode} executed by ${result.runner}/${result.model} (${result.effort ?? "default"})`
+				: `[hybrid-sota-route] /${decision.mode} (${result.ok ? "ok" : "failed"})`;
+
+			publish(decision.mode, result.ok, `${header}\n\n${result.output}`, {
+				runner: result.runner,
+				model: result.model,
+				effort: result.effort,
+			});
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
 			publish(
 				decision.mode,
 				false,
-				`[hybrid-sota-route] Refused /${decision.mode}: attached image(s) cannot be forwarded to SOTA CLI. Run this request directly in a SOTA session or retry without images.`,
+				`[hybrid-sota-route] Internal error while routing /${decision.mode}: ${msg}. Refused to fall back to local Qwen.`,
 			);
-			return { action: "handled" };
 		}
-
-		const resolved = resolveDispatcherPath();
-		if (!resolved.path) {
-			ctx.ui.notify(`SOTA hybrid handoff blocked: ${resolved.error ?? "dispatcher missing"}`, "error");
-			publish(
-				decision.mode,
-				false,
-				`[hybrid-sota-route] Blocked /${decision.mode}: ${resolved.error ?? "hybrid-sota-dispatch not found"}. Refused to fall back to local Qwen as hybrid parent.`,
-			);
-			return { action: "handled" };
-		}
-
-		if (activeChildren.size > 0) {
-			publish(
-				decision.mode,
-				false,
-				`[hybrid-sota-route] Blocked /${decision.mode}: another SOTA hybrid dispatch is already running in this session. Wait for it to finish before starting a second one.`,
-			);
-			return { action: "handled" };
-		}
-
-		ctx.ui.notify(
-			`Routing /${decision.mode} to SOTA hybrid parent (Opus 5.5 high / Astra medium / Neon high)...`,
-			"info",
-		);
-
-		const result = await runDispatcher(
-			resolved.path,
-			decision.mode,
-			event.text,
-			ctx.cwd,
-			activeChildren,
-			() => shutdown,
-		);
-
-		if (shutdown) return { action: "handled" };
-
-		const header = result.model
-			? `[hybrid-sota-route] /${decision.mode} executed by ${result.runner}/${result.model} (${result.effort ?? "default"})`
-			: `[hybrid-sota-route] /${decision.mode} (${result.ok ? "ok" : "failed"})`;
-
-		publish(decision.mode, result.ok, `${header}\n\n${result.output}`, {
-			runner: result.runner,
-			model: result.model,
-			effort: result.effort,
-		});
-
 		return { action: "handled" };
 	});
 }

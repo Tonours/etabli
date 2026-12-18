@@ -209,6 +209,56 @@ console.log(JSON.stringify({
 			expect(rBad).toEqual({ action: "handled" });
 			expect(hBad.entries[0].data.ok).toBe(false);
 			expect(hBad.messages[0].msg.content).toContain("invalid JSON");
+
+			// 4. Schema-invalid or timedOut:true JSON with exit 0 must be marked ok: false!
+			const fakeBadSchema = join(tmp, "fake-bad-schema.mjs");
+			writeFileSync(
+				fakeBadSchema,
+				`#!/usr/bin/env node\nconsole.log(JSON.stringify({ exitCode: 0, stdout: false, stderr: "", timedOut: true }));\n`,
+				"utf8",
+			);
+			chmodSync(fakeBadSchema, 0o755);
+			process.env.ETABLI_HYBRID_DISPATCH_BIN = fakeBadSchema;
+			const hSchema = makeHarness();
+			const rSchema = await hSchema.handlers.get("input")!(
+				{ type: "input", text: "/plan-loop check sota", source: "interactive" },
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: () => {} } },
+			);
+			expect(rSchema).toEqual({ action: "handled" });
+			expect(hSchema.entries[0].data.ok).toBe(false);
+
+			// 5. appendEntry throwing after match MUST still return handled (NEVER continue to Qwen)
+			const handlersThrow = new Map<string, (...args: any[]) => any>();
+			const msgsThrow: any[] = [];
+			register({
+				on(ev: string, fn: (...args: any[]) => any) {
+					handlersThrow.set(ev, fn);
+					return () => {};
+				},
+				appendEntry() {
+					throw new Error("disk full");
+				},
+				sendMessage(m: unknown) {
+					msgsThrow.push(m);
+				},
+			} as any);
+			const rThrow = await handlersThrow.get("input")!(
+				{ type: "input", text: "/plan-implement fix hybrid", source: "interactive" },
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: () => {} } },
+			);
+			expect(rThrow).toEqual({ action: "handled" });
+			expect(msgsThrow.length).toBe(1);
+
+			// 6. Non-existent cwd fails closed as work_org_disabled
+			expect(
+				shouldRouteToSotaHybrid({
+					model: qwenModel,
+					text: "/plan-implement fix hybrid",
+					cwd: join(tmp, "does-not-exist-dir"),
+					env: {},
+					homeDir: fakeHome,
+				}).reason,
+			).toBe("work_org_disabled");
 		} finally {
 			if (prevBin === undefined) delete process.env.ETABLI_HYBRID_DISPATCH_BIN;
 			else process.env.ETABLI_HYBRID_DISPATCH_BIN = prevBin;

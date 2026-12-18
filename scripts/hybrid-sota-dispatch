@@ -179,8 +179,19 @@ function stripGitEnv(env) {
 }
 
 function isTargetWorkOrg(cwd, env = process.env) {
+  let realCwd;
+  try {
+    realCwd = realpathSync.native(cwd);
+  } catch {
+    return true;
+  }
+  const cleanEnv = stripGitEnv(env);
   if (isWorkOrgRepo(cwd, { env })) return true;
-  if (isWorkOrgRepo(cwd, { env: stripGitEnv(env) })) return true;
+  if (isWorkOrgRepo(cwd, { env: cleanEnv })) return true;
+  if (realCwd !== cwd) {
+    if (isWorkOrgRepo(realCwd, { env })) return true;
+    if (isWorkOrgRepo(realCwd, { env: cleanEnv })) return true;
+  }
   return false;
 }
 
