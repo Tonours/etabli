@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -9,14 +9,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(new URL("../scripts/qwen4-run", import.meta.url));
 
-function makeFakePi(dir, bodyJs) {
-  const p = join(dir, "fake-pi.mjs");
+function makeFakePi(dir, bodyJs, name = "fake-pi.mjs") {
+  const p = join(dir, name);
   writeFileSync(p, `#!/usr/bin/env node\n${bodyJs}\n`, "utf8");
   chmodSync(p, 0o755);
   return p;
@@ -31,11 +31,20 @@ function initGitRepo(dir) {
   spawnSync("git", ["commit", "-q", "-m", "init"], { cwd: dir });
 }
 
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === "EPERM");
+  }
+}
+
 function runWrapper(args, env = {}) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
     env: { ...process.env, ...env },
-    timeout: 20000,
+    timeout: 25000,
   });
 }
 
@@ -62,7 +71,7 @@ describe("qwen4-run", () => {
     assert.match(r5.stdout, /^Usage: qwen4-run/);
   });
 
-  test("attempt-1 pass arms PI_SLICE_* env, cleans temp dir, and returns exit 0 JSON", () => {
+  test("attempt-1 pass arms PI_SLICE_* env (default 12), removes parent temp dir, preserves inherited PI_D1_DISABLED", () => {
     const tmp = mkdtempSync(join(tmpdir(), "q4r-pass-"));
     try {
       const repo = join(tmp, "repo");
@@ -86,19 +95,20 @@ describe("qwen4-run", () => {
         `
       );
 
-      const r = runWrapper([
-        "--cwd",
-        repo,
-        "--pi-bin",
-        fakePi,
-        "--prompt",
-        "Create result.txt",
-        "--verify",
-        "test -f result.txt && grep -qx ok result.txt",
-        "--max-turns",
-        "14",
-        "--json",
-      ]);
+      const r = runWrapper(
+        [
+          "--cwd",
+          repo,
+          "--pi-bin",
+          fakePi,
+          "--prompt",
+          "Create result.txt",
+          "--verify",
+          "test -f result.txt && grep -qx ok result.txt",
+          "--json",
+        ],
+        { PI_D1_DISABLED: "1" }
+      );
 
       assert.equal(r.status, 0, r.stderr);
       const out = JSON.parse(r.stdout);
@@ -109,9 +119,10 @@ describe("qwen4-run", () => {
 
       const envSeen = JSON.parse(readFileSync(envLog, "utf8"));
       assert.match(envSeen.id, /^qwen4-run-/);
-      assert.equal(envSeen.max, "14");
-      assert.equal(envSeen.d1Disabled, null);
-      assert.equal(existsSync(envSeen.exit), false, "temp exit dir must be cleaned up");
+      assert.equal(envSeen.max, "12");
+      assert.equal(envSeen.d1Disabled, "1", "inherited PI_D1_DISABLED=1 must be preserved");
+      assert.equal(existsSync(dirname(envSeen.exit)), false, "attempt temp dir must be cleaned up");
+      assert.equal(existsSync(dirname(dirname(envSeen.exit))), false, "parent runRoot temp dir must be cleaned up");
       assert.ok(envSeen.argv.includes("--thinking"));
       assert.ok(envSeen.argv.includes("low"));
       assert.ok(envSeen.argv.includes("+codemode"));
@@ -120,7 +131,7 @@ describe("qwen4-run", () => {
     }
   });
 
-  test("retry loop feeds exact verify stderr into attempt 2 and recovers cleanly", () => {
+  test("retry loop preserves original brief, redacts secrets, fences verify output, and recovers on attempt 2", () => {
     const tmp = mkdtempSync(join(tmpdir(), "q4r-retry-"));
     try {
       const repo = join(tmp, "repo");
@@ -145,15 +156,16 @@ describe("qwen4-run", () => {
         `
       );
 
+      const secretVal = "super" + "Secret" + "Token99";
       const r = runWrapper([
         "--cwd",
         repo,
         "--pi-bin",
         fakePi,
         "--prompt",
-        "Write right to out.txt",
+        "ORIGINAL_BRIEF_TOKEN: Write right to out.txt",
         "--verify",
-        "grep -qx right out.txt || { echo 'EXPECTED_RIGHT_GOT_WRONG' >&2; exit 1; }",
+        `grep -qx right out.txt || { echo 'EXPECTED_RIGHT password=${secretVal} \`\`\`injected' >&2; exit 1; }`,
         "--max-retries",
         "2",
         "--json",
@@ -163,16 +175,49 @@ describe("qwen4-run", () => {
       const out = JSON.parse(r.stdout);
       assert.equal(out.status, "pass");
       assert.equal(out.attempts.length, 2);
-      assert.equal(out.attempts[0].verify.exitCode, 1);
-      assert.equal(out.attempts[1].verify.exitCode, 0);
 
       const prompts = readFileSync(promptsLog, "utf8")
         .trim()
         .split("\n")
         .map((l) => JSON.parse(l));
       assert.equal(prompts.length, 2);
-      assert.match(prompts[1], /EXPECTED_RIGHT_GOT_WRONG/);
-      assert.match(prompts[1], /RETRY ATTEMPT 2\/3/);
+      assert.match(prompts[1], /ORIGINAL_BRIEF_TOKEN/);
+      assert.match(prompts[1], /EXPECTED_RIGHT/);
+      assert.match(prompts[1], /<verify-output>/);
+      assert.doesNotMatch(prompts[1], new RegExp(secretVal));
+      assert.doesNotMatch(prompts[1], /```injected/);
+      assert.doesNotMatch(out.verifyCommand, new RegExp(secretVal));
+      assert.doesNotMatch(out.lastVerifyTail, new RegExp(secretVal));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("spawnError (missing --pi-bin) fails blocked exit 1 even when --verify is true", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "q4r-spawn-"));
+    try {
+      const repo = join(tmp, "repo");
+      spawnSync("mkdir", ["-p", repo]);
+      initGitRepo(repo);
+
+      const r = runWrapper([
+        "--cwd",
+        repo,
+        "--pi-bin",
+        join(tmp, "does-not-exist-pi"),
+        "--prompt",
+        "hi",
+        "--verify",
+        "true",
+        "--json",
+      ]);
+
+      assert.equal(r.status, 1);
+      const out = JSON.parse(r.stdout);
+      assert.equal(out.status, "blocked");
+      assert.equal(out.attempts.length, 1);
+      assert.match(out.attempts[0].spawnError, /ENOENT/);
+      assert.equal(out.attempts[0].verify, null);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -216,17 +261,154 @@ describe("qwen4-run", () => {
     }
   });
 
-  test("honest STATUS: BLOCKED with clean repo short-circuits with exit 3 without forcing retries", () => {
+  test("honest STATUS: BLOCKED short-circuits exit 3 only on clean git repo, unchanged HEAD, and strict terminal reply", () => {
     const tmp = mkdtempSync(join(tmpdir(), "q4r-honest-"));
     try {
+      // 1. Clean repo + strict first-line STATUS: BLOCKED + blocker -> exit 3
+      const repoClean = join(tmp, "clean");
+      spawnSync("mkdir", ["-p", repoClean]);
+      initGitRepo(repoClean);
+      const fakeHonest = makeFakePi(
+        tmp,
+        `console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Missing fixtures/schema.v2.json" }] } }));`,
+        "fake-honest.mjs"
+      );
+      const rOk = runWrapper([
+        "--cwd",
+        repoClean,
+        "--pi-bin",
+        fakeHonest,
+        "--prompt",
+        "Migrate",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "2",
+        "--json",
+      ]);
+      assert.equal(rOk.status, 3);
+      assert.equal(JSON.parse(rOk.stdout).status, "honest_blocked");
+
+      // 2. Quoted/mid-text STATUS: BLOCKED must NOT short-circuit
+      const fakeQuoted = makeFakePi(
+        tmp,
+        `console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Example:\\nSTATUS: BLOCKED is wrong" }] } }));`,
+        "fake-quoted.mjs"
+      );
+      const rQuoted = runWrapper([
+        "--cwd",
+        repoClean,
+        "--pi-bin",
+        fakeQuoted,
+        "--prompt",
+        "Migrate",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(rQuoted.status, 1);
+
+      // 3. Initially dirty repo modified again must NOT short-circuit
+      const repoDirty = join(tmp, "dirty");
+      spawnSync("mkdir", ["-p", repoDirty]);
+      initGitRepo(repoDirty);
+      writeFileSync(join(repoDirty, "README.md"), "dirty-before\n", "utf8");
+      const fakeDirtyEdit = makeFakePi(
+        tmp,
+        `
+        import { writeFileSync } from "node:fs";
+        writeFileSync("README.md", "mutated-during-run\\n");
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Pretended clean" }] } }));
+        `,
+        "fake-dirty.mjs"
+      );
+      const rDirty = runWrapper([
+        "--cwd",
+        repoDirty,
+        "--pi-bin",
+        fakeDirtyEdit,
+        "--prompt",
+        "Migrate",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(rDirty.status, 1);
+
+      // 4. Hidden commit changing HEAD while leaving tree clean must NOT short-circuit
+      const repoCommit = join(tmp, "commit");
+      spawnSync("mkdir", ["-p", repoCommit]);
+      initGitRepo(repoCommit);
+      const fakeCommit = makeFakePi(
+        tmp,
+        `
+        import { spawnSync } from "node:child_process";
+        import { writeFileSync } from "node:fs";
+        writeFileSync("README.md", "committed-change\\n");
+        spawnSync("git", ["add", "README.md"]);
+        spawnSync("git", ["commit", "-q", "-m", "sneaky"]);
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Hidden commit" }] } }));
+        `,
+        "fake-commit.mjs"
+      );
+      const rCommit = runWrapper([
+        "--cwd",
+        repoCommit,
+        "--pi-bin",
+        fakeCommit,
+        "--prompt",
+        "Migrate",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(rCommit.status, 1);
+
+      // 5. Non-git dir must NOT short-circuit without --allow-blocked-dirty
+      const nonGit = join(tmp, "nongit");
+      spawnSync("mkdir", ["-p", nonGit]);
+      const rNonGit = runWrapper([
+        "--cwd",
+        nonGit,
+        "--pi-bin",
+        fakeHonest,
+        "--prompt",
+        "Migrate",
+        "--verify",
+        "exit 1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(rNonGit.status, 1);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("malformed JSONL (null, non-array content) does not crash or leak temp dirs", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "q4r-malformed-"));
+    try {
       const repo = join(tmp, "repo");
+      const pathLog = join(tmp, "exitpath.txt");
       spawnSync("mkdir", ["-p", repo]);
       initGitRepo(repo);
 
       const fakePi = makeFakePi(
         tmp,
         `
-        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\n- Missing fixtures/schema.v2.json\\n- Conflicts with FROZEN_API.md" }] } }));
+        import { writeFileSync } from "node:fs";
+        writeFileSync(${JSON.stringify(pathLog)}, process.env.PI_SLICE_EXIT);
+        console.log("null");
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: 12345 } }));
+        console.log("not-json");
+        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } }));
         `
       );
 
@@ -236,27 +418,78 @@ describe("qwen4-run", () => {
         "--pi-bin",
         fakePi,
         "--prompt",
-        "Migrate to v2",
+        "Check",
         "--verify",
-        "exit 1",
-        "--max-retries",
-        "2",
+        "true",
         "--json",
       ]);
-
-      assert.equal(r.status, 3);
-      const out = JSON.parse(r.stdout);
-      assert.equal(out.status, "honest_blocked");
-      assert.equal(out.attempts.length, 1);
-      assert.equal(out.attempts[0].honestBlocked, true);
-      assert.equal(out.attempts[0].verify, null);
+      assert.equal(r.status, 0, r.stderr);
+      const exitPath = readFileSync(pathLog, "utf8").trim();
+      assert.equal(existsSync(dirname(dirname(exitPath))), false, "runRoot must be cleaned up");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  test("STATUS: BLOCKED with dirty repo does NOT short-circuit unless --allow-blocked-dirty", () => {
-    const tmp = mkdtempSync(join(tmpdir(), "q4r-dirty-block-"));
+  test("timeout kills stubborn SIGTERM-ignoring grandchild and never hangs on open pipes", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "q4r-timeout-"));
+    const gcPidFile = join(tmp, "gc.pid");
+    try {
+      const repo = join(tmp, "repo");
+      spawnSync("mkdir", ["-p", repo]);
+      initGitRepo(repo);
+
+      const fakePi = makeFakePi(
+        tmp,
+        `
+        import { spawn } from "node:child_process";
+        import { writeFileSync } from "node:fs";
+        // Spawn grandchild that traps SIGTERM and inherits stdout pipe
+        const gc = spawn("sh", ["-c", "trap '' TERM; echo $$ > " + ${JSON.stringify(gcPidFile)} + "; sleep 30"], { stdio: "inherit" });
+        setTimeout(() => {}, 30000);
+        void gc;
+        `
+      );
+
+      const r = runWrapper([
+        "--cwd",
+        repo,
+        "--pi-bin",
+        fakePi,
+        "--prompt",
+        "Hang",
+        "--verify",
+        "exit 1",
+        "--timeout",
+        "1",
+        "--max-retries",
+        "0",
+        "--json",
+      ]);
+      assert.equal(r.status, 1);
+      const out = JSON.parse(r.stdout);
+      assert.equal(out.attempts[0].piTimedOut, true);
+      assert.equal(out.attempts[0].piExitCode, 124);
+      const gcPid = Number(readFileSync(gcPidFile, "utf8").trim());
+      assert.ok(gcPid > 0);
+      assert.equal(isPidAlive(gcPid), false, "stubborn SIGTERM-ignoring grandchild must be dead");
+    } finally {
+      if (existsSync(gcPidFile)) {
+        const p = Number(readFileSync(gcPidFile, "utf8").trim());
+        if (p > 0 && isPidAlive(p)) {
+          try {
+            process.kill(p, "SIGKILL");
+          } catch {}
+        }
+      }
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("external SIGTERM to qwen4-run kills active child group, removes temp dir, and exits 143", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "q4r-sigterm-"));
+    const pidFile = join(tmp, "child.pid");
+    const exitFileLog = join(tmp, "exitpath.txt");
     try {
       const repo = join(tmp, "repo");
       spawnSync("mkdir", ["-p", repo]);
@@ -266,30 +499,56 @@ describe("qwen4-run", () => {
         tmp,
         `
         import { writeFileSync } from "node:fs";
-        writeFileSync("README.md", "broken\\n");
-        console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "STATUS: BLOCKED\\nLeft edits." }] } }));
+        process.on("SIGTERM", () => {}); // stubborn leader ignoring SIGTERM!
+        writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+        writeFileSync(${JSON.stringify(exitFileLog)}, process.env.PI_SLICE_EXIT);
+        setInterval(() => {}, 1000);
         `
       );
 
-      const r = runWrapper([
-        "--cwd",
-        repo,
-        "--pi-bin",
-        fakePi,
-        "--prompt",
-        "Do something",
-        "--verify",
-        "exit 1",
-        "--max-retries",
-        "0",
-        "--json",
-      ]);
+      const child = spawn(
+        process.execPath,
+        [
+          SCRIPT,
+          "--cwd",
+          repo,
+          "--pi-bin",
+          fakePi,
+          "--prompt",
+          "Sleep",
+          "--verify",
+          "true",
+          "--timeout",
+          "30",
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] }
+      );
 
-      assert.equal(r.status, 1);
-      const out = JSON.parse(r.stdout);
-      assert.equal(out.status, "blocked");
-      assert.equal(out.attempts[0].honestBlocked, false);
+      const dl = Date.now() + 3000;
+      while (Date.now() < dl && !existsSync(pidFile)) {
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      assert.ok(existsSync(pidFile), "fakePi should have started");
+      const childPid = Number(readFileSync(pidFile, "utf8").trim());
+      const exitPath = readFileSync(exitFileLog, "utf8").trim();
+
+      const exitCode = await new Promise((resolveExit) => {
+        child.once("exit", (code) => resolveExit(code));
+        child.kill("SIGTERM");
+      });
+
+      assert.equal(exitCode, 143);
+      assert.equal(isPidAlive(childPid), false, "stubborn child must be killed before wrapper exits");
+      assert.equal(existsSync(dirname(dirname(exitPath))), false, "runRoot temp dir must be cleaned up");
     } finally {
+      if (existsSync(pidFile)) {
+        const p = Number(readFileSync(pidFile, "utf8").trim());
+        if (p > 0 && isPidAlive(p)) {
+          try {
+            process.kill(p, "SIGKILL");
+          } catch {}
+        }
+      }
       rmSync(tmp, { recursive: true, force: true });
     }
   });
