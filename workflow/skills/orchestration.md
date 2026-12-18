@@ -228,6 +228,14 @@ nudge, wall-clock PGID timeout, and an external `--verify` retry loop that exits
   worker (`1–3` leaf files) or read-only scout, never the hybrid parent
   orchestrator, never the author of cross-file service integration or wiring
   (`Owner: sota`), and never hand-authors `record.json` or `registry.jsonl`.
+  On non-work-org repositories, mentioning `qwen`, `qwen4`, `hybrid`,
+  `hybride`, or `sota` in `/plan-implement`, `/plan-loop`, `/review`, or
+  `/adversary` automatically routes non-scout/non-leaf work to a SOTA parent
+  (`claude-opus-5-5` `high`, `gpt-6.3-astra` `medium`, or `gemini-4-neon`
+  `high` per `model-routing.json` `sota_parent_pool`): SOTA parents set
+  `Execution: hybrid` directly, while a local Qwen Pi session intercepts the
+  command in `pi/extensions/qwen4-hybrid-router.ts` (opt-out
+  `PI_HYBRID_ROUTER=0`) and dispatches via `scripts/hybrid-sota-dispatch`.
 - **Non-blocking async `d1-2b` advisory nudge**: on personal hosts where
   `clef-local` (`d1-2b`, `workflow/runtime/d1-client.mjs`,
   `model-routing.json` `d1_local`) is configured in `CLEF_LOCAL_*` env or host
