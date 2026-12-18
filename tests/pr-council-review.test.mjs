@@ -21,10 +21,11 @@ const { FIX, HEAD, BASE, SCENE } = process.env;
 const args = process.argv.slice(2);
 fs.appendFileSync(FIX + '/gh.log', args.join(' ') + '\\n');
 if (args[0] === 'repo') console.log('org/repo');
+else if (args[0] === 'api' && args[1] === 'user') console.log('reviewer');
 else if (args[0] === 'pr') {
   const again = fs.existsSync(FIX + '/claude.log');
   console.log(JSON.stringify({ state: again && SCENE === 'closed' ? 'MERGED' : 'OPEN', baseRefName: 'main', baseRefOid: BASE,
-    headRefOid: SCENE === 'stale' || (again && SCENE === 'moved') ? BASE : HEAD, title: 'Purpose', body: 'Why it matters', url: 'u' }));
+    headRefOid: SCENE === 'stale' || (again && SCENE === 'moved') ? BASE : HEAD, title: 'Purpose', body: 'Why it matters', url: 'u', author: { login: SCENE === 'own' ? 'reviewer' : 'author' } }));
 } else if (SCENE === 'refused') { console.error('HTTP 422'); process.exit(1); }
 else { fs.writeFileSync(FIX + '/post.json', fs.readFileSync(0)); console.log('{"html_url":"https://example.test/review"}'); }
 `;
@@ -120,7 +121,7 @@ test('the PR cannot change the rules of its own review', () => {
   assert.deepEqual(JSON.parse(read('claude.log')).rules, [base, null, null]);
 });
 
-test('the default adds one comment review pinned to the head, never an approval', () => {
+test('the default adds one comment review pinned to the head when it finds something', () => {
   const r = review('ok', json([finding(1), finding(18), finding(3, { file: 'other.js' })]));
   assert.equal(r.status, 1);
   assert.equal(r.outcome.review_url, 'https://example.test/review');
@@ -130,14 +131,28 @@ test('the default adds one comment review pinned to the head, never an approval'
   assert.match(r.post.body, /^3 findings on /);
   assert.match(r.post.body, /`lib\.js:18`[\s\S]*`other\.js:3`/);
   assert.equal(r.read('gh.log').match(/^api/gm).length, 1);
-  assert.doesNotMatch(readFileSync(script, 'utf8'), /APPROVE|REQUEST_CHANGES/);
+  assert.doesNotMatch(readFileSync(script, 'utf8'), /REQUEST_CHANGES/);
 });
 
-test('a clean review posts nothing', () => {
+test('a clean review approves the reviewed head', () => {
   const r = review('ok', json([]), ['7', '--post']);
   assert.equal(r.status, 0);
   assert.equal(r.outcome.verdict, 'CLEAN');
+  assert.equal(r.outcome.review_url, 'https://example.test/review');
+  assert.deepEqual(r.post, { commit_id: r.HEAD, event: 'APPROVE' });
+});
+
+test('a clean review of the reviewer own PR posts nothing', () => {
+  const r = review('own', json([]));
+  assert.equal(r.status, 0);
+  assert.equal(r.outcome.verdict, 'CLEAN');
   assert.equal(r.post, '');
+});
+
+test('a clean dry run approves nothing', () => {
+  const r = review('ok', json([]), ['7', '--dry-run']);
+  assert.equal(r.status, 0);
+  assert.doesNotMatch(r.read('gh.log'), /^api/m);
 });
 
 for (const [scene, reply, error] of [

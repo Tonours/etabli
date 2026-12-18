@@ -123,7 +123,7 @@ done
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'prior procedures, decisions and tasks'
 assert_contains "$ROOT_DIR/skills/shared/pr-council-review/SKILL.md" 'The last stdout line is JSON'
 assert_contains "$ROOT_DIR/skills/shared/pr-council-review/SKILL.md" 'INCOMPLETE'
-assert_contains "$ROOT_DIR/skills/shared/pr-council-review/SKILL.md" 'Never approve'
+assert_contains "$ROOT_DIR/skills/shared/pr-council-review/SKILL.md" 'Never approve outside a clean run'
 
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'docs-only, config-only, or a bounded single-surface edit with no'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'runtime behavior change, outside contractual and AGENTS high-risk surfaces.'

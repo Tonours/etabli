@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Reviews a GitHub PR with Claude Code's built-in /code-review. Never approves.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,7 +33,7 @@ const git = (...args) => run("git", ["-c", "core.hooksPath=/dev/null", ...args])
 const gh = (args, input) => run("gh", args, input);
 
 const readPr = (number, repo) =>
-  JSON.parse(gh(["pr", "view", number, "--repo", repo, "--json", "state,headRefOid,baseRefName,baseRefOid,title,body,url"]));
+  JSON.parse(gh(["pr", "view", number, "--repo", repo, "--json", "state,headRefOid,baseRefName,baseRefOid,title,body,url,author"]));
 
 function fetched(ref) {
   git("fetch", "-q", "--no-tags", "origin", ref);
@@ -177,13 +176,14 @@ async function main() {
     for (const { tool_name: tool, tool_input: input } of denied) console.error(`denied: ${tool} ${JSON.stringify(input)}`);
     const findings = parseFindings(result.result);
     if (!findings) throw new Error("cannot read the findings");
-    if (options.post && findings.length > 0) {
+    const approvable = findings.length === 0 && options.post && pr.author?.login !== gh(["api", "user", "--jq", ".login"]);
+    if (options.post && (findings.length > 0 || approvable)) {
       const now = readPr(number, repo);
       if (now.state !== "OPEN" || now.headRefOid !== pr.headRefOid) throw new Error("the PR moved or closed during the review; nothing posted");
       const diff = git("-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "-U3", parent, commit);
+      const payload = approvable ? { commit_id: pr.headRefOid, event: "APPROVE" } : reviewPayload(findings, pr.headRefOid, commentable(diff));
       outcome.review_url = "unknown: check the PR before any retry";
-      const posted = gh(["api", `repos/${repo}/pulls/${number}/reviews`, "--input", "-"],
-        JSON.stringify(reviewPayload(findings, pr.headRefOid, commentable(diff))));
+      const posted = gh(["api", `repos/${repo}/pulls/${number}/reviews`, "--input", "-"], JSON.stringify(payload));
       outcome.review_url = JSON.parse(posted).html_url;
     }
     outcome.findings = findings.length;
