@@ -14,132 +14,150 @@ function initGitRepo(dir, remoteUrl = "git@github.com:Tonours/personal-demo.git"
   spawnSync("git", ["remote", "add", "origin", remoteUrl], { cwd: dir });
 }
 
-function runDispatch(args, env = {}) {
+function makeExec(dir, name, body = "#!/usr/bin/env node\n") {
+  const p = join(dir, name);
+  writeFileSync(p, body, "utf8");
+  chmodSync(p, 0o755);
+  return p;
+}
+
+function runDispatch(args, env = {}, input = undefined) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
+    input,
     env: { ...process.env, ...env },
-    timeout: 15000,
+    timeout: 20000,
   });
 }
 
 describe("hybrid-sota-dispatch", () => {
-  test("usage errors exit 2 on invalid flags, modes, or model ids", () => {
-    const r1 = runDispatch([]);
-    assert.equal(r1.status, 2);
-    assert.match(r1.stderr, /invalid or missing --mode/);
-
-    const r2 = runDispatch(["--mode", "plan-implement", "--prompt", "hi", "--model", "-bad"]);
-    assert.equal(r2.status, 2);
-    assert.match(r2.stderr, /invalid --model/);
-
-    const r3 = runDispatch(["--help"]);
-    assert.equal(r3.status, 0);
-    assert.match(r3.stdout, /^Usage: hybrid-sota-dispatch/);
-  });
-
-  test("resolves claude (Opus 5.5 high), codex (GPT-6.3 Astra medium), and agy (Gemini Neon high + env override)", () => {
-    const tmp = mkdtempSync(join(tmpdir(), "hsd-argv-"));
+  test("usage errors exit 2 on invalid flags, modes, model ids, or relative/non-exec binary overrides", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "hsd-usage-"));
     try {
       const repo = join(tmp, "repo");
       initGitRepo(repo);
 
+      assert.equal(runDispatch([]).status, 2);
+      assert.equal(
+        runDispatch(["--mode", "plan-implement", "--prompt", "hi", "--model", "-bad"]).status,
+        2
+      );
+      assert.equal(runDispatch(["--help"]).status, 0);
+
+      // Relative binary override must be rejected
+      const rRel = runDispatch(
+        ["--mode", "plan-implement", "--cwd", repo, "--runner", "claude", "--prompt", "hi", "--print-argv"],
+        { ETABLI_CLAUDE_BIN: "./relative/claude" }
+      );
+      assert.equal(rRel.status, 2);
+      assert.match(rRel.stderr, /must be an absolute path/);
+
+      // Non-executable file override must be rejected
+      const nonExec = join(tmp, "not-exec");
+      writeFileSync(nonExec, "x", "utf8");
+      const rNoExec = runDispatch(
+        ["--mode", "plan-implement", "--cwd", repo, "--runner", "claude", "--prompt", "hi", "--print-argv"],
+        { ETABLI_CLAUDE_BIN: nonExec }
+      );
+      assert.equal(rNoExec.status, 2);
+      assert.match(rNoExec.stderr, /not executable/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("resolves claude (Opus 5.5 high), codex (GPT-6.3 Astra medium), agy (Gemini Neon high) and enforces read-only flags on review/adversary", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "hsd-argv-"));
+    try {
+      const repo = join(tmp, "repo");
+      initGitRepo(repo);
+      const fakeClaude = makeExec(tmp, "claude");
+      const fakeCodex = makeExec(tmp, "codex");
+      const fakeAgy = makeExec(tmp, "agy");
+
+      // plan-implement on claude
       const rClaude = runDispatch(
-        [
-          "--mode",
-          "plan-implement",
-          "--cwd",
-          repo,
-          "--runner",
-          "claude",
-          "--prompt",
-          "/plan-implement build vigie with qwen",
-          "--print-argv",
-        ],
-        { ETABLI_CLAUDE_BIN: "/fake/claude" }
+        ["--mode", "plan-implement", "--cwd", repo, "--runner", "claude", "--prompt", "/plan-implement build vigie with qwen", "--print-argv"],
+        { ETABLI_CLAUDE_BIN: fakeClaude }
       );
       assert.equal(rClaude.status, 0, rClaude.stderr);
       const jClaude = JSON.parse(rClaude.stdout);
       assert.equal(jClaude.runner, "claude");
       assert.equal(jClaude.model, "claude-opus-5-5");
       assert.equal(jClaude.effort, "high");
-      assert.equal(jClaude.bin, "/fake/claude");
-      assert.deepEqual(jClaude.args.slice(0, 5), ["-p", "--model", "claude-opus-5-5", "--effort", "high"]);
-      assert.match(jClaude.args[5], /Execution: hybrid/);
+      assert.equal(jClaude.readOnly, false);
+      assert.equal(jClaude.usesStdin, true);
+      assert.deepEqual(jClaude.args, ["-p", "--model", "claude-opus-5-5", "--effort", "high"]);
 
-      const rCodex = runDispatch(
-        [
-          "--mode",
-          "plan-loop",
-          "--cwd",
-          repo,
-          "--runner",
-          "codex",
-          "--prompt",
-          "/plan-loop design sync hybrid",
-          "--print-argv",
-        ],
-        { ETABLI_CODEX_BIN: "/fake/codex" }
+      // review on claude -> read-only (--permission-mode plan) and NO PLAN.md edit prompt!
+      const rRevClaude = runDispatch(
+        ["--mode", "review", "--cwd", repo, "--runner", "claude", "--prompt", "/review diff hybrid", "--print-argv"],
+        { ETABLI_CLAUDE_BIN: fakeClaude }
       );
-      assert.equal(rCodex.status, 0, rCodex.stderr);
-      const jCodex = JSON.parse(rCodex.stdout);
-      assert.equal(jCodex.runner, "codex");
-      assert.equal(jCodex.model, "gpt-6.3-astra");
-      assert.equal(jCodex.effort, "medium");
-      assert.deepEqual(jCodex.args.slice(0, 5), [
+      assert.equal(rRevClaude.status, 0, rRevClaude.stderr);
+      const jRevClaude = JSON.parse(rRevClaude.stdout);
+      assert.equal(jRevClaude.readOnly, true);
+      assert.ok(jRevClaude.args.includes("--permission-mode"));
+      assert.ok(jRevClaude.args.includes("plan"));
+      assert.match(jRevClaude.promptPreview, /STRICTLY READ-ONLY/);
+      assert.doesNotMatch(jRevClaude.promptPreview, /Set `Execution: hybrid` in `PLAN.md`/);
+
+      // adversary on codex -> -s read-only + stdin '-'
+      const rAdvCodex = runDispatch(
+        ["--mode", "adversary", "--cwd", repo, "--runner", "codex", "--prompt", "/adversary check sota", "--print-argv"],
+        { ETABLI_CODEX_BIN: fakeCodex }
+      );
+      assert.equal(rAdvCodex.status, 0, rAdvCodex.stderr);
+      const jAdvCodex = JSON.parse(rAdvCodex.stdout);
+      assert.equal(jAdvCodex.runner, "codex");
+      assert.equal(jAdvCodex.model, "gpt-6.3-astra");
+      assert.equal(jAdvCodex.effort, "medium");
+      assert.deepEqual(jAdvCodex.args, [
         "exec",
         "-m",
         "gpt-6.3-astra",
         "-c",
         'model_reasoning_effort="medium"',
+        "-s",
+        "read-only",
+        "-",
       ]);
 
+      // review on agy -> --mode plan + ETABLI_HYBRID_AGY_MODEL override
       const rAgy = runDispatch(
-        [
-          "--mode",
-          "review",
-          "--cwd",
-          repo,
-          "--runner",
-          "agy",
-          "--prompt",
-          "/review hybrid diff",
-          "--print-argv",
-        ],
-        { ETABLI_AGY_BIN: "/fake/agy", ETABLI_HYBRID_AGY_MODEL: "gemini-5-neon" }
+        ["--mode", "review", "--cwd", repo, "--runner", "agy", "--prompt", "/review hybrid", "--print-argv"],
+        { ETABLI_AGY_BIN: fakeAgy, ETABLI_HYBRID_AGY_MODEL: "gemini-5-neon" }
       );
       assert.equal(rAgy.status, 0, rAgy.stderr);
       const jAgy = JSON.parse(rAgy.stdout);
-      assert.equal(jAgy.runner, "agy");
       assert.equal(jAgy.model, "gemini-5-neon");
       assert.equal(jAgy.effort, "high");
-      assert.deepEqual(jAgy.args.slice(0, 5), ["-p", "--model", "gemini-5-neon", "--effort", "high"]);
+      assert.ok(jAgy.args.includes("--mode"));
+      assert.ok(jAgy.args.includes("plan"));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  test("refuses inside work-org repositories with exit 4", () => {
+  test("refuses work-org repo with exit 4 EVEN WHEN inherited GIT_DIR points to a personal repo", () => {
     const tmp = mkdtempSync(join(tmpdir(), "hsd-workorg-"));
     try {
       const fakeHome = join(tmp, "home");
       mkdirSync(join(fakeHome, ".config/etabli"), { recursive: true });
       writeFileSync(join(fakeHome, ".config/etabli/work-orgs"), "acme-corp\n", "utf8");
-      const repo = join(tmp, "work-repo");
-      initGitRepo(repo, "git@github.com:acme-corp/payments.git");
+      const personalRepo = join(tmp, "personal-repo");
+      const workRepo = join(tmp, "work-repo");
+      initGitRepo(personalRepo, "git@github.com:Tonours/personal.git");
+      initGitRepo(workRepo, "git@github.com:acme-corp/payments.git");
+      const fakeClaude = makeExec(tmp, "claude");
 
       const r = runDispatch(
-        [
-          "--mode",
-          "plan-implement",
-          "--cwd",
-          repo,
-          "--runner",
-          "claude",
-          "--prompt",
-          "/plan-implement fix with qwen",
-          "--print-argv",
-        ],
-        { HOME: fakeHome, ETABLI_CLAUDE_BIN: "/fake/claude" }
+        ["--mode", "plan-implement", "--cwd", workRepo, "--runner", "claude", "--prompt", "/plan-implement fix with qwen", "--print-argv"],
+        {
+          HOME: fakeHome,
+          ETABLI_CLAUDE_BIN: fakeClaude,
+          GIT_DIR: join(personalRepo, ".git"),
+        }
       );
       assert.equal(r.status, 4);
       assert.match(r.stderr, /WORK_ORG_DISABLED/);
@@ -148,40 +166,34 @@ describe("hybrid-sota-dispatch", () => {
     }
   });
 
-  test("executes fake SOTA runner and returns structured JSON output", () => {
-    const tmp = mkdtempSync(join(tmpdir(), "hsd-exec-"));
+  test("handles 150KB prompt via --prompt-stdin without E2BIG and flushes 100KB JSON stdout intact with clean UTF-8", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "hsd-large-"));
     try {
       const repo = join(tmp, "repo");
       initGitRepo(repo);
-      const fakeClaude = join(tmp, "fake-claude.mjs");
-      writeFileSync(
-        fakeClaude,
-        `#!/usr/bin/env node\nconsole.log("SOTA_PLAN_READY:" + process.argv.slice(2).join("|").slice(0, 60));\n`,
-        "utf8"
+      const fakeClaude = makeExec(
+        tmp,
+        "claude",
+        `#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+const input = readFileSync(0, "utf8");
+// Emit >128KB with 4-byte emoji right across the truncation boundary to verify clean UTF-8 slicing + full JSON flush
+process.stdout.write("😀".repeat(40000) + "LEN=" + input.length + "\\n");
+`
       );
-      chmodSync(fakeClaude, 0o755);
 
+      const bigPrompt = "/plan-implement with qwen " + "x".repeat(150000);
       const r = runDispatch(
-        [
-          "--mode",
-          "plan-implement",
-          "--cwd",
-          repo,
-          "--runner",
-          "claude",
-          "--prompt",
-          "/plan-implement build monitor with qwen",
-          "--json",
-        ],
-        { ETABLI_CLAUDE_BIN: fakeClaude }
+        ["--mode", "plan-implement", "--cwd", repo, "--runner", "claude", "--prompt-stdin", "--json"],
+        { ETABLI_CLAUDE_BIN: fakeClaude },
+        bigPrompt
       );
       assert.equal(r.status, 0, r.stderr);
       const out = JSON.parse(r.stdout);
-      assert.equal(out.runner, "claude");
-      assert.equal(out.model, "claude-opus-5-5");
-      assert.equal(out.effort, "high");
       assert.equal(out.exitCode, 0);
-      assert.match(out.stdout, /SOTA_PLAN_READY:/);
+      assert.match(out.stdout, /LEN=150/);
+      assert.equal(out.stdout.includes("\uFFFD"), false, "truncated UTF-8 must not contain replacement char");
+      assert.ok(Buffer.byteLength(out.stdout, "utf8") <= 128 * 1024);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

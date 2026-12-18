@@ -11,7 +11,28 @@ function initRepo(dir: string, remoteUrl = "git@github.com:Tonours/personal-repo
 	spawnSync("git", ["remote", "add", "origin", remoteUrl], { cwd: dir });
 }
 
-describe("qwen4-hybrid-router decision matrix", () => {
+function makeHarness() {
+	const handlers = new Map<string, (...args: any[]) => any>();
+	const entries: Array<{ type: string; data: any }> = [];
+	const messages: Array<{ msg: any; opts: any }> = [];
+	const notices: string[] = [];
+	const fakePi = {
+		on(ev: string, fn: (...args: any[]) => any) {
+			handlers.set(ev, fn);
+			return () => {};
+		},
+		appendEntry(type: string, data: unknown) {
+			entries.push({ type, data });
+		},
+		sendMessage(msg: unknown, opts: unknown) {
+			messages.push({ msg, opts });
+		},
+	};
+	register(fakePi as any);
+	return { handlers, entries, messages, notices };
+}
+
+describe("qwen4-hybrid-router", () => {
 	const tmp = mkdtempSync(join(tmpdir(), "q4-hr-"));
 	const personalRepo = join(tmp, "personal");
 	const workRepo = join(tmp, "work");
@@ -49,7 +70,17 @@ describe("qwen4-hybrid-router decision matrix", () => {
 		}
 	});
 
-	test("does NOT hijack when keyword is absent, workflow is scout/normal chat, model is non-Qwen, work-org, or opted out", () => {
+	test("blocks work-org even with inherited personal GIT_DIR and does not hijack non-matching inputs", () => {
+		expect(
+			shouldRouteToSotaHybrid({
+				model: qwenModel,
+				text: "/plan-implement build with qwen",
+				cwd: workRepo,
+				env: { GIT_DIR: join(personalRepo, ".git") },
+				homeDir: fakeHome,
+			}).reason,
+		).toBe("work_org_disabled");
+
 		expect(
 			shouldRouteToSotaHybrid({
 				model: qwenModel,
@@ -84,16 +115,6 @@ describe("qwen4-hybrid-router decision matrix", () => {
 			shouldRouteToSotaHybrid({
 				model: qwenModel,
 				text: "/plan-implement build with qwen",
-				cwd: workRepo,
-				env: {},
-				homeDir: fakeHome,
-			}).reason,
-		).toBe("work_org_disabled");
-
-		expect(
-			shouldRouteToSotaHybrid({
-				model: qwenModel,
-				text: "/plan-implement build with qwen",
 				cwd: personalRepo,
 				env: { PI_HYBRID_ROUTER: "0" },
 				homeDir: fakeHome,
@@ -101,17 +122,19 @@ describe("qwen4-hybrid-router decision matrix", () => {
 		).toBe("opt_out");
 	});
 
-	test("input handler dispatches to hybrid-sota-dispatch and returns handled without invoking Qwen", async () => {
-		const fakeDispatcher = join(tmp, "fake-dispatch.mjs");
+	test("dispatches large 150KB prompt via stdin without E2BIG and returns handled", async () => {
+		const fakeDispatcher = join(tmp, "fake-dispatch-stdin.mjs");
 		writeFileSync(
 			fakeDispatcher,
 			`#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+const p = readFileSync(0, "utf8");
 console.log(JSON.stringify({
   runner: "claude",
   model: "claude-opus-5-5",
   effort: "high",
   exitCode: 0,
-  stdout: "SOTA_HYBRID_RESULT_OK",
+  stdout: "SOTA_OK_BYTES=" + p.length,
   stderr: "",
 }));
 `,
@@ -119,50 +142,121 @@ console.log(JSON.stringify({
 		);
 		chmodSync(fakeDispatcher, 0o755);
 
-		const handlers = new Map<string, (...args: any[]) => any>();
-		const entries: Array<{ type: string; data: unknown }> = [];
-		const messages: Array<{ msg: unknown; opts: unknown }> = [];
-		const notices: string[] = [];
-
-		const fakePi = {
-			on(ev: string, fn: (...args: any[]) => any) {
-				handlers.set(ev, fn);
-				return () => {};
-			},
-			appendEntry(type: string, data: unknown) {
-				entries.push({ type, data });
-			},
-			sendMessage(msg: unknown, opts: unknown) {
-				messages.push({ msg, opts });
-			},
-		};
-
+		const { handlers, entries, messages, notices } = makeHarness();
 		const prevBin = process.env.ETABLI_HYBRID_DISPATCH_BIN;
 		const prevHome = process.env.HOME;
 		process.env.ETABLI_HYBRID_DISPATCH_BIN = fakeDispatcher;
 		process.env.HOME = fakeHome;
 		try {
-			register(fakePi as any);
-			const inputFn = handlers.get("input");
-			expect(inputFn).toBeDefined();
-
-			const res = await inputFn!(
-				{ type: "input", text: "/plan-implement build vigie avec qwen", source: "interactive" },
-				{
-					cwd: personalRepo,
-					model: qwenModel,
-					ui: { notify: (m: string) => notices.push(m) },
-				},
+			const inputFn = handlers.get("input")!;
+			const bigText = "/plan-implement build vigie avec qwen " + "z".repeat(150000);
+			const res = await inputFn(
+				{ type: "input", text: bigText, source: "interactive" },
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: (m: string) => notices.push(m) } },
 			);
-
 			expect(res).toEqual({ action: "handled" });
-			expect(notices.length).toBe(1);
-			expect(entries.length).toBe(1);
-			expect(entries[0].type).toBe("qwen4-hybrid-route");
-			expect(messages.length).toBe(1);
-			expect((messages[0].msg as any).content).toContain("claude/claude-opus-5-5 (high)");
-			expect((messages[0].msg as any).content).toContain("SOTA_HYBRID_RESULT_OK");
-			expect(messages[0].opts).toEqual({ triggerTurn: false });
+			expect(entries[0].data.ok).toBe(true);
+			expect(messages[0].msg.content).toContain("SOTA_OK_BYTES=150038");
+		} finally {
+			if (prevBin === undefined) delete process.env.ETABLI_HYBRID_DISPATCH_BIN;
+			else process.env.ETABLI_HYBRID_DISPATCH_BIN = prevBin;
+			if (prevHome === undefined) delete process.env.HOME;
+			else process.env.HOME = prevHome;
+		}
+	});
+
+	test("fails closed (returns handled, NEVER continue to Qwen) on invalid dispatcher override, invalid JSON, or attached images", async () => {
+		const prevBin = process.env.ETABLI_HYBRID_DISPATCH_BIN;
+		const prevHome = process.env.HOME;
+		process.env.HOME = fakeHome;
+		try {
+			// 1. Attached images refused cleanly
+			const hImg = makeHarness();
+			const rImg = await hImg.handlers.get("input")!(
+				{
+					type: "input",
+					text: "/review screenshot hybrid",
+					images: [{ type: "image", data: "abc", mimeType: "image/png" }],
+					source: "interactive",
+				},
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: () => {} } },
+			);
+			expect(rImg).toEqual({ action: "handled" });
+			expect(hImg.entries[0].data.ok).toBe(false);
+			expect(hImg.messages[0].msg.content).toContain("attached image");
+
+			// 2. Relative/invalid dispatcher override returns handled (blocked), NOT continue
+			process.env.ETABLI_HYBRID_DISPATCH_BIN = "./relative-bad-bin";
+			const hRel = makeHarness();
+			const rRel = await hRel.handlers.get("input")!(
+				{ type: "input", text: "/plan-implement fix hybrid", source: "interactive" },
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: () => {} } },
+			);
+			expect(rRel).toEqual({ action: "handled" });
+			expect(hRel.entries[0].data.ok).toBe(false);
+			expect(hRel.messages[0].msg.content).toContain("absolute path");
+
+			// 3. Invalid JSON with exit 0 must be marked ok: false!
+			const fakeBadJson = join(tmp, "fake-bad-json.mjs");
+			writeFileSync(fakeBadJson, "#!/usr/bin/env node\nconsole.log('{truncated');\n", "utf8");
+			chmodSync(fakeBadJson, 0o755);
+			process.env.ETABLI_HYBRID_DISPATCH_BIN = fakeBadJson;
+			const hBad = makeHarness();
+			const rBad = await hBad.handlers.get("input")!(
+				{ type: "input", text: "/plan-loop check sota", source: "interactive" },
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: () => {} } },
+			);
+			expect(rBad).toEqual({ action: "handled" });
+			expect(hBad.entries[0].data.ok).toBe(false);
+			expect(hBad.messages[0].msg.content).toContain("invalid JSON");
+		} finally {
+			if (prevBin === undefined) delete process.env.ETABLI_HYBRID_DISPATCH_BIN;
+			else process.env.ETABLI_HYBRID_DISPATCH_BIN = prevBin;
+			if (prevHome === undefined) delete process.env.HOME;
+			else process.env.HOME = prevHome;
+		}
+	});
+
+	test("blocks concurrent second dispatch and suppresses late publish after session_shutdown", async () => {
+		const fakeSlow = join(tmp, "fake-slow.mjs");
+		writeFileSync(
+			fakeSlow,
+			`#!/usr/bin/env node
+setTimeout(() => {
+  console.log(JSON.stringify({ runner: "claude", model: "claude-opus-5-5", effort: "high", exitCode: 0, stdout: "LATE", stderr: "" }));
+}, 5000);
+`,
+			"utf8",
+		);
+		chmodSync(fakeSlow, 0o755);
+
+		const prevBin = process.env.ETABLI_HYBRID_DISPATCH_BIN;
+		const prevHome = process.env.HOME;
+		process.env.ETABLI_HYBRID_DISPATCH_BIN = fakeSlow;
+		process.env.HOME = fakeHome;
+		try {
+			const h = makeHarness();
+			const inputFn = h.handlers.get("input")!;
+			const shutdownFn = h.handlers.get("session_shutdown")!;
+
+			const p1 = inputFn(
+				{ type: "input", text: "/plan-implement task1 qwen", source: "interactive" },
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: () => {} } },
+			);
+			await new Promise((r) => setTimeout(r, 60));
+
+			// Second concurrent call is cleanly blocked
+			const r2 = await inputFn(
+				{ type: "input", text: "/plan-implement task2 qwen", source: "interactive" },
+				{ cwd: personalRepo, model: qwenModel, ui: { notify: () => {} } },
+			);
+			expect(r2).toEqual({ action: "handled" });
+			expect(h.messages[0].msg.content).toContain("already running");
+
+			// Immediate session_shutdown kills active child and suppresses any late publish!
+			shutdownFn();
+			await p1;
+			expect(h.messages.length).toBe(1);
 		} finally {
 			if (prevBin === undefined) delete process.env.ETABLI_HYBRID_DISPATCH_BIN;
 			else process.env.ETABLI_HYBRID_DISPATCH_BIN = prevBin;

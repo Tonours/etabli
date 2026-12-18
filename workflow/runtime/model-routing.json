@@ -191,7 +191,13 @@
           "family": "google"
         }
       ],
-      "auto_trigger_keywords": [
+      "sota_auto_trigger_keywords": [
+        "qwen",
+        "qwen4",
+        "hybrid",
+        "hybride"
+      ],
+      "qwen_router_trigger_keywords": [
         "qwen",
         "qwen4",
         "hybrid",
