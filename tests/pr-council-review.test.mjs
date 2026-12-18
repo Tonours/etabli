@@ -93,7 +93,7 @@ function review(scene, reply, args = ['7'], env = {}) {
 }
 
 test('a dry run reports findings and writes nothing', () => {
-  const r = review('ok', json([finding(1)]));
+  const r = review('ok', json([finding(1)]), ['7', '--dry-run']);
   assert.equal(r.status, 1);
   assert.deepEqual(r.outcome, { verdict: 'FINDINGS', findings: 1, head: r.HEAD, review_url: null, cost_usd: 0.1, denied: 0 });
   assert.doesNotMatch(r.read('gh.log'), /^api/m);
@@ -120,8 +120,8 @@ test('the PR cannot change the rules of its own review', () => {
   assert.deepEqual(JSON.parse(read('claude.log')).rules, [base, null, null]);
 });
 
-test('--post adds one comment review pinned to the head, never an approval', () => {
-  const r = review('ok', json([finding(1), finding(18), finding(3, { file: 'other.js' })]), ['7', '--post']);
+test('the default adds one comment review pinned to the head, never an approval', () => {
+  const r = review('ok', json([finding(1), finding(18), finding(3, { file: 'other.js' })]));
   assert.equal(r.status, 1);
   assert.equal(r.outcome.review_url, 'https://example.test/review');
   assert.equal(r.post.event, 'COMMENT');

@@ -5,16 +5,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const USAGE = "usage: run.mjs <PR number or URL> [owner/repo] [--post] [--model NAME] [--effort low|medium|high|xhigh|max]";
+const USAGE = "usage: run.mjs <PR number or URL> [owner/repo] [--dry-run] [--model NAME] [--effort low|medium|high|xhigh|max]";
 const EXIT = { CLEAN: 0, FINDINGS: 1, INCOMPLETE: 4 };
 const TIMEOUT_MS = Number(process.env.PR_REVIEW_TIMEOUT_MS) || 20 * 60_000;
 
 function parseArgs(argv) {
-  const options = { post: false, model: "claude-opus-5-5", effort: "medium" };
+  const options = { post: true, model: "claude-opus-5-5", effort: "medium" };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--post") options.post = true;
+    if (arg === "--dry-run") options.post = false;
+    else if (arg === "--post") options.post = true;
     else if (arg === "--model" || arg === "--effort") options[arg.slice(2)] = argv[++i];
     else if (arg.startsWith("-")) return null;
     else positional.push(arg);

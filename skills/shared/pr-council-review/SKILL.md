@@ -1,7 +1,7 @@
 ---
 name: pr-council-review
-description: Reviews a GitHub PR with Claude Code's built-in review. Use on request, dry-run unless --post.
-argument-hint: "<PR number or URL> [owner/repo] [--post] [--model NAME] [--effort LEVEL]"
+description: Reviews a GitHub PR with Claude Code's built-in review. Use on request, posts unless --dry-run.
+argument-hint: "<PR number or URL> [owner/repo] [--dry-run] [--model NAME] [--effort LEVEL]"
 allowed-tools: [Bash, Read, Glob, Grep]
 ---
 
@@ -9,7 +9,7 @@ allowed-tools: [Bash, Read, Glob, Grep]
 
 From a clone whose origin holds the PR, run `run.mjs <PR> [owner/repo] [flags]` from this skill's directory once and wait for it (20 minutes at most). It runs Claude Code's `/code-review` on the PR in a temporary worktree. Any harness can run it through its shell, as long as the `claude` CLI is installed and logged in.
 
-The default is a dry run that prints the findings. Use `--post` only when asked to publish: it adds one COMMENT review pinned to the reviewed head, with findings outside the diff in its body. A clean review posts nothing. Never approve or request changes. Keep the default model and effort (Opus 5.5, medium) unless asked: they are the measured setting. `--model claude-sonnet-5-5` halves the cost and finds fewer bugs.
+By default it publishes: it adds one COMMENT review pinned to the reviewed head, with findings outside the diff in its body. A clean review posts nothing. Use `--dry-run` only when asked not to publish: it prints the findings and writes nothing. Never approve or request changes. Keep the default model and effort (Opus 5.5, medium) unless asked: they are the measured setting. `--model claude-sonnet-5-5` halves the cost and finds fewer bugs.
 
 ## Read the result
 
