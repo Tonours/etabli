@@ -14,7 +14,7 @@ const WORK_REVIEW = process.env.PR_REVIEW_WORK_CONFIG || join(homedir(), ".confi
 const CLAUDE = process.env.PR_REVIEW_CLAUDE ?? "claude";
 
 function parseArgs(argv) {
-  const options = { post: true, model: "claude-opus-5-5", effort: "medium" };
+  const options = { post: true, model: "claude-opus-5-6", effort: "medium" };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

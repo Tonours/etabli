@@ -132,6 +132,12 @@ test('claude reviews the whole PR as one commit, with no settings, hooks, web or
   assert.ok(args.includes('--strict-mcp-config'));
 });
 
+test('the measured model and effort are the defaults', () => {
+  const { args } = JSON.parse(review('ok', json([])).read('claude.log'));
+  assert.equal(args[args.indexOf('--model') + 1], 'claude-opus-5-6');
+  assert.equal(args[args.indexOf('--effort') + 1], 'medium');
+});
+
 test('the PR cannot change the rules of its own review', () => {
   const { read, BASE, clone } = review('ok', json([]));
   const base = execFileSync('git', ['show', `${BASE}:CLAUDE.md`], { cwd: clone, encoding: 'utf8' });

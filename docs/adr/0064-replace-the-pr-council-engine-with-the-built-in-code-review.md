@@ -29,4 +29,18 @@ Review reuse and `GO` disappear: a review never gates delivery. The result is te
 
 `/code-review` obeys the rules files it reads: in a trial, a line added to `CLAUDE.md` by the PR changed its answer. The runner therefore reads those files at their base version. Text elsewhere in the diff can still try to influence the review, which can only comment.
 
+## 2026-12-21 follow-up: Opus 5.6 is the default
+
+The default model moves from Opus 5.5 to Opus 5.6, still at medium effort. Same 9 PRs and 15 known defects, both arms run fresh on Claude Code 2.1.354, one run per PR and arm, rule frozen before the runs. The same two judges, Opus 5.5 and Opus 5.6, graded both arms without seeing which was which.
+
+| | Opus 5.5 | Opus 5.6 |
+| --- | --- | --- |
+| Known defects found | 8 | 10 |
+| Other real bugs, per judge | 14, 13 | 42, 41 |
+| Wrong findings, per judge | 8, 10 | 3, 5 |
+| Mean cost per PR | $0.74 | $1.25 |
+| Mean elapsed time per PR | 177 s | 128 s |
+
+Limits: one repository, and both judges are Claude models. These times are means of elapsed time, not comparable with the medians above. Each model misses defects the other finds: 5.6 missed one that 5.5 found. `--model claude-opus-5-5` selects the previous default. A host needs Claude Code 2.1.354 or newer for 5.6.
+
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.
