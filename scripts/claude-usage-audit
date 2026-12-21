@@ -66,17 +66,20 @@ const NOW = Date.now();
 const START = NOW - DAYS * 86400e3;
 const ACTIVE_GAP_MS = 5 * 60e3;
 
-// List prices, USD per MTok (Anthropic first-party, from the claude-api skill model table cached 2026-11-03).
+// List prices, USD per MTok (Anthropic first-party, from the claude-api skill model table cached 2026-11-03;
+// 5.6 from the platform.claude.com pricing page, 2026-12-21).
 // cacheRead is the published cache-read price where known, else 0.1x input. Cache write: 1.25x input (5m), 2x input (1h).
 const PRICES = {
   'claude-fable-5-2': { in: 8, out: 40, cr: 0.2 },
   'claude-fable-5-1': { in: 10, out: 50, cr: 1.0 },
   'claude-fable-5': { in: 10, out: 50, cr: 1.0 },
+  'claude-opus-5-6': { in: 4, out: 20, cr: 0.2 },
   'claude-opus-5-5': { in: 4, out: 20, cr: 0.2 },
   'claude-opus-5': { in: 5, out: 25, cr: 0.5 },
   'claude-opus-4-8': { in: 5, out: 25, cr: 0.5 },
   'claude-opus-4-7': { in: 5, out: 25, cr: 0.5 },
   'claude-opus-4-6': { in: 5, out: 25, cr: 0.5 },
+  'claude-sonnet-5-6': { in: 2, out: 10, cr: 0.1 },
   'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.1 },
   'claude-sonnet-5': { in: 2, out: 10, cr: 0.2 },
   'claude-sonnet-4-6': { in: 3, out: 15, cr: 0.3 },
