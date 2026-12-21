@@ -49,6 +49,26 @@ describe("claude-usage-audit", () => {
     assert.deepEqual(Object.keys(out), ["meta", "a_tokensByModel", "a_total", "a_unpricedModels", "a_perDay", "b_subagents", "c_sessions", "d_context", "e_cache", "f_toolResults", "g_firstTurnOverhead", "h_byEntrypoint", "h_topProjects", "i_effort", "j_carriedVsUsed", "schema"]);
   });
 
+  test("prices Claude 5.6 turns at list price", () => {
+    const home = mkdtempSync(join(tmpdir(), "usage-audit-prices-"));
+    try {
+      const project = join(home, "projects", "-tmp-prices");
+      mkdirSync(project, { recursive: true });
+      const usage = { input_tokens: 1e6, cache_read_input_tokens: 1e7, cache_creation_input_tokens: 0, output_tokens: 2e6 };
+      const rows = ["claude-opus-5-6", "claude-sonnet-5-6"].map((model, i) =>
+        JSON.stringify({ type: "assistant", sessionId: "s", timestamp: new Date(Date.now() - 60e3).toISOString(), requestId: `r${i}`, uuid: `u${i}`, message: { id: `m${i}`, model, usage, content: [] } }));
+      writeFileSync(join(project, "s.jsonl"), rows.join("\n") + "\n");
+      const child = audit("--days", "1", "--claude-dir", home);
+      assert.equal(child.status, 0, child.stderr);
+      const result = JSON.parse(child.stdout);
+      assert.deepEqual(result.a_unpricedModels, []);
+      assert.equal(result.a_tokensByModel["claude-opus-5-6"].main.usd, 46);
+      assert.equal(result.a_tokensByModel["claude-sonnet-5-6"].main.usd, 23);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test("prints transcript metadata only as classes", () => {
     assert.equal(out.a_tokensByModel["(other)"].main.output, 2);
     assert.equal(out.i_effort.byModelEffort["(other)|(other)"].turns, 1);
