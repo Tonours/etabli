@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "policy_version": "2026-12-03",
+  "policy_version": "2026-12-21",
   "mode": "advisory_foreground",
   "availability": "configured_unverified",
   "models": {
@@ -44,12 +44,12 @@
     "opus": {
       "family": "anthropic",
       "harness": "claude",
-      "model": "claude-opus-5-5"
+      "model": "claude-opus-5-6"
     },
     "sonnet": {
       "family": "anthropic",
       "harness": "claude",
-      "model": "claude-sonnet-5-5"
+      "model": "claude-sonnet-5-6"
     },
     "opusplan": {
       "family": "anthropic",
