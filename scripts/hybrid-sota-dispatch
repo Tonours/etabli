@@ -24,7 +24,7 @@ const USAGE = `Usage: hybrid-sota-dispatch --mode <plan-loop|plan-implement|revi
                             [--timeout <10-3600>] [--print-argv] [--json]
 
 Runner defaults (auto order: claude -> codex -> agy, or ETABLI_HYBRID_SOTA):
-  claude : claude-opus-5-5  (effort: high)   [ETABLI_HYBRID_CLAUDE_MODEL]
+  claude : claude-opus-5-6  (effort: high)   [ETABLI_HYBRID_CLAUDE_MODEL]
   codex  : gpt-6.3-astra    (effort: medium) [ETABLI_HYBRID_CODEX_MODEL]
   agy    : gemini-4-neon    (effort: high)   [ETABLI_HYBRID_AGY_MODEL]
 
@@ -252,7 +252,7 @@ function resolveRunner(requested) {
 function defaultProfile(runner) {
   if (runner === "claude") {
     return {
-      model: (process.env.ETABLI_HYBRID_CLAUDE_MODEL || "claude-opus-5-5").trim(),
+      model: (process.env.ETABLI_HYBRID_CLAUDE_MODEL || "claude-opus-5-6").trim(),
       effort: "high",
       family: "anthropic",
     };

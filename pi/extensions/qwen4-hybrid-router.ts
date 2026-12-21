@@ -435,7 +435,7 @@ export default function register(pi: ExtensionAPI): void {
 
 			try {
 				ctx.ui.notify(
-					`Routing /${decision.mode} to SOTA hybrid parent (Opus 5.5 high / Astra medium / Neon high)...`,
+					`Routing /${decision.mode} to SOTA hybrid parent (Opus 5.6 high / Astra medium / Neon high)...`,
 					"info",
 				);
 			} catch {}
