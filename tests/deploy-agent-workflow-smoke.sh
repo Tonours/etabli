@@ -477,8 +477,8 @@ if (settings.defaultProvider !== "kimi-for-coding" ||
 if (settings.defaultThinkingLevel !== "low") {
   throw new Error(`tracked defaultThinkingLevel did not converge to low: ${JSON.stringify(settings.defaultThinkingLevel)}`);
 }
-if (settings.codemode?.mode !== "only") {
-  throw new Error(`tracked codemode.mode did not converge to only: ${JSON.stringify(settings.codemode)}`);
+if (settings.codemode?.mode !== "on") {
+  throw new Error(`tracked codemode.mode did not converge to on: ${JSON.stringify(settings.codemode)}`);
 }
 
 const enabledModels = Array.isArray(settings.enabledModels) ? settings.enabledModels : [];

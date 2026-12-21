@@ -1912,7 +1912,7 @@ describe("pi-agent-settings-sync", () => {
     const freshApply = runSync(fresh, trackedDefault, "0", "smoke", "managed");
     assert.equal(freshApply.status, 0, freshApply.stderr);
     const freshParsed = JSON.parse(readFileSync(fresh, "utf8"));
-    assert.deepEqual(freshParsed.codemode, { mode: "only" });
+    assert.deepEqual(freshParsed.codemode, { mode: "on" });
     assert.equal(freshParsed.defaultThinkingLevel, "low");
     assert.equal(runSync(fresh, trackedDefault, "1", "smoke", "check").status, 0);
 
@@ -1921,25 +1921,25 @@ describe("pi-agent-settings-sync", () => {
       defaultProvider: "custom",
       defaultModel: "personal-1",
       defaultThinkingLevel: "xhigh",
-      codemode: { mode: "on", inlineBudget: 4096 },
+      codemode: { mode: "only", inlineBudget: 4096 },
     });
     const beforeExisting = readFileSync(existing, "utf8");
     const dry = runSync(existing, trackedDefault, "1", "dry");
     assert.equal(dry.status, 0, dry.stderr);
-    assert.match(dry.stdout, /WOULD_SYNC.*set codemode\.mode=only.*set defaultThinkingLevel=low/);
+    assert.match(dry.stdout, /WOULD_SYNC.*set codemode\.mode=on.*set defaultThinkingLevel=low/);
     assert.equal(readFileSync(existing, "utf8"), beforeExisting);
     assert.equal(readdirSync(tmp).filter((n) => n.startsWith("codemode-existing.json.bak.")).length, 0);
 
     const drift = runSync(existing, trackedDefault, "1", "chk", "check");
     assert.equal(drift.status, 1);
-    assert.match(drift.stdout, /^DRIFT.*set codemode\.mode=only.*set defaultThinkingLevel=low/);
+    assert.match(drift.stdout, /^DRIFT.*set codemode\.mode=on.*set defaultThinkingLevel=low/);
     assert.equal(readFileSync(existing, "utf8"), beforeExisting);
     assert.equal(readdirSync(tmp).filter((n) => n.startsWith("codemode-existing.json.bak.")).length, 0);
 
     const applied = runSync(existing, trackedDefault, "0", "apply1");
     assert.equal(applied.status, 0, applied.stderr);
     const parsedExisting = JSON.parse(readFileSync(existing, "utf8"));
-    assert.deepEqual(parsedExisting.codemode, { mode: "only", inlineBudget: 4096 });
+    assert.deepEqual(parsedExisting.codemode, { mode: "on", inlineBudget: 4096 });
     assert.equal(parsedExisting.defaultThinkingLevel, "low");
     assert.equal(parsedExisting.defaultProvider, "custom");
     assert.equal(parsedExisting.defaultModel, "personal-1");
@@ -1958,7 +1958,7 @@ describe("pi-agent-settings-sync", () => {
     });
     assert.equal(runSync(unknownStrings).status, 0);
     const parsedUnknown = JSON.parse(readFileSync(unknownStrings, "utf8"));
-    assert.deepEqual(parsedUnknown.codemode, { mode: "only", inlineBudget: 2048 });
+    assert.deepEqual(parsedUnknown.codemode, { mode: "on", inlineBudget: 2048 });
     assert.equal(parsedUnknown.defaultThinkingLevel, "low");
 
     const optOut = writeJson("codemode-optout.json", { packages: [], defaultTools: ["-codemode"], codemode: { mode: "on" } });
@@ -1992,10 +1992,10 @@ describe("pi-agent-settings-sync", () => {
     const reEnabled = writeJson("codemode-reenabled.json", {
       packages: [],
       defaultTools: ["-codemode", "+codemode"],
-      codemode: { mode: "on" },
+      codemode: { mode: "only" },
     });
     assert.equal(runSync(reEnabled).status, 0);
-    assert.deepEqual(JSON.parse(readFileSync(reEnabled, "utf8")).codemode, { mode: "only" });
+    assert.deepEqual(JSON.parse(readFileSync(reEnabled, "utf8")).codemode, { mode: "on" });
 
     const laterOptOut = writeJson("codemode-later-optout.json", {
       packages: [],
@@ -2052,7 +2052,7 @@ describe("pi-agent-settings-sync", () => {
       defaultProvider: "custom",
       defaultModel: "personal-2",
       defaultThinkingLevel: "high",
-      codemode: { mode: "on", inlineBudget: 1024 },
+      codemode: { mode: "only", inlineBudget: 1024 },
     });
     const linkPath = join(tmp, "codemode-managed-link.json");
     symlinkSync(linkTarget, linkPath);
@@ -2066,7 +2066,7 @@ describe("pi-agent-settings-sync", () => {
     assert.equal(lstatSync(linkPath).isFile(), true);
     assert.equal(lstatSync(linkPath).mode & 0o777, 0o600);
     const parsedMigrated = JSON.parse(readFileSync(linkPath, "utf8"));
-    assert.deepEqual(parsedMigrated.codemode, { mode: "only", inlineBudget: 1024 });
+    assert.deepEqual(parsedMigrated.codemode, { mode: "on", inlineBudget: 1024 });
     assert.equal(parsedMigrated.defaultThinkingLevel, "low");
     assert.equal(parsedMigrated.defaultProvider, "custom");
     assert.equal(parsedMigrated.defaultModel, "personal-2");

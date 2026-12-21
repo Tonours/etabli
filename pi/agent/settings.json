@@ -15,7 +15,7 @@
     "+codemode"
   ],
   "codemode": {
-    "mode": "only"
+    "mode": "on"
   },
   "compaction": {
     "modelOverrides": {
