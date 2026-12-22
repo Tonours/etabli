@@ -32,8 +32,9 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   if (own.length && SCENE === 'pass-beside') own.push({ ...own[0], id: 43, body: 'LGTM', html_url: 'https://example.test/other' });
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
-else if (args[1] === 'graphql') { if (process.env.UNRESOLVE === 'refused') process.exit(1); console.log('{}'); }
-else if (args[0] === 'issue') console.log(args.includes('acme/records') && args.includes('records') ? '[{"number":3}]' : '[]');
+else if (args[1] === 'graphql') { if (process.env.RESOLVE === 'refused') process.exit(1); console.log('{}'); }
+else if (args[0] === 'issue') console.log(args.includes('acme/records') && args.includes('records') ? '[{"number":3},{"number":2}]' : '[]');
+else if (args[1]?.startsWith('repos/acme/records/issues/2/comments?since=')) process.exit(1);
 else if (args[1]?.startsWith('repos/acme/records/issues/3/comments?since=')) {
   const { RECORD, RECORD_BY } = process.env;
   const stamp = fs.readFileSync(FIX + '/stamp', 'utf8');
@@ -453,21 +454,44 @@ test('only a ruling by someone else than the PR author, not reopened since, sett
   }
 });
 
-test('a thread left resolved by the run that reopened its finding is opened again', () => {
-  const left = (change = {}) => ruled('reopened', { at: DURING, resolved: true, resolved_by: 'reviewer', ...change });
-  const reopened = (r) => r.read('gh.log').split('\n').filter((line) => /unresolveReviewThread.* -f thread=/.test(line)).map((line) => line.split('thread=').at(-1));
-  for (const env of [{}, { UNRESOLVE: 'refused' }]) {
-    const r = auto('ok', { env, findings: [open(true, { thread_id: 't9', after: left() }), open(true, { ...FIXED, thread_id: 't2' }), open(true, { thread_id: 't3', after: ruled('reopened', { at: DURING }) })] });
-    changes(r, 2, JSON.stringify(env));
-    assert.deepEqual(reopened(r), ['t9']);
+test('a finding this account reopened stays open until a verification closes it, whoever resolved its thread', () => {
+  for (const by of ['reviewer', 'author', null]) {
+    const left = ruled('reopened', { resolved: true, resolved_by: by });
+    changes(auto('ok', { findings: [open(true, { after: { ...left, ...ruled('reopened', { at: DURING, resolved: true, resolved_by: by }) } })] }), 1, `during the run, ${by}`);
+    const next = auto('ok', { findings: [open(false, { ...left, ...STILL })] });
+    assert.equal(next.work.args[1], '/acme:verify u');
+    changes(next, 1, `the next request, ${by}`);
+    approved(auto('ok', { findings: [open(false, { ...left, ...FIXED })] }), `the next request finds it fixed, ${by}`);
   }
-  // Resolved by hand after an earlier verification, or written in a review body.
-  const settled = auto('pass', { findings: [open(false, left({ at: '2020-01-01T00:00:00Z' }))] });
-  approved(settled);
-  assert.deepEqual(reopened(settled), []);
-  const inBody = auto('ok', { findings: [open(true, { thread_id: null, resolved: null, after: ruled('reopened', { at: DURING, resolved: null, resolved_by: null }) })] });
-  changes(inBody, 1);
-  assert.deepEqual(reopened(inBody), []);
+  approved(auto('pass', { findings: [open(false, ruled('reopened', { by: 'another', resolved: true, resolved_by: 'reviewer' }))] }), 'reopened by a colleague, then resolved by this account');
+  // One nobody touched since keeps its verdict and gets a review.
+  const untouched = auto('pass', { findings: [open(false, ruled('reopened'))] });
+  assert.equal(untouched.work.args[1], '/acme:validate u');
+  changes(untouched, 1);
+});
+
+test('a thread this verification closed without resolving it is resolved, no other one is', () => {
+  const half = (change = {}) => ({ after: ruled('closed', { at: DURING, resolved: false, resolved_by: null, ...change }) });
+  const touched = (r) => r.read('gh.log').split('\n').filter((line) => /graphql/.test(line)).map((line) => `${/(un)?resolveReviewThread/.exec(line)[0]} ${line.split('thread=').at(-1)}`);
+  for (const env of [{}, { RESOLVE: 'refused' }]) {
+    const r = auto('ok', { env, findings: [open(true, { thread_id: 't9', ...half() }), open(true, { ...FIXED, thread_id: 't2' })] });
+    approved(r, JSON.stringify(env));
+    assert.deepEqual(touched(r), ['resolveReviewThread t9']);
+  }
+  for (const [name, change] of Object.entries({
+    'closed by an earlier one, then reopened by hand': half({ at: '2020-01-01T00:00:00Z' }),
+    'closed by another member, then reopened by hand': half({ by: 'another' }),
+  })) {
+    const r = auto('ok', { findings: [open(true, { thread_id: 't9', ...change }), open(true, { ...FIXED, thread_id: 't2' })] });
+    changes(r, 1, name);
+    assert.deepEqual(touched(r), [], name);
+  }
+  const colleague = { author: 'another', ...ruled('reopened', { by: 'another', at: DURING, resolved: true, resolved_by: 'another' }) };
+  for (const [scene, more] of [['pass', []], ['ok', [open(true, { ...FIXED, thread_id: 't2' })]]]) {
+    const r = auto(scene, { findings: [open(false, { thread_id: 't9', ...colleague }), ...more] });
+    approved(r, 'a colleague resolved the thread after reopening it');
+    assert.deepEqual(touched(r), []);
+  }
 });
 
 test('a finding of this account that the PR author closed waits for a review that passes', () => {
@@ -482,6 +506,7 @@ test('a finding of this account that the PR author closed waits for a review tha
     changes(auto('ok', { findings: [closed(change), open(true, { ...FIXED, thread_id: 't2' })] }), 1);
   }
   changes(auto('pass', { findings: [closed({ resolved: false, resolved_by: null })] }), 1, 'its thread reopened by hand');
+  changes(auto('pass', { findings: [open(false, { after: ruled('closed', { by: 'author', at: DURING }) })] }), 1, 'closed while the review ran');
   changes(auto('pass', { findings: [open(false, { ...ruled('accepted', { by: 'author' }) })] }), 1, 'the plugin never raises an accepted one again');
 });
 
@@ -503,6 +528,7 @@ test('findings kept on a ticket request changes while the pointer to them is ope
     assert.equal(r.post.body, 'Changes requested: the feedback kept on the ticket is still open.');
   }
   assert.equal(auto('pass', { pointers: [pointer], findings: [open(false)] }).post.body, 'Changes requested: 1 blocking finding is open, and so is the feedback kept on the ticket.');
+  changes(auto('ok', { pointers: [pointer], findings: [open(true, FIXED)], record: null }), 1, 'even when the verification left no end marker');
   approved(auto('pass', { pointers: [{ ...pointer, resolved: true }] }));
   approved(auto('ok', { pointers: [{ ...pointer, after: { resolved: true } }], findings: [open(true, FIXED)] }));
 });
