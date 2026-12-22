@@ -6,9 +6,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const USAGE = "usage: run.mjs <PR number or URL> [owner/repo] [--dry-run] [--model NAME] [--effort low|medium|high|xhigh|max]";
-const EXIT = { CLEAN: 0, FINDINGS: 1, COMMENTED: 3, INCOMPLETE: 4 };
+const EXIT = { CLEAN: 0, FINDINGS: 1, INCOMPLETE: 4, HANDOFF: 5, WAITING: 6 };
 const TIMEOUT_MS = Number(process.env.PR_REVIEW_TIMEOUT_MS) || 20 * 60_000;
-const WORK_TIMEOUT_MS = Number(process.env.PR_REVIEW_TIMEOUT_MS) || 60 * 60_000;
 const WORK_ORGS = process.env.ETABLI_WORK_ORGS_FILE || join(homedir(), ".config/etabli/work-orgs");
 const WORK_REVIEW = process.env.PR_REVIEW_WORK_CONFIG || join(homedir(), ".config/etabli/work-review.json");
 const CLAUDE = process.env.PR_REVIEW_CLAUDE ?? "claude";
@@ -20,6 +19,11 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--dry-run") options.post = false;
     else if (arg === "--post") options.post = true;
+    else if (arg === "--fleet-head") {
+      const head = argv[++i];
+      if (!/^[0-9a-f]{40}$/.test(head ?? "") || options.fleetHead) return null;
+      options.fleetHead = head;
+    }
     else if (arg === "--model" || arg === "--effort") options[arg.slice(2)] = argv[++i];
     else if (arg.startsWith("-")) return null;
     else positional.push(arg);
@@ -116,6 +120,12 @@ export function workReviewConfig(repo) {
   return config;
 }
 
+/** The plugin reads its run modes from variables prefixed with its own name. */
+function pluginModes(plugin) {
+  const prefix = plugin.replaceAll("-", "_").toUpperCase();
+  return { unattended: `${prefix}_UNATTENDED`, autoVerdict: `${prefix}_AUTO_VERDICT`, noExec: `${prefix}_NO_EXEC` };
+}
+
 function pluginRoot(plugin) {
   const installed = JSON.parse(run(CLAUDE, ["plugin", "list", "--json"]));
   const usable = installed.find(({ id, enabled, errors, installPath }) =>
@@ -124,42 +134,129 @@ function pluginRoot(plugin) {
   return usable.installPath;
 }
 
-/** Verify when an open finding of this account has an answer from the author, wait when none has, review otherwise. */
-async function workSkill(config, repo, number, me) {
+/** Match the plugin’s interactive scope and keep unattended verification account-specific. */
+async function workSkill(config, repo, number, autoUser, fleetHead) {
   const root = pluginRoot(config.plugin);
+  const modes = pluginModes(config.plugin);
   const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
+  if (fleetHead && set.head && set.head !== fleetHead) throw new Error("the PR moved while reading findings");
   if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
   const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  const open = set.findings.filter((f) => String(f.author).toLowerCase() === me.toLowerCase() && f.run && isOpen(f));
-  if (open.length === 0) return config.review;
-  if (open.some((f) => f.acted_since_last_word === true)) return config.verify;
+  const unattended = process.env[modes.unattended] === "1" || process.env.GITHUB_ACTIONS === "true";
+  const me = unattended ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null;
+  const open = set.findings.filter((f) => f.run && isOpen(f) && (me === null || String(f.author).toLowerCase() === me));
+  if (open.length === 0) return { skill: config.review, autoUser };
+  if (open.some((f) => f.acted_since_last_word === true)) {
+    if (unattended && process.env[modes.unattended] !== "1") throw new Error(`CI verification requires ${modes.unattended}=1`);
+    // The plugin cannot verify another reviewer's findings unattended.
+    const allMine = open.every((f) => String(f.author).toLowerCase() === autoUser);
+    return { skill: config.verify, autoUser: allMine ? autoUser : null };
+  }
+  if (open.some((f) => f.acted_since_last_word !== false)) throw new Error("activity on open findings is unknown");
+  if (fleetHead) return { waiting: open.length };
   throw new Error(`${open.length} open finding(s) wait for the author`);
 }
 
-const VERDICT = { APPROVED: "CLEAN", CHANGES_REQUESTED: "FINDINGS", COMMENTED: "COMMENTED" };
+const ACCEPTED_LENS = ["ran", "inline"];
+
+/**
+ * The approval of a run that passed but withheld its own verdict, else null. The owner accepts two gaps:
+ * correctness read inline on a small tier, and no linked ticket. Any other gap stays with a person.
+ */
+export function passApproval(review, { number, head, skill }) {
+  const [line] = (review.body ?? "").split("\n");
+  const pass = /^Passed \/([\w-]+) run ((\d+)-\d{14}-[\w-]+): nothing blocking posted, /.exec(line);
+  if (!pass || review.state !== "COMMENTED" || pass[1] !== skill || pass[3] !== String(number)) return null;
+  let marker;
+  try {
+    marker = JSON.parse(/<!-- [\w-]+:v1 (\{.*\}) -->/.exec(review.body)[1]);
+  } catch {
+    return null;
+  }
+  const { run: id, sha, tier, by_tag: tags, security, lenses } = marker;
+  const complete = id === pass[2] && sha === head && lenses?.correctness && lenses.linear &&
+    ["must-fix", "should-fix", "violates-conventions"].every((tag) => tags?.[tag] === 0) &&
+    ["posted", "clean", "not-triggered"].includes(security) &&
+    (lenses.correctness === "ran" || tier === "small") &&
+    Object.entries(lenses).every(([lens, state]) => ACCEPTED_LENS.includes(state) || (lens === "linear" && state === "absent"));
+  return complete ? { commit_id: head, event: "APPROVE", body: line.replace("Passed", "Approved after") } : null;
+}
+
+async function autoReview(repo, number, me, command, modes, effort, verifying, outcome) {
+  const reviews = () => JSON.parse(gh(["api", `repos/${repo}/pulls/${number}/reviews?per_page=100`, "--paginate", "--slurp"])).flat();
+  const before = new Set(reviews().map((r) => r.id));
+  const env = { ...process.env, ETABLI_REVIEW_HEAD: outcome.head, ENABLE_TOOL_SEARCH: "true", [modes.unattended]: "1", [modes.autoVerdict]: "1" };
+  const args = ["-p", command, "--effort", effort, "--permission-mode", "auto", "--permission-prompts", "none", "--output-format", "json"];
+  const stamp = () => new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+  const beforeLaunch = readPr(number, repo);
+  if (beforeLaunch.state !== "OPEN" || beforeLaunch.headRefOid !== outcome.head) throw new Error("head moved before plugin launch");
+  const started = stamp();
+  outcome.review_url = "unknown: check the PR before any retry";
+  const result = await runClaude(args, process.cwd(), env, 60 * 60_000);
+  console.log(result.result);
+  outcome.report = result.result.trim().split("\n")[0];
+  const posted = reviews().filter((r) => r.id && !before.has(r.id) && r.user?.login?.toLowerCase() === me && r.commit_id === outcome.head);
+  const ended = stamp();
+  const verdicts = posted.filter((r) => {
+    const match = /^(Approved|Changes requested) after \/([\w-]+) run (\d+)-(\d{14})-([\w-]+):/.exec(r.body ?? "");
+    if (!match) return false;
+    const [, action, skill, pr, at, actor] = match;
+    return skill === outcome.skill && pr === number && at >= started && at <= ended &&
+      actor.toLowerCase() === me + (verifying ? "-verify" : "") &&
+      r.state === (action === "Approved" ? "APPROVED" : "CHANGES_REQUESTED");
+  });
+  outcome.review_url = (verdicts.at(-1) ?? posted.at(-1))?.html_url ?? null;
+
+  const latest = readPr(number, repo);
+  if (latest.state !== "OPEN" || latest.headRefOid !== outcome.head) throw new Error("PR moved or closed during review");
+  const passes = posted.map((r) => passApproval(r, { number, head: outcome.head, skill: outcome.skill })).filter(Boolean);
+  if (verdicts.length === 0 && passes.length === 1 && !posted.some((r) => r.state === "CHANGES_REQUESTED")) {
+    outcome.review_url = "unknown: check the PR before any retry";
+    const approved = JSON.parse(gh(["api", `repos/${repo}/pulls/${number}/reviews`, "--input", "-"], JSON.stringify(passes[0])));
+    if (approved.state !== "APPROVED") throw new Error("GitHub did not confirm the approval");
+    outcome.review_url = approved.html_url;
+    outcome.verdict = "CLEAN";
+    return;
+  }
+  if (verdicts.length !== 1) throw new Error("no unique new verdict on the reviewed head; check the PR before retrying");
+  outcome.verdict = verdicts[0].state === "APPROVED" ? "CLEAN" : "FINDINGS";
+}
 
 async function workReview(config, options, number, repo, outcome) {
   const pr = readPr(number, repo);
   outcome.head = pr.headRefOid;
-  const me = gh(["api", "user", "--jq", ".login"]);
-  const skill = await workSkill(config, repo, number, me);
+  if (pr.state !== "OPEN") throw new Error("the PR is not open");
+  if (options.fleetHead && options.fleetHead !== outcome.head) throw new Error("Fleet requested a different head");
+  const modes = pluginModes(config.plugin);
+  if (pr.isCrossRepository !== false && process.env[modes.noExec] !== "1") {
+    throw new Error(`fork review requires ${modes.noExec}=1 in the calling session`);
+  }
+  const enabled = config.env?.[modes.unattended] === "1" && config.env?.[modes.autoVerdict] === "1";
+  const eligible = enabled && options.post && !process.env.GITHUB_ACTIONS && pr.isCrossRepository === false && pr.author?.login;
+  const me = eligible ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null;
+  const candidate = me && me !== pr.author.login.toLowerCase() ? me : null;
+  const { skill, autoUser, waiting } = await workSkill(config, repo, number, candidate, options.fleetHead);
+  if (waiting) {
+    outcome.verdict = "WAITING";
+    outcome.findings = waiting;
+    return;
+  }
   if (!options.post && skill === config.verify) throw new Error("a verification writes to the PR; nothing run on --dry-run");
-  const fork = pr.isCrossRepository === true;
-  const env = { ...process.env, ...((fork ? config.fork_env : config.env) ?? {}) };
-  delete env.GITHUB_ACTIONS;
-  const args = ["-p", `/${config.plugin}:${skill} ${pr.url}${options.post ? "" : " --dry-run"}`, "--effort", options.effort, "--output-format", "json",
-    ...(fork ? ["--permission-mode", "auto", "--permission-prompts", "none"] : ["--permission-mode", "bypassPermissions"])];
-  const started = Date.now() - 5_000;
+  // The plugin's --post replays a saved dry-run payload. A fresh review posts by default.
+  const flags = options.post ? "" : " --dry-run";
   outcome.skill = skill;
-  const result = await runClaude(args, process.cwd(), env, WORK_TIMEOUT_MS);
-  console.log(result.result);
-  outcome.cost_usd = result.total_cost_usd;
-  outcome.report = result.result.trim().split("\n")[0];
-  const reviews = JSON.parse(gh(["api", `repos/${repo}/pulls/${number}/reviews?per_page=100`, "--paginate", "--slurp"])).flat();
-  const last = reviews.filter((r) => r.user?.login === me && Date.parse(r.submitted_at) >= started).at(-1);
-  if (!last) throw new Error(options.post ? "nothing was posted; read the report" : "dry run; read the report");
-  outcome.review_url = last.html_url;
-  outcome.verdict = VERDICT[last.state] ?? "COMMENTED";
+  const command = `/${config.plugin}:${skill} ${pr.url}${flags}`;
+  if (autoUser) {
+    if (gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).toLowerCase() !== repo.toLowerCase()) {
+      throw new Error("run from the target repository clone");
+    }
+    return autoReview(repo, number, autoUser, command, modes, options.effort, skill === config.verify, outcome);
+  }
+  if (process.env[modes.autoVerdict] === "1" && process.env[modes.unattended] === "1") {
+    throw new Error("interactive handoff requires a session without automatic verdicts");
+  }
+  outcome.command = command;
+  outcome.verdict = "HANDOFF";
 }
 
 const SEVERITY = { "🔴": "important", "🟡": "nit", "🟣": "pre_existing" };
@@ -237,6 +334,10 @@ async function main() {
   try {
     const repo = options.repo ?? gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
     const work = workReviewConfig(repo);
+    if (options.fleetHead && !work) throw new Error("Fleet automatic reviews require a configured work plugin");
+    if (process.env.FLEET_SESSION_ID && options.post && !options.fleetHead && work) {
+      throw new Error("Fleet work reviews require a pinned --fleet-head");
+    }
     if (work) {
       await workReview(work, options, number, repo, outcome);
       console.log(JSON.stringify(outcome));
