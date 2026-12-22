@@ -153,7 +153,8 @@ function ruledBy(finding, me, since) {
 /**
  * Whether someone entitled to settled this finding, with nothing reopening it since. The PR author settles only what
  * they found themselves, and not once another member reopened it.
- * GitHub does not date a resolution, so a finding this account reopened stays open until it is verified again.
+ * GitHub does not date a resolution, so a finding this account reopened stays open until it is verified again, even
+ * when the author closed it since.
  */
 function isSettled(finding, { me, author, since }) {
   const last = lastRuling(finding);
@@ -161,7 +162,7 @@ function isSettled(finding, { me, author, since }) {
   const ruling = last && (own || bare(last.author) !== bare(author)) ? finding.verdict : finding.judged_verdict;
   // A ruling resolves its thread. One open again was reopened by hand, unless the ruling is seconds old.
   if (SETTLING.includes(ruling) && finding.verdict !== "reopened") return finding.resolved !== false || ruledBy(finding, me, since);
-  if (me && isBy(finding, me) && finding.verdict === "reopened" && bare(last?.author) === me) return false;
+  if (me && isBy(finding, me) && ruling === "reopened" && [me, bare(author)].includes(bare(last?.author))) return false;
   if (finding.resolved !== true || !finding.resolved_by) return false;
   return bare(finding.resolved_by) === me || (isBy(finding, finding.resolved_by) && !(own && finding.judged_verdict === "reopened"));
 }
@@ -170,7 +171,7 @@ function isSettled(finding, { me, author, since }) {
  * What still waits on the PR: its unsettled findings, and whether some are kept on a ticket. A partial set throws: it is
  * never an empty one. `blocking` is the plugin's own floor, but a finding of its own whose tag cannot be read blocks too.
  * `verifiable` marks those a verification rules on: the plugin's own, still open to it.
- * `since` is when the verification that just ended started. `unresolved` are the threads it closed and left open.
+ * `since` is when the verification that just ended started.
  */
 async function openFindings(root, repo, number, head, me, since) {
   const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
@@ -182,8 +183,7 @@ async function openFindings(root, repo, number, head, me, since) {
     blocking: f.run ? !PREFERENCES.includes(f.tag) : atOrAboveFloor(f),
     verifiable: Boolean(f.run) && isOpen(f),
   }));
-  const unresolved = set.findings.filter((f) => f.thread_id && f.resolved === false && SETTLING.includes(f.verdict) && ruledBy(f, me, since));
-  return { findings, unresolved, ticketed: (set.ticket_pointers ?? []).some((pointer) => !pointer.resolved) };
+  return { findings, ticketed: (set.ticket_pointers ?? []).some((pointer) => !pointer.resolved) };
 }
 
 /**
@@ -242,18 +242,19 @@ async function verificationMarker(root, repo, head, report, scope) {
   const reported = markers(report).find(closes);
   if (reported) return reported;
   const { RUNS_REPO, RUNS_LABEL } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  const read = (issue) => {
+  // What the PR shows may decide without the marker.
+  const read = (args) => {
     try {
-      return JSON.parse(gh(["api", `repos/${RUNS_REPO}/issues/${issue}/comments?since=${isoOf(scope.started)}&per_page=100`, "--paginate", "--slurp"])).flat();
+      return JSON.parse(gh(args)).flat();
     } catch (error) {
-      console.error(`cannot read the runs issue ${issue}: ${error.message}`);
+      console.error(`cannot read the runs issues: ${error.message}`);
       return [];
     }
   };
   // The issue rotates: the one that took the marker may be closed by now.
-  const issues = JSON.parse(gh(["issue", "list", "--repo", RUNS_REPO, "--label", RUNS_LABEL, "--state", "all", "--limit", "3", "--json", "number"]));
+  const issues = read(["issue", "list", "--repo", RUNS_REPO, "--label", RUNS_LABEL, "--state", "all", "--limit", "3", "--json", "number"]);
   for (const { number } of issues) {
-    const marker = read(number)
+    const marker = read(["api", `repos/${RUNS_REPO}/issues/${number}/comments?since=${isoOf(scope.started)}&per_page=100`, "--paginate", "--slurp"])
       .filter((comment) => comment.user?.login?.toLowerCase() === scope.me)
       .flatMap((comment) => markers(comment.body))
       .find(closes);
@@ -282,17 +283,6 @@ export function passApproval(review, { number, head, skill }) {
   return complete ? { event: "APPROVE", body: line.replace("Passed", "Approved after"), run: marker.run } : null;
 }
 
-/** Resolves the threads a verification closed without resolving. Left open, the next request would read them as reopened by hand. */
-function resolveClosed(findings) {
-  for (const { thread_id: thread } of findings) {
-    try {
-      gh(["api", "graphql", "-f", "query=mutation($thread:ID!){resolveReviewThread(input:{threadId:$thread}){thread{isResolved}}}", "-f", `thread=${thread}`]);
-    } catch (error) {
-      console.error(`cannot resolve the thread ${thread}: ${error.message}`);
-    }
-  }
-}
-
 /**
  * The PR author closed this account's finding before the review started. The plugin raises a closed defect again when it
  * is still there, so a pass settles it. A review that read it open does not raise it a second time.
@@ -308,9 +298,10 @@ const settledByPass = (finding, me, started) =>
 function decide({ findings, ticketed }, passed, { me, started, closing }) {
   const verifying = closing !== undefined;
   const blocking = findings.filter((f) => f.blocking && !(!verifying && passed && settledByPass(f, me, started)));
-  // Without its marker, a verification may have stopped before a finding the author already fixed. Another one still
-  // open blocks whatever it would have said, and so does the ticket.
-  const unread = verifying && !closing && !ticketed && blocking.every((f) => isBy(f, me) && awaitsVerification(f));
+  // Without its marker, a verification may have stopped before a finding the author already fixed. One it reopened or
+  // another one still open blocks whatever it would have said, and so does the ticket.
+  const waits = (f) => isBy(f, me) && awaitsVerification(f) && !ruledBy(f, me, started);
+  const unread = verifying && !closing && !ticketed && blocking.every(waits);
   if (unread) throw new Error("the verification did not finish");
   if (blocking.length > 0) {
     const others = blocking.filter((f) => !isBy(f, me)).length;
@@ -353,7 +344,6 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
     .find((pass) => isThisRun(pass?.run, scope));
   const closing = verifying ? await verificationMarker(root, repo, outcome.head, result.result, scope) : undefined;
   const waiting = await openFindings(root, repo, number, outcome.head, me, verifying && isoOf(started));
-  resolveClosed(waiting.unresolved);
   const { event, body, findings } = decide(waiting, passed, { me, started: isoOf(started), closing });
   assertHead();
   outcome.review_url = "unknown: check the PR before any retry";

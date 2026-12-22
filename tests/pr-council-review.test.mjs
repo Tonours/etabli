@@ -32,7 +32,7 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   if (own.length && SCENE === 'pass-beside') own.push({ ...own[0], id: 43, body: 'LGTM', html_url: 'https://example.test/other' });
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
-else if (args[1] === 'graphql') { if (process.env.RESOLVE === 'refused') process.exit(1); console.log('{}'); }
+else if (args[0] === 'issue' && process.env.RUNS_LIST === 'refused') process.exit(1);
 else if (args[0] === 'issue') console.log(args.includes('acme/records') && args.includes('records') ? '[{"number":3},{"number":2}]' : '[]');
 else if (args[1]?.startsWith('repos/acme/records/issues/2/comments?since=')) process.exit(1);
 else if (args[1]?.startsWith('repos/acme/records/issues/3/comments?since=')) {
@@ -470,27 +470,40 @@ test('a finding this account reopened stays open until a verification closes it,
   changes(untouched, 1);
 });
 
-test('a thread this verification closed without resolving it is resolved, no other one is', () => {
+test('the PR author closing a finding this account reopened leaves it open for the next review', () => {
+  const reopened = ruled('reopened', { resolved: true, resolved_by: 'reviewer' });
+  const closed = (at) => ({ ...reopened, verdict: 'closed', verdict_reply: 10, replies: [...reopened.replies, { comment_id: 10, author: 'author', created_at: at }] });
+  changes(auto('ok', { findings: [open(true, { after: closed(DURING) })] }), 1, 'during the run');
+  approved(auto('pass', { findings: [open(false, closed('2020-01-02T00:00:00Z'))] }), 'the next review passes');
+  changes(auto('findings', { findings: [open(false, closed('2020-01-02T00:00:00Z'))] }), 1, 'the next review finds more');
+});
+
+test('a verification answers from the PR when the runs issues cannot be listed', () => {
+  const env = { RUNS_LIST: 'refused' };
+  changes(auto('ok', { env, findings: [open(true, STILL)] }), 1, 'it reopened the finding');
+  changes(auto('ok', { env, findings: [open(true, { after: { ...STILL.after, resolved: true, resolved_by: 'reviewer' } })] }), 1, 'and left its thread resolved');
+  assert.equal(auto('ok', { env, findings: [open(true)] }).status, 4, 'it never ruled on the finding');
+  assert.equal(auto('ok', { env, findings: [open(true, FIXED)] }).status, 4, 'nothing proves it finished');
+});
+
+test('the runner never touches a thread: one left open after its verdict only holds the next request', () => {
   const half = (change = {}) => ({ after: ruled('closed', { at: DURING, resolved: false, resolved_by: null, ...change }) });
-  const touched = (r) => r.read('gh.log').split('\n').filter((line) => /graphql/.test(line)).map((line) => `${/(un)?resolveReviewThread/.exec(line)[0]} ${line.split('thread=').at(-1)}`);
-  for (const env of [{}, { RESOLVE: 'refused' }]) {
-    const r = auto('ok', { env, findings: [open(true, { thread_id: 't9', ...half() }), open(true, { ...FIXED, thread_id: 't2' })] });
-    approved(r, JSON.stringify(env));
-    assert.deepEqual(touched(r), ['resolveReviewThread t9']);
-  }
+  const second = open(true, { ...FIXED, thread_id: 't2' });
+  const untouched = (r) => assert.doesNotMatch(r.read('gh.log'), /graphql/);
+  const now = auto('ok', { findings: [open(true, { thread_id: 't9', ...half() }), second] });
+  approved(now, 'closed by this verification');
+  untouched(now);
   for (const [name, change] of Object.entries({
     'closed by an earlier one, then reopened by hand': half({ at: '2020-01-01T00:00:00Z' }),
     'closed by another member, then reopened by hand': half({ by: 'another' }),
   })) {
-    const r = auto('ok', { findings: [open(true, { thread_id: 't9', ...change }), open(true, { ...FIXED, thread_id: 't2' })] });
+    const r = auto('ok', { findings: [open(true, { thread_id: 't9', ...change }), second] });
     changes(r, 1, name);
-    assert.deepEqual(touched(r), [], name);
+    untouched(r);
   }
   const colleague = { author: 'another', ...ruled('reopened', { by: 'another', at: DURING, resolved: true, resolved_by: 'another' }) };
-  for (const [scene, more] of [['pass', []], ['ok', [open(true, { ...FIXED, thread_id: 't2' })]]]) {
-    const r = auto(scene, { findings: [open(false, { thread_id: 't9', ...colleague }), ...more] });
-    approved(r, 'a colleague resolved the thread after reopening it');
-    assert.deepEqual(touched(r), []);
+  for (const [scene, more] of [['pass', []], ['ok', [second]]]) {
+    approved(auto(scene, { findings: [open(false, { thread_id: 't9', ...colleague }), ...more] }), 'a colleague resolved the thread after reopening it');
   }
 });
 
