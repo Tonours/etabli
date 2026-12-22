@@ -32,6 +32,17 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   if (own.length && SCENE === 'pass-beside') own.push({ ...own[0], id: 43, body: 'LGTM', html_url: 'https://example.test/other' });
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
+else if (args[1] === 'graphql') {
+  const { FINDING_SET } = process.env;
+  const by = Object.fromEntries(JSON.parse(FINDING_SET).findings.filter((f) => f.resolvedBy).map((f) => [f.thread_id, f.resolvedBy]));
+  console.log(JSON.stringify({ data: { nodes: args.filter((a) => a.startsWith('ids[]=')).map((a) => a.slice(6)).map((id) => ({ id, resolvedBy: by[id] ? { login: by[id] } : null })) } }));
+}
+else if (args[0] === 'issue') console.log(args.includes('acme/records') && args.includes('records') ? '[{"number":3}]' : '[]');
+else if (args[1]?.startsWith('repos/acme/records/issues/3/comments?since=')) {
+  const { RECORD, RECORD_BY } = process.env;
+  const stamp = fs.readFileSync(FIX + '/stamp', 'utf8');
+  console.log(JSON.stringify([RECORD ? [{ user: { login: RECORD_BY }, body: 'Filed\\n' + RECORD.replaceAll('STAMP', stamp).replaceAll('SHA', HEAD) }] : []]));
+}
 else if (args[0] === 'pr') {
   const again = fs.existsSync(FIX + '/claude.log') || (SCENE === 'pass-moved' && fs.existsSync(FIX + '/work.log'));
   console.log(JSON.stringify({ state: SCENE === 'merged' || (again && SCENE === 'closed') ? 'MERGED' : 'OPEN', baseRefName: 'main', baseRefOid: BASE,
@@ -53,7 +64,7 @@ if (argv[1].startsWith('/acme:')) {
   const { ETABLI_REVIEW_HEAD, ACME_AUTO_VERDICT, ACME_UNATTENDED, GITHUB_ACTIONS = null } = process.env;
   fs.writeFileSync(FIX + '/stamp', new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14));
   fs.writeFileSync(FIX + '/work.log', JSON.stringify({ args: argv, cwd: process.cwd(), ETABLI_REVIEW_HEAD, ACME_AUTO_VERDICT, ACME_UNATTENDED, GITHUB_ACTIONS }));
-  console.log(JSON.stringify({ subtype: 'success', is_error: false, result: 'approved after the run\\nmore', total_cost_usd: 0.3 }));
+  console.log(JSON.stringify({ subtype: 'success', is_error: false, result: 'approved after the run\\n' + (process.env.REPORTED ?? '').replaceAll('STAMP', fs.readFileSync(FIX + '/stamp', 'utf8')).replaceAll('SHA', process.env.HEAD), total_cost_usd: 0.3 }));
   process.exit(0);
 }
 fs.writeFileSync(FIX + '/claude.log', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), lib: fs.readFileSync('lib.js', 'utf8'),
@@ -223,9 +234,13 @@ test('denied calls are counted and shown', () => {
   assert.match(r.stderr, /denied: Bash .*curl x/);
 });
 
+// The marker a finished verification closes with.
+const CLOSING = { kind: 'verification-run', run: '7-STAMP-reviewer', pr: 7, repo: 'org/repo', sha: 'SHA', reviewed: 1, verdicts: { closed: 1, reopened: 0, accepted: 0, declined: 0 }, regressions: 0 };
+const closing = (marker) => `<!-- acme:v1 ${JSON.stringify(marker)} -->`;
+
 const WORK = { plugin: 'acme', review: 'validate', verify: 'verify', env: { ACME_AUTO: '1' }, fork_env: { ACME_NO_EXEC: '1' } };
 
-function workRun(scene, { fleet = false, findings = [], state = '', unattended = false, ci = false, reviewed = 0, marker, args = ['7'], config = WORK } = {}) {
+function workRun(scene, { fleet = false, findings = [], state = '', unattended = false, ci = false, reviewed = 0, marker, record = CLOSING, recordBy = 'reviewer', reported = '', args = ['7'], config = WORK } = {}) {
   const f = fixture(scene, json([]));
   writeFileSync(f.env.ETABLI_WORK_ORGS_FILE, '# work\nOrg\n');
   if (config) writeFileSync(f.env.PR_REVIEW_WORK_CONFIG, JSON.stringify(config));
@@ -241,8 +256,12 @@ set.findings = set.findings.filter(({ from }) => !from || ran).map(({ after, ...
 console.log(JSON.stringify(set));
 `);
   writeFileSync(join(plugin, 'reviewed-at-sha.mjs'), `process.exit(process.argv.slice(2).join(' ') === '--repo org/repo --pr 7 --sha ${f.HEAD}' ? ${reviewed} : 9);\n`);
-  writeFileSync(join(plugin, 'lib', 'index.mjs'), 'export const isOpen = (f) => f.open;\n');
-  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
+  // The plugin's own rules: its isOpen reads its verdicts and ignores what GitHub says of the thread.
+  writeFileSync(join(plugin, 'lib', 'index.mjs'), `export const RUNS_REPO = 'acme/records', RUNS_LABEL = 'records';
+export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(['Preferential', 'Code style'].includes(f.tag) && !f.answered);\n`);
+  writeFileSync(join(plugin, 'lib', 'lens-register.mjs'), `export const lensKeysFor = () => ${JSON.stringify(Object.keys(SMALL.lenses))};
+export const LENS_GRAMMAR = ${JSON.stringify(GRAMMAR)};\n`);
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
   if (fleet) {
     env.FLEET_SESSION_ID = 'fixture';
     if (fleet !== 'legacy') args = [...args, '--fleet-head', fleet === 'stale' ? f.BASE : f.HEAD];
@@ -254,7 +273,7 @@ console.log(JSON.stringify(set));
     work: f.read('work.log') && JSON.parse(f.read('work.log')) };
 }
 
-const open = (acted, change = {}) => ({ author: 'Reviewer', run: 'r1', tag: 'must-fix', open: true, acted_since_last_word: acted, ...change });
+const open = (acted, change = {}) => ({ author: 'Reviewer', run: 'r1', tag: 'Must fix', verdict: null, answered: Boolean(acted), resolved: false, thread_id: 't1', acted_since_last_word: acted, ...change });
 
 const AUTO = { ...WORK, env: { ACME_UNATTENDED: '1', ACME_AUTO_VERDICT: '1' } };
 
@@ -272,6 +291,9 @@ test('Fleet requires the requested head and never replays a saved payload', () =
 
 const SMALL = { tier: 'small', security: 'clean', by_tag: { 'must-fix': 0, 'should-fix': 0, preferential: 0, 'violates-conventions': 0, 'code-style': 0 },
   lenses: { linear: 'ran', conventions: 'ran', adrs: 'ran', ecosystem: 'ran', correctness: 'inline', maintainability: 'inline' } };
+const GRAMMAR = { linear: ['ran', 'absent', 'ambiguous', 'unreachable'], conventions: ['ran', 'absent', 'narrowed', 'pending'], adrs: ['ran', 'absent'],
+  ecosystem: ['ran', 'absent', 'narrowed', 'pending'], correctness: ['ran', 'inline', 'pending'], maintainability: ['ran', 'inline', 'narrowed', 'pending'] };
+const FINISHED = Object.fromEntries(Object.entries(GRAMMAR).map(([lens, states]) => [lens, states.filter((state) => state !== 'pending')]));
 
 function passBody(marker = SMALL) {
   const run = '7-STAMP-reviewer';
@@ -317,7 +339,7 @@ test('a requested review of a head already reviewed is forced and ends in a verd
     assert.equal(r.work.args[1], '/acme:validate u --force');
     approved(r);
   }
-  changes(auto('findings', { reviewed: 1, findings: [posted('should-fix')] }), 1);
+  changes(auto('findings', { reviewed: 1, findings: [posted('Should fix')] }), 1);
   assert.equal(workRun('ok', { reviewed: 4 }).outcome.command, '/acme:validate u --force');
   assert.equal(workRun('ok', { reviewed: 4, args: ['7', '--dry-run'] }).outcome.command, '/acme:validate u --dry-run --force');
   assert.equal(workRun('ok', { reviewed: 4, findings: [open(true)] }).outcome.command, '/acme:verify u');
@@ -325,7 +347,7 @@ test('a requested review of a head already reviewed is forced and ends in a verd
 
 test('every blocking finding still open requests changes, whoever posted it and whatever the run says', () => {
   const other = open(true, { author: 'another' });
-  for (const findings of [[open(false)], [other], [open(false), other], [open(false, { tag: 'Violates conventions' })], [open(false, { tag: null })], [posted('must-fix')], [posted('must-fix', { author: 'another' })]]) {
+  for (const findings of [[open(false)], [other], [open(false), other], [open(false, { tag: 'Violates conventions' })], [open(false, { tag: null })], [posted('Must fix')], [posted('Must fix', { author: 'another' })]]) {
     for (const scene of ['pass', 'findings']) {
       const r = auto(scene, { findings });
       assert.equal(r.work.args[1], '/acme:validate u');
@@ -337,30 +359,71 @@ test('every blocking finding still open requests changes, whoever posted it and 
 });
 
 test('preferences left open, settled findings and unmarked comments do not hold an approval', () => {
-  approved(auto('pass', { findings: [posted('preferential'), open(false, { tag: 'Code style' }), open(false, { open: false }), open(false, { run: null })] }));
+  approved(auto('pass', { findings: [posted('Preferential', { answered: true }), open(false, { tag: 'Code style' }), open(false, { verdict: 'closed' }), open(false, { run: null })] }));
   approved(auto('pass-beside'));
 });
 
+const FIXED = { after: { verdict: 'closed', acted_since_last_word: false } };
+const STILL = { after: { verdict: 'reopened', acted_since_last_word: false } };
+
 test('findings the author acted on, or of unknown activity, are verified, then judged on what stays open', () => {
-  const closed = { after: { open: false, acted_since_last_word: false } };
-  const reopened = { after: { acted_since_last_word: false } };
   for (const acted of [true, null]) {
-    const r = auto('ok', { findings: [open(acted, closed)] });
+    const r = auto('ok', { findings: [open(acted, FIXED)] });
     assert.equal(r.work.args[1], '/acme:verify u');
     approved(r);
     assert.equal(r.post.body, 'Approved after verification: no blocking finding is open.');
-    changes(auto('ok', { findings: [open(acted, reopened)] }), 1);
+    changes(auto('ok', { findings: [open(acted, STILL)] }), 1);
   }
-  changes(auto('ok', { findings: [open(true, closed), open(true, { author: 'another' })] }), 1);
-  changes(auto('ok', { findings: [open(true, closed), posted('should-fix')] }), 1);
-  const unread = auto('ok', { findings: [open(true, closed), open(true)] });
-  assert.equal(unread.status, 4);
-  assert.equal(unread.post, '');
+  changes(auto('ok', { findings: [open(true, FIXED), open(true, { author: 'another' })] }), 1);
+  changes(auto('ok', { findings: [open(true, FIXED), posted('Should fix')] }), 1);
+});
+
+test('only the end marker of this verification, on this head, proves that it finished', () => {
+  const findings = [open(true, FIXED)];
+  approved(auto('ok', { findings, record: null, reported: CLOSING }));
+  approved(auto('ok', { findings, record: { ...CLOSING, run: '7-STAMP-Reviewer-verify' } }));
+  for (const change of [{ sha: 'b'.repeat(40) }, { repo: 'org/other' }, { pr: 8 }, { kind: 'run' }, { run: '7-20200101000000-reviewer' }, { run: '7-STAMP-another' }, { run: '8-STAMP-reviewer' },
+    { regressions: undefined }, { reviewed: 2 }, { stopped: 'timeout' }]) {
+    const marker = { ...CLOSING, ...change };
+    for (const opts of [{ record: marker }, { record: null, reported: marker }]) {
+      const r = auto('ok', { findings, ...opts });
+      assert.equal(r.status, 4, JSON.stringify(change));
+      assert.equal(r.post, '');
+      assert.equal(r.outcome.review_url, null);
+    }
+  }
+  for (const opts of [{ record: null }, { recordBy: 'another' }]) assert.equal(auto('ok', { findings, ...opts }).post, '');
+  // Stopped before a finding the author fixed, it cannot say that it is open. One nobody touched is.
+  assert.equal(auto('ok', { findings: [open(true, FIXED), open(true)], record: null }).post, '');
+  changes(auto('ok', { findings: [open(true, FIXED), open(false)], record: null }), 1);
+  changes(auto('ok', { findings: [open(true, FIXED), open(true)] }), 1);
+});
+
+test('a regression the verification could not post requests changes', () => {
+  const r = auto('ok', { findings: [open(true, FIXED)], record: { ...CLOSING, regressions: 1 } });
+  changes(r, 1);
+  assert.equal(r.post.body, 'Changes requested: the verification found 1 regression not open as a finding here.');
+  changes(auto('ok', { findings: [open(true, FIXED), posted('Must fix')], record: { ...CLOSING, regressions: 1 } }), 1);
+});
+
+test('a preference never selects a verification nor holds a verdict', () => {
+  const preference = open(true, { tag: 'Preferential' });
+  const r = auto('pass', { findings: [preference] });
+  assert.equal(r.work.args[1], '/acme:validate u');
+  approved(r);
+  approved(auto('ok', { findings: [open(true, FIXED), preference] }));
+});
+
+test('a thread its reviewer or this account resolved is settled, one the PR author resolved is not', () => {
+  const resolved = (author, resolvedBy) => [open(false, { author, resolved: true, resolvedBy })];
+  for (const [author, by] of [['Reviewer', 'reviewer'], ['another', 'Another'], ['another', 'reviewer']]) approved(auto('pass', { findings: resolved(author, by) }), `${author} ${by}`);
+  for (const [author, by] of [['Reviewer', 'author'], ['another', 'author'], ['another', 'third'], ['another', null]]) changes(auto('pass', { findings: resolved(author, by) }), 1, `${author} ${by}`);
+  approved(auto('pass', { findings: [...resolved('another', 'another'), open(true, { ...FIXED, resolved: true, resolvedBy: 'reviewer', thread_id: 't2' })] }));
 });
 
 test('nothing is posted without a finished review of this head by this run', () => {
   const marker = (change) => ({ marker: { ...SMALL, ...change } });
-  for (const [scene, opts] of [['ok', { state: '' }], ['ok'], ['manual'], ['blocked-comment'], ['findings'], ['findings', { findings: [posted('preferential')] }], ['pass-moved'],
+  for (const [scene, opts] of [['ok', { state: '' }], ['ok'], ['manual'], ['blocked-comment'], ['findings'], ['findings', { findings: [posted('Preferential', { answered: true })] }], ['pass-moved'],
     ['pass-moved', { findings: [open(false)] }], ['pass', { state: 'APPROVED' }], ['pass', marker({ sha: 'b'.repeat(40) })], ['pass', marker({ run: '8-STAMP-reviewer' })],
     ['pass', marker({ run: '7-20200101000000-reviewer' })], ['pass', marker({ by_tag: undefined })], ['pass', marker({ by_tag: {} })]]) {
     const r = auto(scene, opts);
@@ -383,7 +446,7 @@ test('a pass with gaps is approved, but never without correctness, with a runnin
   const head = 'a'.repeat(40);
   const approve = (change = {}, { state = 'COMMENTED', skill = 'validate', number = '7', body = (text) => text } = {}) => {
     const text = passBody({ ...SMALL, ...change }).replaceAll('STAMP', '20261222143618').replaceAll('SHA', head);
-    return passApproval({ state, body: body(text) }, { number, head, skill }) !== null;
+    return passApproval({ state, body: body(text) }, { number, head, skill, lenses: FINISHED }) !== null;
   };
   const lenses = (change) => ({ lenses: { ...SMALL.lenses, ...change } });
   const tags = (change) => ({ by_tag: { ...SMALL.by_tag, ...change } });
@@ -391,7 +454,8 @@ test('a pass with gaps is approved, but never without correctness, with a runnin
     lenses({ linear: 'ambiguous' }), lenses({ linear: 'unreachable' }), lenses({ conventions: 'absent' }), lenses({ ecosystem: 'narrowed' })]) assert.ok(approve(change), JSON.stringify(change));
   for (const change of [
     { security: 'ticketed' }, { security: 'pending' }, { security: undefined }, { sha: 'b'.repeat(40) }, { run: 'other' }, { lenses: undefined }, { by_tag: undefined },
-    lenses({ correctness: 'absent' }), lenses({ correctness: 'pending' }), lenses({ correctness: undefined }), lenses({ adrs: 'pending' }), lenses({ adrs: 'other' }),
+    lenses({ correctness: 'absent' }), lenses({ correctness: 'pending' }), lenses({ correctness: undefined }), lenses({ adrs: 'pending' }), lenses({ adrs: 'other' }), lenses({ adrs: undefined }),
+    lenses({ correctness: 'ambiguous' }), lenses({ ecosystem: 'unreachable' }), { kind: 'finding' },
     tags({ 'must-fix': 1 }), tags({ 'should-fix': 1 }), tags({ 'violates-conventions': 1 }),
   ]) assert.equal(approve(change), false, JSON.stringify(change));
   assert.equal(approve({}, { state: 'APPROVED' }), false);
@@ -415,7 +479,7 @@ test('auto verdict stays out of forks, own PRs, CI and dry runs', () => {
 });
 
 test('a work repo hands its review command to the caller and spawns no claude', () => {
-  const r = workRun('ok', { findings: [{ ...open(true), open: false }, { ...open(true), run: null }] });
+  const r = workRun('ok', { findings: [{ ...open(true), verdict: 'closed' }, { ...open(true), run: null }] });
   assert.equal(r.status, 5);
   assert.deepEqual(r.outcome, { verdict: 'HANDOFF', findings: null, head: r.HEAD, review_url: null, skill: 'validate', command: '/acme:validate u' });
   assert.equal(r.work, '');

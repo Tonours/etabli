@@ -45,15 +45,17 @@ Limits: one repository, and both judges are Claude models. These times are means
 
 ## 2026-12-22 follow-up: work repositories get automatic verdicts
 
-In a work repository the configured plugin runs unattended and only comments. The runner then posts the one verdict on the exact head: changes requested while a blocking finding is open on the PR, whoever posted it, else approved. A review that produced neither ends `INCOMPLETE`, posts nothing and can run again. The owner wants a requested review to end reviewed with changes or approved, with nobody to finish it by hand.
+In a work repository the configured plugin runs unattended and only comments. The runner then posts the one verdict on the exact head: changes requested while a blocking finding is open on the PR, whoever posted it, else approved. A run that proves neither ends `INCOMPLETE`: no verdict is confirmed. The owner wants a requested review to end reviewed with changes or approved, with nobody to finish it by hand.
 
 The verdict moved out of the plugin because the plugin counts only what its own run posted. Guards around its approvals were tried first: each one left another way to approve over an older finding, another session's or another reviewer's. One decision on every open finding replaces them. The runner forces the plugin's verdict mode off with `--settings`, since the machine's own settings win over the environment.
+
+A verification counts as finished only with the end marker it files for this account, PR and head. A regression it counted requests changes even when GitHub refused the comment. Preferences neither select a verification nor hold a verdict.
 
 The runner never refuses a requested review because the head was reviewed or findings are open. It passes `--force` in the first case; the price is a full re-read of a head nobody changed.
 
 Accepted risks:
 
 - An approval can rest on a review with gaps: correctness read inline, a missing, ambiguous or unreachable ticket, a narrowed or absent lens. The approval names them. Correctness not read at all, a lens still running and an unsettled security finding still withhold it.
-- Another reviewer's blocking finding holds the approval until that reviewer closes it, even when the author fixed it: this account cannot verify it unattended.
+- Another reviewer's blocking finding holds the approval until that reviewer closes it or resolves its thread, even when the author fixed it: this account cannot verify it unattended. This account may resolve the thread too. The PR author resolving it settles nothing.
 
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.
