@@ -393,8 +393,22 @@ test('a blocking finding written by hand holds the approval, another remark does
   }
   assert.equal(byHand(null).outcome.verdict, 'CLEAN');
   assert.equal(byHand('Must fix', undefined, true).outcome.verdict, 'CLEAN');
-  const answered = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true), { author: 'person', run: null, tag: 'Must fix', open: true }] });
+  const answered = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true), { author: 'person', run: null, tag: 'Must fix', open: true, resolved: false }] });
   assert.equal(answered.work.args[1], '/acme:verify u');
+});
+
+test('a blocking thread reopened after the plugin closed it holds the approval', () => {
+  const closed = (change) => ({ author: 'another', run: 'r1', tag: 'Must fix', open: false, resolved: false, ...change });
+  const pass = (finding) => workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', reviewed: 1, findings: [finding] });
+  const reopened = pass(closed());
+  assert.equal(reopened.work.ACME_AUTO_VERDICT, '0');
+  assert.equal(reopened.outcome.verdict, 'WAITING');
+  assert.equal(reopened.read('post.json'), '');
+  assert.equal(pass(closed({ resolved: true })).outcome.verdict, 'CLEAN');
+  assert.equal(pass(closed({ tag: 'Preferential' })).outcome.verdict, 'CLEAN');
+  const answered = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true), closed()] });
+  assert.equal(answered.work.args[1], '/acme:verify u');
+  assert.equal(workRun('ok', { args: ['7', '--dry-run'], findings: [closed({ resolved: null, open: true })] }).outcome.findings, 1);
 });
 
 test('a pass withheld on a small tier is approved by the runner on the same head', () => {

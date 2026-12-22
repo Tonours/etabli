@@ -134,26 +134,30 @@ function pluginRoot(plugin) {
   return usable.installPath;
 }
 
-/** The marked findings still open on the PR, and the blocking ones somebody wrote by hand. A partial set throws: it is never an empty one. */
+/**
+ * The plugin findings still open on the PR, and every blocking thread left unresolved: one written by hand, or reopened
+ * after the plugin closed it. A partial set throws: it is never an empty one.
+ */
 async function openFindings(root, repo, number, head) {
   const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
   if (head && set.head && set.head !== head) throw new Error("the PR moved while reading findings");
   if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
   const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  return set.findings.filter((f) => isOpen(f) && (f.run || (!f.resolved && isBlocking(f))));
+  return set.findings.map((f) => ({ ...f, verifiable: Boolean(f.run) && isOpen(f) }))
+    .filter((f) => f.verifiable || (f.resolved === false && isBlocking(f)));
 }
 
 const isBy = (finding, login) => String(finding.author).toLowerCase() === login;
 
-/** A requested review always runs: marked findings only select verification, once the author acted on them. */
+/** A requested review always runs: open plugin findings only select verification, once the author acted on them. */
 function workSkill(config, open, autoUser, post) {
-  const marked = open.filter((f) => f.run);
+  const ours = open.filter((f) => f.verifiable);
   const modes = pluginModes(config.plugin);
   const unattended = process.env[modes.unattended] === "1" || process.env.GITHUB_ACTIONS === "true";
   const me = unattended ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null;
-  const acted = marked.some((f) => (me === null || isBy(f, me)) && f.acted_since_last_word === true);
+  const acted = ours.some((f) => (me === null || isBy(f, me)) && f.acted_since_last_word === true);
   // The plugin cannot verify another reviewer's findings unattended.
-  const verifiable = !autoUser || marked.every((f) => isBy(f, autoUser));
+  const verifiable = !autoUser || ours.every((f) => isBy(f, autoUser));
   if (!post || !acted || !verifiable) return config.review;
   if (unattended && process.env[modes.unattended] !== "1") throw new Error(`CI verification requires ${modes.unattended}=1`);
   return config.verify;
