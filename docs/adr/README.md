@@ -70,3 +70,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0066](0066-add-non-blocking-d1-loop-nudge-and-enforce-sota-hybrid-parent.md) — Add non-blocking d1-2b loop nudge and enforce SOTA hybrid parent [accepted]
 - [0067](0067-add-qwen4-run-verify-retry-wrapper-and-entrypoint-holdout-rules.md) — Add qwen4-run fail-closed verify-retry wrapper and entrypoint holdout rules [accepted]
 - [0068](0068-auto-route-qwen-hybrid-workflows-to-sota-parents.md) — Auto-route Qwen hybrid workflows to SOTA parents on explicit hybrid keywords [accepted]
+- [0069](0069-move-claude-agents-and-routes-to-5-6.md) — Move the Claude agents and shared Claude routes to 5.6 [accepted]

@@ -1,7 +1,7 @@
 ---
 name: scout
 description: "Maps one bounded, unfamiliar code area before planning and returns sourced facts and unknowns. Use when exploration would flood the parent context; never designs or edits the change."
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 maxTurns: 24
 color: blue

@@ -58,6 +58,11 @@ diff alone and never reads `PLAN.md`; the `/adversary` skill attacks plans). The
 and pick a domain skill themselves; no hook suggests one (ADR-0014). Skill
 `allowed-tools` entries are pre-approvals, not a sandbox.
 
+The agents pin Opus 5.6 and Sonnet 5.6 (ADR-0069), which need Claude Code
+2.1.354 or newer. Check `claude --version` on a host before its checkout moves:
+the agent files are symlinks, so the new pins are live as soon as it does.
+`scripts/deploy-hosts` moves the checkout and does not check this version.
+
 ## Skill governance
 
 `settings.skill-overrides.json` holds the skill map. Every repo and vendored

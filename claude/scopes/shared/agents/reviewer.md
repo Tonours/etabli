@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: "Reviews a bounded diff in fresh read-only context; the parent names Axis: Logic, Spec or Threat. Use for correctness, regression, safety, plan-drift, convention/pattern fit, and validation findings that need concrete file:line evidence."
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 maxTurns: 40
 color: red

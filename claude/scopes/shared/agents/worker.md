@@ -1,7 +1,7 @@
 ---
 name: worker
 description: "Implements one bounded step from a READY PLAN.md: writes, runs the narrowest check, reports, then stops. Use when isolating its file reads and tool output saves parent context; not for planning or review."
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 maxTurns: 40
 color: green
