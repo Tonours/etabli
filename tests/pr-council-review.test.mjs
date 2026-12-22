@@ -254,7 +254,7 @@ console.log(JSON.stringify(set));
   // The plugin's own rules: its isOpen reads its verdicts and ignores what GitHub says of the thread.
   writeFileSync(join(plugin, 'lib', 'index.mjs'), `export const RUNS_REPO = 'acme/records', RUNS_LABEL = 'records';
 export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(['Preferential', 'Code style'].includes(f.tag) && !f.answered);\n`);
-  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ author: 'author', findings }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
   if (fleet) {
     env.FLEET_SESSION_ID = 'fixture';
     if (fleet !== 'legacy') args = [...args, '--fleet-head', fleet === 'stale' ? f.BASE : f.HEAD];
@@ -420,12 +420,16 @@ test('only a ruling by someone else than the PR author, not reopened since, sett
     'reopened by a verification, its thread left resolved': ruled('reopened', { resolved: true, resolved_by: 'reviewer' }),
     'thread reopened by hand after the ruling': ruled('closed', { resolved: false, resolved_by: null }),
     'closed by the PR author alone': { ...ruled('closed', { resolved_by: 'author' }), judged_verdict: null, ruled_by_author: true },
+    'found and resolved by the PR author, reopened by another': { author: 'author', ...ruled('reopened', { resolved: true, resolved_by: 'author' }) },
+    'found by the PR author, still open': { author: 'author' },
     'a person tagged it without a plugin run': { run: null },
     'the same, resolved by the PR author': { run: null, resolved: true, resolved_by: 'author' },
   })) changes(auto('pass', { findings: [open(false, { ...by, ...change })] }), 1, name);
   for (const [name, change] of Object.entries({
     'ruled by another member, its thread resolved by the PR author': ruled('closed', { resolved_by: 'author' }),
     'resolved by the person who tagged it': { run: null, resolved: true, resolved_by: 'another' },
+    'found and closed by the PR author': { author: 'author', ...ruled('closed', { judged_verdict: null, resolved: null, resolved_by: null }) },
+    'found, reopened then resolved by the PR author': { author: 'author', ...ruled('reopened', { judged_verdict: null, resolved: true, resolved_by: 'author' }) },
     'resolved by the bot that posted it': { author: 'helper[bot]', resolved: true, resolved_by: 'helper' },
   })) approved(auto('pass', { findings: [open(false, { ...by, ...change })] }), name);
   changes(auto('ok', { findings: [open(true, { after: ruled('reopened', { resolved: true, resolved_by: 'reviewer' }) })] }), 1);

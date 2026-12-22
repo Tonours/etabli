@@ -146,13 +146,14 @@ function isBlocking({ run: posted, tag }) {
 }
 
 /**
- * Whether someone entitled to settled this finding, with nothing reopening it since. The PR author never is:
- * `judged_verdict` leaves their rulings out, and a thread they resolved counts for nothing.
+ * Whether someone entitled to settled this finding, with nothing reopening it since. The PR author settles only what
+ * they found themselves: `judged_verdict` leaves their rulings out, and their resolving another's thread counts for nothing.
  */
-function isSettled(finding, me) {
-  if (finding.verdict === "reopened") return false;
+function isSettled(finding, me, author) {
+  const ruling = finding.judged_verdict ?? (isBy(finding, author) ? finding.verdict : null);
+  if (finding.judged_verdict === "reopened") return false;
   // A ruling resolves its thread. One open again was reopened by hand.
-  if (["closed", "accepted"].includes(finding.judged_verdict)) return finding.resolved !== false;
+  if (["closed", "accepted"].includes(ruling)) return finding.resolved !== false;
   return finding.resolved === true && Boolean(finding.resolved_by) && (isBy(finding, finding.resolved_by) || bare(finding.resolved_by) === me);
 }
 
@@ -165,7 +166,7 @@ async function openFindings(root, repo, number, head, me) {
   if (head && set.head && set.head !== head) throw new Error("the PR moved while reading findings");
   if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
   const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  return set.findings.filter((f) => !isSettled(f, me)).map((f) => ({ ...f, verifiable: Boolean(f.run) && isOpen(f) }));
+  return set.findings.filter((f) => !isSettled(f, me, set.author)).map((f) => ({ ...f, verifiable: Boolean(f.run) && isOpen(f) }));
 }
 
 /**
