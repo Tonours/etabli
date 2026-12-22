@@ -30,7 +30,7 @@ Dry runs, self reviews and CI stay outside automatic mode. A fork requires `<PLU
 The last stdout line is JSON. Read it together with the exit status and report the PR, head, findings, denied calls and review link.
 
 - `CLEAN` (0): the head was approved, or the built-in review has no finding. When posted, the approval rests on this review alone, which misses real defects.
-- `FINDINGS` (1): the runner requested changes on a work PR, `findings` counting the blocking ones open, or the built-in review found issues. In the benchmark up to one built-in finding in ten was wrong, and more on some PRs. Check each against the code before changing anything. Fleet passes `--fleet-head <sha>` and owns the report.
+- `FINDINGS` (1): the runner requested changes on a work PR, `findings` counting the blocking ones open, or else the regressions its verification found, or the built-in review found issues. In the benchmark up to one built-in finding in ten was wrong, and more on some PRs. Check each against the code before changing anything. Fleet passes `--fleet-head <sha>` and owns the report.
 - `HANDOFF` (5): work repositories only. Run `command` in this conversation as described above, then report its outcome.
 - `INCOMPLETE` (4): no verdict, with the cause in `error`. When `review_url` starts with `unknown`, the write may have succeeded: check the PR and never repeat it automatically.
 

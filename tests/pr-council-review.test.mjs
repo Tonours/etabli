@@ -32,11 +32,6 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   if (own.length && SCENE === 'pass-beside') own.push({ ...own[0], id: 43, body: 'LGTM', html_url: 'https://example.test/other' });
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
-else if (args[1] === 'graphql') {
-  const { FINDING_SET } = process.env;
-  const by = Object.fromEntries(JSON.parse(FINDING_SET).findings.filter((f) => f.resolvedBy).map((f) => [f.thread_id, f.resolvedBy]));
-  console.log(JSON.stringify({ data: { nodes: args.filter((a) => a.startsWith('ids[]=')).map((a) => a.slice(6)).map((id) => ({ id, resolvedBy: by[id] ? { login: by[id] } : null })) } }));
-}
 else if (args[0] === 'issue') console.log(args.includes('acme/records') && args.includes('records') ? '[{"number":3}]' : '[]');
 else if (args[1]?.startsWith('repos/acme/records/issues/3/comments?since=')) {
   const { RECORD, RECORD_BY } = process.env;
@@ -235,7 +230,7 @@ test('denied calls are counted and shown', () => {
 });
 
 // The marker a finished verification closes with.
-const CLOSING = { kind: 'verification-run', run: '7-STAMP-reviewer', pr: 7, repo: 'org/repo', sha: 'SHA', reviewed: 1, verdicts: { closed: 1, reopened: 0, accepted: 0, declined: 0 }, regressions: 0 };
+const CLOSING = { kind: 'verification-run', run: '7-STAMP-reviewer-verify', pr: 7, repo: 'org/repo', sha: 'SHA', reviewed: 1, verdicts: { closed: 1, reopened: 0, accepted: 0, declined: 0 }, regressions: 0 };
 const closing = (marker) => `<!-- acme:v1 ${JSON.stringify(marker)} -->`;
 
 const WORK = { plugin: 'acme', review: 'validate', verify: 'verify', env: { ACME_AUTO: '1' }, fork_env: { ACME_NO_EXEC: '1' } };
@@ -259,8 +254,6 @@ console.log(JSON.stringify(set));
   // The plugin's own rules: its isOpen reads its verdicts and ignores what GitHub says of the thread.
   writeFileSync(join(plugin, 'lib', 'index.mjs'), `export const RUNS_REPO = 'acme/records', RUNS_LABEL = 'records';
 export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(['Preferential', 'Code style'].includes(f.tag) && !f.answered);\n`);
-  writeFileSync(join(plugin, 'lib', 'lens-register.mjs'), `export const lensKeysFor = () => ${JSON.stringify(Object.keys(SMALL.lenses))};
-export const LENS_GRAMMAR = ${JSON.stringify(GRAMMAR)};\n`);
   const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
   if (fleet) {
     env.FLEET_SESSION_ID = 'fixture';
@@ -273,7 +266,12 @@ export const LENS_GRAMMAR = ${JSON.stringify(GRAMMAR)};\n`);
     work: f.read('work.log') && JSON.parse(f.read('work.log')) };
 }
 
-const open = (acted, change = {}) => ({ author: 'Reviewer', run: 'r1', tag: 'Must fix', verdict: null, answered: Boolean(acted), resolved: false, thread_id: 't1', acted_since_last_word: acted, ...change });
+const open = (acted, change = {}) => ({ author: 'Reviewer', run: 'r1', tag: 'Must fix', verdict: null, judged_verdict: null, answered: Boolean(acted), resolved: false, resolved_by: null, thread_id: 't1', acted_since_last_word: acted, ...change });
+
+// The plugin resolves the thread of the finding it closes, as the account that verified it.
+const ruled = (verdict, change = {}) => ({ verdict, judged_verdict: verdict, acted_since_last_word: false, resolved: verdict !== 'reopened', resolved_by: verdict === 'reopened' ? null : 'reviewer', ...change });
+const FIXED = { after: ruled('closed') };
+const STILL = { after: ruled('reopened') };
 
 const AUTO = { ...WORK, env: { ACME_UNATTENDED: '1', ACME_AUTO_VERDICT: '1' } };
 
@@ -291,9 +289,6 @@ test('Fleet requires the requested head and never replays a saved payload', () =
 
 const SMALL = { tier: 'small', security: 'clean', by_tag: { 'must-fix': 0, 'should-fix': 0, preferential: 0, 'violates-conventions': 0, 'code-style': 0 },
   lenses: { linear: 'ran', conventions: 'ran', adrs: 'ran', ecosystem: 'ran', correctness: 'inline', maintainability: 'inline' } };
-const GRAMMAR = { linear: ['ran', 'absent', 'ambiguous', 'unreachable'], conventions: ['ran', 'absent', 'narrowed', 'pending'], adrs: ['ran', 'absent'],
-  ecosystem: ['ran', 'absent', 'narrowed', 'pending'], correctness: ['ran', 'inline', 'pending'], maintainability: ['ran', 'inline', 'narrowed', 'pending'] };
-const FINISHED = Object.fromEntries(Object.entries(GRAMMAR).map(([lens, states]) => [lens, states.filter((state) => state !== 'pending')]));
 
 function passBody(marker = SMALL) {
   const run = '7-STAMP-reviewer';
@@ -359,12 +354,10 @@ test('every blocking finding still open requests changes, whoever posted it and 
 });
 
 test('preferences left open, settled findings and unmarked comments do not hold an approval', () => {
-  approved(auto('pass', { findings: [posted('Preferential', { answered: true }), open(false, { tag: 'Code style' }), open(false, { verdict: 'closed' }), open(false, { run: null })] }));
+  approved(auto('pass', { findings: [posted('Preferential', { answered: true }), open(false, { tag: 'Code style' }), open(false, ruled('closed')), open(false, ruled('accepted', { thread_id: null, resolved: null, resolved_by: null })), open(false, { run: null, tag: null }), open(false, { run: null, tag: 'Preferential' })] }));
   approved(auto('pass-beside'));
 });
 
-const FIXED = { after: { verdict: 'closed', acted_since_last_word: false } };
-const STILL = { after: { verdict: 'reopened', acted_since_last_word: false } };
 
 test('findings the author acted on, or of unknown activity, are verified, then judged on what stays open', () => {
   for (const acted of [true, null]) {
@@ -381,8 +374,8 @@ test('findings the author acted on, or of unknown activity, are verified, then j
 test('only the end marker of this verification, on this head, proves that it finished', () => {
   const findings = [open(true, FIXED)];
   approved(auto('ok', { findings, record: null, reported: CLOSING }));
-  approved(auto('ok', { findings, record: { ...CLOSING, run: '7-STAMP-Reviewer-verify' } }));
-  for (const change of [{ sha: 'b'.repeat(40) }, { repo: 'org/other' }, { pr: 8 }, { kind: 'run' }, { run: '7-20200101000000-reviewer' }, { run: '7-STAMP-another' }, { run: '8-STAMP-reviewer' },
+  approved(auto('ok', { findings, record: { ...CLOSING, run: '7-STAMP-Reviewer-verify', sha: 'SHA' } }));
+  for (const change of [{ sha: 'b'.repeat(40) }, { repo: 'org/other' }, { pr: 8 }, { kind: 'run' }, { run: '7-20200101000000-reviewer-verify' }, { run: '7-STAMP-another-verify' }, { run: '8-STAMP-reviewer-verify' }, { run: '7-STAMP-reviewer' },
     { regressions: undefined }, { reviewed: 2 }, { stopped: 'timeout' }]) {
     const marker = { ...CLOSING, ...change };
     for (const opts of [{ record: marker }, { record: null, reported: marker }]) {
@@ -415,10 +408,33 @@ test('a preference never selects a verification nor holds a verdict', () => {
 });
 
 test('a thread its reviewer or this account resolved is settled, one the PR author resolved is not', () => {
-  const resolved = (author, resolvedBy) => [open(false, { author, resolved: true, resolvedBy })];
+  const resolved = (author, resolvedBy) => [open(false, { author, resolved: true, resolved_by: resolvedBy })];
   for (const [author, by] of [['Reviewer', 'reviewer'], ['another', 'Another'], ['another', 'reviewer']]) approved(auto('pass', { findings: resolved(author, by) }), `${author} ${by}`);
   for (const [author, by] of [['Reviewer', 'author'], ['another', 'author'], ['another', 'third'], ['another', null]]) changes(auto('pass', { findings: resolved(author, by) }), 1, `${author} ${by}`);
-  approved(auto('pass', { findings: [...resolved('another', 'another'), open(true, { ...FIXED, resolved: true, resolvedBy: 'reviewer', thread_id: 't2' })] }));
+  approved(auto('pass', { findings: [...resolved('another', 'another'), open(true, { ...FIXED, thread_id: 't2' })] }));
+});
+
+test('only a ruling by someone else than the PR author, not reopened since, settles a finding', () => {
+  const by = { author: 'another' };
+  for (const [name, change] of Object.entries({
+    'reopened by a verification, its thread left resolved': ruled('reopened', { resolved: true, resolved_by: 'reviewer' }),
+    'thread reopened by hand after the ruling': ruled('closed', { resolved: false, resolved_by: null }),
+    'closed by the PR author alone': { ...ruled('closed', { resolved_by: 'author' }), judged_verdict: null, ruled_by_author: true },
+    'a person tagged it without a plugin run': { run: null },
+    'the same, resolved by the PR author': { run: null, resolved: true, resolved_by: 'author' },
+  })) changes(auto('pass', { findings: [open(false, { ...by, ...change })] }), 1, name);
+  for (const [name, change] of Object.entries({
+    'ruled by another member, its thread resolved by the PR author': ruled('closed', { resolved_by: 'author' }),
+    'resolved by the person who tagged it': { run: null, resolved: true, resolved_by: 'another' },
+    'resolved by the bot that posted it': { author: 'helper[bot]', resolved: true, resolved_by: 'helper' },
+  })) approved(auto('pass', { findings: [open(false, { ...by, ...change })] }), name);
+  changes(auto('ok', { findings: [open(true, { after: ruled('reopened', { resolved: true, resolved_by: 'reviewer' }) })] }), 1);
+  // The verification rules on neither of them, so a new review reads the head instead.
+  for (const change of [{ run: null }, ruled('closed', { resolved: false, acted_since_last_word: true })]) {
+    const r = auto('pass', { findings: [open(true, change)] });
+    assert.equal(r.work.args[1], '/acme:validate u');
+    changes(r, 1);
+  }
 });
 
 test('nothing is posted without a finished review of this head by this run', () => {
@@ -446,16 +462,16 @@ test('a pass with gaps is approved, but never without correctness, with a runnin
   const head = 'a'.repeat(40);
   const approve = (change = {}, { state = 'COMMENTED', skill = 'validate', number = '7', body = (text) => text } = {}) => {
     const text = passBody({ ...SMALL, ...change }).replaceAll('STAMP', '20261222143618').replaceAll('SHA', head);
-    return passApproval({ state, body: body(text) }, { number, head, skill, lenses: FINISHED }) !== null;
+    return passApproval({ state, body: body(text) }, { number, head, skill }) !== null;
   };
   const lenses = (change) => ({ lenses: { ...SMALL.lenses, ...change } });
   const tags = (change) => ({ by_tag: { ...SMALL.by_tag, ...change } });
   for (const change of [{}, { tier: 'full' }, { ...lenses({ linear: 'absent', correctness: 'ran' }), ...tags({ preferential: 1 }) },
-    lenses({ linear: 'ambiguous' }), lenses({ linear: 'unreachable' }), lenses({ conventions: 'absent' }), lenses({ ecosystem: 'narrowed' })]) assert.ok(approve(change), JSON.stringify(change));
+    lenses({ linear: 'ambiguous' }), lenses({ linear: 'unreachable' }), lenses({ conventions: 'absent' }), lenses({ ecosystem: 'narrowed' }), lenses({ tests: 'ran' }), lenses({ adrs: undefined })]) assert.ok(approve(change), JSON.stringify(change));
   for (const change of [
     { security: 'ticketed' }, { security: 'pending' }, { security: undefined }, { sha: 'b'.repeat(40) }, { run: 'other' }, { lenses: undefined }, { by_tag: undefined },
-    lenses({ correctness: 'absent' }), lenses({ correctness: 'pending' }), lenses({ correctness: undefined }), lenses({ adrs: 'pending' }), lenses({ adrs: 'other' }), lenses({ adrs: undefined }),
-    lenses({ correctness: 'ambiguous' }), lenses({ ecosystem: 'unreachable' }), { kind: 'finding' },
+    lenses({ correctness: 'absent' }), lenses({ correctness: 'pending' }), lenses({ correctness: undefined }), lenses({ adrs: 'pending' }), lenses({ tests: 'pending' }),
+    lenses({ correctness: 'ambiguous' }), { kind: 'finding' },
     tags({ 'must-fix': 1 }), tags({ 'should-fix': 1 }), tags({ 'violates-conventions': 1 }),
   ]) assert.equal(approve(change), false, JSON.stringify(change));
   assert.equal(approve({}, { state: 'APPROVED' }), false);

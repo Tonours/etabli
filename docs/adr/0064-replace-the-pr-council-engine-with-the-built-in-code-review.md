@@ -56,6 +56,6 @@ The runner never refuses a requested review because the head was reviewed or fin
 Accepted risks:
 
 - An approval can rest on a review with gaps: correctness read inline, a missing, ambiguous or unreachable ticket, a narrowed or absent lens. The approval names them. Correctness not read at all, a lens still running and an unsettled security finding still withhold it.
-- Another reviewer's blocking finding holds the approval until that reviewer closes it or resolves its thread, even when the author fixed it: this account cannot verify it unattended. This account may resolve the thread too. The PR author resolving it settles nothing.
+- Another reviewer's blocking finding holds the approval, even when the author fixed it: this account cannot verify it unattended. Someone else than the PR author has to rule it closed, or its reviewer or this account resolves the thread. The PR author closing or resolving it settles nothing, and a thread reopened since holds again.
 
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.

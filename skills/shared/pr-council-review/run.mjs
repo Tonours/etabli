@@ -134,36 +134,38 @@ function pluginRoot(plugin) {
   return usable.installPath;
 }
 
-const isBy = (finding, login) => String(finding.author).toLowerCase() === login;
+// GraphQL names a bot without the suffix REST gives it.
+const bare = (login) => String(login ?? "").toLowerCase().replace(/\[bot\]$/, "");
+const isBy = (finding, login) => bare(finding.author) === bare(login);
 
-/** Who resolved each of these threads. The plugin says that a thread is resolved, not by whom. */
-function resolvers(threads) {
-  const found = new Map();
-  for (let i = 0; i < threads.length; i += 100) {
-    const ids = threads.slice(i, i + 100).flatMap((id) => ["-f", `ids[]=${id}`]);
-    const query = "query=query($ids:[ID!]!){nodes(ids:$ids){... on PullRequestReviewThread{id resolvedBy{login}}}}";
-    for (const node of JSON.parse(gh(["api", "graphql", "-f", query, ...ids])).data.nodes) {
-      if (node?.resolvedBy) found.set(node.id, node.resolvedBy.login.toLowerCase());
-    }
-  }
-  return found;
+const BLOCKING = ["must-fix", "should-fix", "violates-conventions"];
+/** A plugin finding whose tag cannot be read blocks: its severity is unknown. A person's comment blocks once tagged so. */
+function isBlocking({ run: posted, tag }) {
+  const key = String(tag).toLowerCase().replaceAll(" ", "-");
+  return posted ? !["preferential", "code-style"].includes(key) : BLOCKING.includes(key);
 }
 
 /**
- * The plugin findings still open on the PR. A partial set throws: it is never an empty one.
- * A thread its reviewer, or this account, resolved on GitHub is settled. The PR author resolving it settles nothing.
+ * Whether someone entitled to settled this finding, with nothing reopening it since. The PR author never is:
+ * `judged_verdict` leaves their rulings out, and a thread they resolved counts for nothing.
+ */
+function isSettled(finding, me) {
+  if (finding.verdict === "reopened") return false;
+  // A ruling resolves its thread. One open again was reopened by hand.
+  if (["closed", "accepted"].includes(finding.judged_verdict)) return finding.resolved !== false;
+  return finding.resolved === true && Boolean(finding.resolved_by) && (isBy(finding, finding.resolved_by) || bare(finding.resolved_by) === me);
+}
+
+/**
+ * The findings still open on the PR. A partial set throws: it is never an empty one.
+ * `verifiable` marks those a verification rules on: the plugin's own, still open to it.
  */
 async function openFindings(root, repo, number, head, me) {
   const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
   if (head && set.head && set.head !== head) throw new Error("the PR moved while reading findings");
   if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
   const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  const open = set.findings.filter((f) => f.run && isOpen(f));
-  const resolvedBy = resolvers([...new Set(open.filter((f) => f.resolved === true && f.thread_id).map((f) => f.thread_id))]);
-  return open.filter((f) => {
-    const login = f.resolved === true ? resolvedBy.get(f.thread_id) : undefined;
-    return !login || (login !== me && !isBy(f, login));
-  });
+  return set.findings.filter((f) => !isSettled(f, me)).map((f) => ({ ...f, verifiable: Boolean(f.run) && isOpen(f) }));
 }
 
 /**
@@ -175,7 +177,7 @@ function workSkill(config, open, autoUser, post) {
   const modes = pluginModes(config.plugin);
   const unattended = process.env[modes.unattended] === "1" || process.env.GITHUB_ACTIONS === "true";
   const me = autoUser ?? (unattended ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null);
-  const mine = me === null ? open : open.filter((f) => isBy(f, me));
+  const mine = open.filter((f) => f.verifiable && (me === null || isBy(f, me)));
   if (!post || !mine.some((f) => (autoUser ? isBlocking(f) && awaitsVerification(f) : f.acted_since_last_word === true))) return config.review;
   if (!autoUser && unattended && process.env[modes.unattended] !== "1") throw new Error(`CI verification requires ${modes.unattended}=1`);
   return config.verify;
@@ -201,10 +203,10 @@ function markers(text) {
   });
 }
 
-/** Whether this account started that plugin run on this PR between the two stamps. */
-function isThisRun(run, { number, me, started, ended }) {
-  const [, pr, at, actor] = /^(\d+)-(\d{14})-(.+?)(?:-verify)?$/.exec(run ?? "") ?? [];
-  return pr === String(number) && at >= started && at <= ended && actor.toLowerCase() === me;
+/** Whether this account started that plugin run on this PR between the two stamps. A verification signs `<login>-verify`. */
+function isThisRun(run, { number, me, started, ended }, suffix = "") {
+  const [, pr, at, actor] = /^(\d+)-(\d{14})-(.+)$/.exec(run ?? "") ?? [];
+  return pr === String(number) && at >= started && at <= ended && actor.toLowerCase() === me + suffix;
 }
 
 const VERDICTS = ["closed", "reopened", "accepted", "declined"];
@@ -213,7 +215,7 @@ const VERDICTS = ["closed", "reopened", "accepted", "declined"];
  * The plugin files it on its runs issue, or writes it in its report when that fails.
  */
 async function verificationMarker(root, repo, head, report, scope) {
-  const closes = (m) => m.kind === "verification-run" && !m.stopped && isThisRun(m.run, scope) &&
+  const closes = (m) => m.kind === "verification-run" && !m.stopped && isThisRun(m.run, scope, "-verify") &&
     String(m.repo).toLowerCase() === repo.toLowerCase() && String(m.pr) === String(scope.number) && m.sha === head &&
     Number.isInteger(m.regressions) && m.reviewed === VERDICTS.reduce((sum, verdict) => sum + (m.verdicts?.[verdict] ?? 0), 0);
   const reported = markers(report).find(closes);
@@ -228,21 +230,12 @@ async function verificationMarker(root, repo, head, report, scope) {
     .find(closes) ?? null;
 }
 
-const BLOCKING = ["must-fix", "should-fix", "violates-conventions"];
-/** What each lens a run owes today may attest once finished, from the plugin's own register. */
-async function lensStates(root) {
-  const { lensKeysFor, LENS_GRAMMAR } = await import(pathToFileURL(join(root, "scripts/lib/lens-register.mjs")).href);
-  return Object.fromEntries(lensKeysFor(new Date()).map((lens) => [lens, LENS_GRAMMAR[lens].filter((state) => state !== "pending")]));
-}
-
-// A finding whose tag cannot be read blocks: its severity is unknown.
-const isBlocking = ({ tag }) => !["preferential", "code-style"].includes(String(tag).toLowerCase().replaceAll(" ", "-"));
-const awaitsVerification = (finding) => finding.acted_since_last_word !== false;
+const awaitsVerification = (finding) => finding.verifiable && finding.acted_since_last_word !== false;
 /**
  * The approval a passed review run on this head earns, else null. The plugin's pass line names every gap it left,
  * and the owner accepts them all but a missing correctness reading, an unsettled security finding and a lens still running.
  */
-export function passApproval(review, { number, head, skill, lenses }) {
+export function passApproval(review, { number, head, skill }) {
   const [line] = (review.body ?? "").split("\n");
   const pass = /^Passed \/([\w-]+) run ((\d+)-\d{14}-[\w-]+): nothing blocking posted, /.exec(line);
   // The run marker closes the comment, after the markers of its findings.
@@ -251,8 +244,7 @@ export function passApproval(review, { number, head, skill, lenses }) {
   if (!own || review.state !== "COMMENTED") return null;
   const complete = BLOCKING.every((tag) => marker.by_tag?.[tag] === 0) &&
     ["posted", "clean", "not-triggered"].includes(marker.security) &&
-    marker.lenses?.correctness && marker.lenses.correctness !== "absent" &&
-    Object.entries(lenses).every(([lens, states]) => states.includes(marker.lenses[lens]));
+    ["ran", "inline"].includes(marker.lenses?.correctness) && !Object.values(marker.lenses).includes("pending");
   return complete ? { event: "APPROVE", body: line.replace("Passed", "Approved after"), run: marker.run } : null;
 }
 
@@ -301,10 +293,9 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
   outcome.report = result.result.trim().split("\n")[0];
 
   const scope = { number, me, started, ended: stamp() };
-  const lenses = await lensStates(root);
   const passed = reviews()
     .filter((r) => !before.has(r.id) && r.user?.login?.toLowerCase() === me && r.commit_id === outcome.head)
-    .map((r) => passApproval(r, { number, head: outcome.head, skill: outcome.skill, lenses }))
+    .map((r) => passApproval(r, { number, head: outcome.head, skill: outcome.skill }))
     .find((pass) => isThisRun(pass?.run, scope));
   const closing = verifying ? await verificationMarker(root, repo, outcome.head, result.result, scope) : undefined;
   const { event, body, findings } = decide(await openFindings(root, repo, number, outcome.head, me), passed, me, closing);
