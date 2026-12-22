@@ -396,9 +396,15 @@ test('only the end marker of this verification, on this head, proves that it fin
     }
   }
   for (const opts of [{ record: null }, { recordBy: 'another' }]) assert.equal(auto('ok', { findings, ...opts }).post, '');
-  // Stopped before a finding the author fixed, it cannot say that it is open. One nobody touched is.
-  assert.equal(auto('ok', { findings: [open(true, FIXED), open(true)], record: null }).post, '');
-  changes(auto('ok', { findings: [open(true, FIXED), open(false)], record: null }), 1);
+  // Stopped before ruling on anything, it says nothing of this head, whatever else is open.
+  const timeout = { ...CLOSING, stopped: 'timeout', reviewed: 0, verdicts: { closed: 0, reopened: 0, accepted: 0, declined: 0 } };
+  for (const opts of [{ record: null }, { record: timeout }, { record: null, reported: timeout }]) {
+    for (const other of [open(true), open(false), posted('Must fix')]) {
+      const r = auto('ok', { findings: [open(true, FIXED), other], ...opts });
+      assert.equal(r.status, 4);
+      assert.equal(r.post, '');
+    }
+  }
   changes(auto('ok', { findings: [open(true, FIXED), open(true)] }), 1);
 });
 
@@ -550,7 +556,7 @@ test('findings kept on a ticket request changes while the pointer to them is ope
     assert.equal(r.post.body, 'Changes requested: the feedback kept on the ticket is still open.');
   }
   assert.equal(auto('pass', { pointers: [pointer], findings: [open(false)] }).post.body, 'Changes requested: 1 blocking finding is open, and so is the feedback kept on the ticket.');
-  changes(auto('ok', { pointers: [pointer], findings: [open(true, FIXED)], record: null }), 1, 'even when the verification left no end marker');
+  assert.equal(auto('ok', { pointers: [pointer], findings: [open(true, FIXED)], record: null }).status, 4, 'a verification that did not finish says nothing');
   approved(auto('pass', { pointers: [{ ...pointer, resolved: true }] }));
   approved(auto('ok', { pointers: [{ ...pointer, after: { resolved: true } }], findings: [open(true, FIXED)] }));
 });

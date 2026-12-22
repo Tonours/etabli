@@ -49,7 +49,7 @@ In a work repository the configured plugin runs unattended and only comments. Th
 
 The verdict moved out of the plugin because the plugin counts only what its own run posted. Guards around its approvals were tried first: each one left another way to approve over an older finding, another session's or another reviewer's. One decision on every open finding replaces them. The runner forces the plugin's verdict mode off with `--settings`, since the machine's own settings win over the environment.
 
-A review counts as finished only when it posted something under its own run on this head. A verification counts as finished only with the end marker it files for this account, PR and head. A regression it counted requests changes even when GitHub refused the comment. Preferences neither select a verification nor hold a verdict.
+A review counts as finished only when it posted something under its own run on this head. A verification counts as finished only with the end marker it files for this account, PR and head. Without it nothing is concluded, whatever else is open, unless it reopened a finding: that ruling is its own and requests changes. A regression it counted requests changes even when GitHub refused the comment. Preferences neither select a verification nor hold a verdict.
 
 The runner never refuses a requested review because the head was reviewed or findings are open. It passes `--force` in the first case; the price is a full re-read of a head nobody changed.
 

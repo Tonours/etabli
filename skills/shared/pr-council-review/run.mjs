@@ -307,11 +307,9 @@ function decide({ findings, ticketed }, passed, { me, started, closing, posted }
   // One that stopped before posting read nothing: what was open already is not its answer.
   if (!verifying && !posted) throw new Error("the review did not finish");
   const blocking = findings.filter((f) => f.blocking && !(!verifying && passed && settledByPass(f, me, started)));
-  // Without its marker, a verification may have stopped before a finding the author already fixed. One it reopened or
-  // another one still open blocks whatever it would have said, and so does the ticket.
-  const waits = (f) => isBy(f, me) && awaitsVerification(f) && !ruledBy(f, me, started);
-  const unread = verifying && !closing && !ticketed && blocking.every(waits);
-  if (unread) throw new Error("the verification did not finish");
+  // Without its marker, a verification may have stopped anywhere: only a finding it reopened itself is its answer.
+  const reopened = blocking.some((f) => isBy(f, me) && ruledBy(f, me, started));
+  if (verifying && !closing && !reopened) throw new Error("the verification did not finish");
   if (blocking.length > 0) {
     const others = blocking.filter((f) => !isBy(f, me)).length;
     const count = blocking.length === 1 ? "1 blocking finding is open" : `${blocking.length} blocking findings are open`;
