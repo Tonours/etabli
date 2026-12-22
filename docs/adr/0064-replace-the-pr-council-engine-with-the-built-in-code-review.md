@@ -45,6 +45,17 @@ Limits: one repository, and both judges are Claude models. These times are means
 
 ## 2026-12-22 follow-up: work repositories get automatic verdicts
 
-In a work repository, the configured plugin now runs unattended and posts its own approval or change request, which the runner confirms on GitHub for the exact head. When the plugin passes with nothing blocking but withholds its approval, the runner approves that head for two gaps only: correctness read inline on a small tier, and no linked ticket. The owner accepts the risk of a missed defect there, because these pull requests otherwise wait for an approval nobody questions. Any other gap still waits for a person.
+In a work repository the configured plugin runs unattended and only comments. The runner then posts the one verdict on the exact head: changes requested while a blocking finding is open on the PR, whoever posted it, or feedback kept on a ticket is, else approved. The plugin's own exports say what blocks. A run that proves neither ends `INCOMPLETE`: no verdict is confirmed. The owner wants a requested review to end reviewed with changes or approved, with nobody to finish it by hand.
+
+The verdict moved out of the plugin because the plugin counts only what its own run posted. Guards around its approvals were tried first: each one left another way to approve over an older finding, another session's or another reviewer's. One decision on every open finding replaces them. The runner forces the plugin's verdict mode off with `--settings`, since the machine's own settings win over the environment.
+
+A review counts as finished only when it posted something under its own run on this head. A verification counts as finished only with the end marker it files for this account, PR and head. Without it nothing is concluded, whatever else is open, unless it reopened a finding: that ruling is its own and requests changes. A regression it counted requests changes even when GitHub refused the comment. Preferences neither select a verification nor hold a verdict.
+
+The runner never refuses a requested review because the head was reviewed or findings are open. It passes `--force` in the first case; the price is a full re-read of a head nobody changed.
+
+Accepted risks:
+
+- An approval can rest on a review with gaps: correctness read inline, a missing, ambiguous or unreachable ticket, a narrowed or absent lens. The approval names them. Correctness not read at all, a lens still running and an unsettled security finding still withhold it.
+- Another reviewer's blocking finding holds the approval, even when the author fixed it: this account cannot verify it unattended. Someone else than the PR author has to rule it closed, or its reviewer or this account resolves the thread. The PR author closing or resolving it settles nothing, except on what they found reviewing their own PR, and a thread reopened since holds again. This account's own finding, closed by the PR author, is settled by the next review that passes: the plugin raises a closed defect again when it is still there. It has to be closed before that review starts. GitHub does not date a resolution, so a finding of this account that anyone reopened stays open until a verification closes it, even with its thread resolved. Once the PR author closes it, the next passing review settles it. The runner never resolves nor reopens a thread: it cannot tell one its verification failed to resolve from one a person reopened meanwhile. Left open, it holds the next request until someone resolves it. The same goes for a bot's High or Critical comment.
 
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.
