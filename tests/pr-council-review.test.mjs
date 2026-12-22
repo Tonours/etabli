@@ -32,6 +32,7 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   if (own.length && SCENE === 'pass-beside') own.push({ ...own[0], id: 43, body: 'LGTM', html_url: 'https://example.test/other' });
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
+else if (args[1] === 'graphql') { if (process.env.UNRESOLVE === 'refused') process.exit(1); console.log('{}'); }
 else if (args[0] === 'issue') console.log(args.includes('acme/records') && args.includes('records') ? '[{"number":3}]' : '[]');
 else if (args[1]?.startsWith('repos/acme/records/issues/3/comments?since=')) {
   const { RECORD, RECORD_BY } = process.env;
@@ -235,7 +236,7 @@ const closing = (marker) => `<!-- acme:v1 ${JSON.stringify(marker)} -->`;
 
 const WORK = { plugin: 'acme', review: 'validate', verify: 'verify', env: { ACME_AUTO: '1' }, fork_env: { ACME_NO_EXEC: '1' } };
 
-function workRun(scene, { fleet = false, findings = [], pointers = [], state = '', unattended = false, ci = false, reviewed = 0, marker, record = CLOSING, recordBy = 'reviewer', reported = '', args = ['7'], config = WORK } = {}) {
+function workRun(scene, { fleet = false, findings = [], pointers = [], state = '', unattended = false, ci = false, reviewed = 0, marker, record = CLOSING, recordBy = 'reviewer', reported = '', args = ['7'], config = WORK, env: extra = {} } = {}) {
   const f = fixture(scene, json([]));
   writeFileSync(f.env.ETABLI_WORK_ORGS_FILE, '# work\nOrg\n');
   if (config) writeFileSync(f.env.PR_REVIEW_WORK_CONFIG, JSON.stringify(config));
@@ -258,7 +259,7 @@ console.log(JSON.stringify(set));
   writeFileSync(join(plugin, 'lib', 'index.mjs'), `export const RUNS_REPO = 'acme/records', RUNS_LABEL = 'records', PREFERENCES = ['Preferential', 'Code style'];
 export const atOrAboveFloor = (f) => ['Must fix', 'Should fix', 'Violates conventions'].includes(f.tag) || (!f.tag && f.author.endsWith('[bot]') && /^[^\\p{L}\\n]*(critical|high)\\b/iu.test(f.body));
 export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(PREFERENCES.includes(f.tag) && !f.answered);\n`);
-  const env = { ...f.env, FINDING_SET: JSON.stringify({ author: 'author', findings, ticket_pointers: pointers }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ author: 'author', findings, ticket_pointers: pointers }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '', ...extra };
   if (fleet) {
     env.FLEET_SESSION_ID = 'fixture';
     if (fleet !== 'legacy') args = [...args, '--fleet-head', fleet === 'stale' ? f.BASE : f.HEAD];
@@ -444,13 +445,44 @@ test('only a ruling by someone else than the PR author, not reopened since, sett
     'closed by another member, then by the PR author': ruled('closed', { by: 'author', judged_verdict: 'closed', resolved_by: 'reviewer' }),
     'resolved by the bot that posted it': { author: 'helper[bot]', resolved: true, resolved_by: 'helper' },
   })) approved(auto('pass', { findings: [open(false, { ...by, ...change })] }), name);
-  changes(auto('ok', { findings: [open(true, { after: ruled('reopened', { at: DURING, resolved: true, resolved_by: 'reviewer' }) })] }), 1, 'its thread left resolved by the same run');
   // The verification rules on neither of them, so a new review reads the head instead.
   for (const change of [{ run: null }, ruled('closed', { resolved: false, acted_since_last_word: true })]) {
     const r = auto('pass', { findings: [open(true, change)] });
     assert.equal(r.work.args[1], '/acme:validate u');
     changes(r, 1);
   }
+});
+
+test('a thread left resolved by the run that reopened its finding is opened again', () => {
+  const left = (change = {}) => ruled('reopened', { at: DURING, resolved: true, resolved_by: 'reviewer', ...change });
+  const reopened = (r) => r.read('gh.log').split('\n').filter((line) => /unresolveReviewThread.* -f thread=/.test(line)).map((line) => line.split('thread=').at(-1));
+  for (const env of [{}, { UNRESOLVE: 'refused' }]) {
+    const r = auto('ok', { env, findings: [open(true, { thread_id: 't9', after: left() }), open(true, { ...FIXED, thread_id: 't2' }), open(true, { thread_id: 't3', after: ruled('reopened', { at: DURING }) })] });
+    changes(r, 2, JSON.stringify(env));
+    assert.deepEqual(reopened(r), ['t9']);
+  }
+  // Resolved by hand after an earlier verification, or written in a review body.
+  const settled = auto('pass', { findings: [open(false, left({ at: '2020-01-01T00:00:00Z' }))] });
+  approved(settled);
+  assert.deepEqual(reopened(settled), []);
+  const inBody = auto('ok', { findings: [open(true, { thread_id: null, resolved: null, after: ruled('reopened', { at: DURING, resolved: null, resolved_by: null }) })] });
+  changes(inBody, 1);
+  assert.deepEqual(reopened(inBody), []);
+});
+
+test('a finding of this account that the PR author closed waits for a review that passes', () => {
+  const closed = (change = {}) => open(false, { ...ruled('closed', { by: 'author' }), ...change });
+  const inBody = { thread_id: null, resolved: null, resolved_by: null };
+  for (const change of [{}, inBody]) {
+    const r = auto('pass', { findings: [closed(change)] });
+    assert.equal(r.work.args[1], '/acme:validate u');
+    approved(r);
+    changes(auto('findings', { findings: [closed(change)] }), 1);
+    changes(auto('pass', { findings: [closed({ ...change, author: 'another' })] }), 1);
+    changes(auto('ok', { findings: [closed(change), open(true, { ...FIXED, thread_id: 't2' })] }), 1);
+  }
+  changes(auto('pass', { findings: [closed({ resolved: false, resolved_by: null })] }), 1, 'its thread reopened by hand');
+  changes(auto('pass', { findings: [open(false, { ...ruled('accepted', { by: 'author' }) })] }), 1, 'the plugin never raises an accepted one again');
 });
 
 test('a severe comment of a bot holds the approval until the bot or this account settles it', () => {
