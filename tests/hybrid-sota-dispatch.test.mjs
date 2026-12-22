@@ -21,11 +21,14 @@ function makeExec(dir, name, body = "#!/usr/bin/env node\n") {
   return p;
 }
 
+// The host's own ETABLI_* overrides would hide a wrong default.
+const HOST_ENV = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("ETABLI_")));
+
 function runDispatch(args, env = {}, input = undefined) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
     input,
-    env: { ...process.env, ...env },
+    env: { ...HOST_ENV, ...env },
     timeout: 20000,
   });
 }
@@ -66,7 +69,7 @@ describe("hybrid-sota-dispatch", () => {
     }
   });
 
-  test("resolves claude (Opus 5.5 high), codex (GPT-6.3 Astra medium), agy (Gemini Neon high) and enforces read-only flags on review/adversary", () => {
+  test("resolves claude (Opus 5.6 high), codex (GPT-6.3 Astra medium), agy (Gemini Neon high) and enforces read-only flags on review/adversary", () => {
     const tmp = mkdtempSync(join(tmpdir(), "hsd-argv-"));
     try {
       const repo = join(tmp, "repo");
@@ -83,11 +86,11 @@ describe("hybrid-sota-dispatch", () => {
       assert.equal(rClaude.status, 0, rClaude.stderr);
       const jClaude = JSON.parse(rClaude.stdout);
       assert.equal(jClaude.runner, "claude");
-      assert.equal(jClaude.model, "claude-opus-5-5");
+      assert.equal(jClaude.model, "claude-opus-5-6");
       assert.equal(jClaude.effort, "high");
       assert.equal(jClaude.readOnly, false);
       assert.equal(jClaude.usesStdin, true);
-      assert.deepEqual(jClaude.args, ["-p", "--model", "claude-opus-5-5", "--effort", "high"]);
+      assert.deepEqual(jClaude.args, ["-p", "--model", "claude-opus-5-6", "--effort", "high"]);
 
       // review on claude -> read-only (--permission-mode plan) and NO PLAN.md edit prompt!
       const rRevClaude = runDispatch(

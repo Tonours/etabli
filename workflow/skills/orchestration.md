@@ -229,7 +229,7 @@ nudge, wall-clock PGID timeout, and an external `--verify` retry loop that exits
   orchestrator, never the author of cross-file service integration or wiring
   (`Owner: sota`), and never hand-authors `record.json` or `registry.jsonl`.
   On non-work-org repositories, mentioning `qwen`, `qwen4`, `hybrid`, or
-  `hybride` on a SOTA parent (`claude-opus-5-5` `high`, `gpt-6.3-astra`
+  `hybride` on a SOTA parent (`claude-opus-5-6` `high`, `gpt-6.3-astra`
   `medium`, or `gemini-4-neon` `high` per `model-routing.json`
   `sota_parent_pool`) automatically sets `Execution: hybrid` in
   `/plan-implement` and `/plan-loop`. From a local Qwen Pi session,

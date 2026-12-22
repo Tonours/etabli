@@ -131,7 +131,7 @@ import { readFileSync } from "node:fs";
 const p = readFileSync(0, "utf8");
 console.log(JSON.stringify({
   runner: "claude",
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   effort: "high",
   exitCode: 0,
   stdout: "SOTA_OK_BYTES=" + p.length,
@@ -273,7 +273,7 @@ console.log(JSON.stringify({
 			fakeSlow,
 			`#!/usr/bin/env node
 setTimeout(() => {
-  console.log(JSON.stringify({ runner: "claude", model: "claude-opus-5-5", effort: "high", exitCode: 0, stdout: "LATE", stderr: "" }));
+  console.log(JSON.stringify({ runner: "claude", model: "claude-opus-5-6", effort: "high", exitCode: 0, stdout: "LATE", stderr: "" }));
 }, 5000);
 `,
 			"utf8",
