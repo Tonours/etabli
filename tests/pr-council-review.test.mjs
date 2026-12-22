@@ -260,7 +260,7 @@ console.log(JSON.stringify(set));
   writeFileSync(join(plugin, 'lib', 'index.mjs'), `export const RUNS_REPO = 'acme/records', RUNS_LABEL = 'records', PREFERENCES = ['Preferential', 'Code style'];
 export const atOrAboveFloor = (f) => ['Must fix', 'Should fix', 'Violates conventions'].includes(f.tag) || (!f.tag && f.author.endsWith('[bot]') && /^[^\\p{L}\\n]*(critical|high)\\b/iu.test(f.body));
 export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(PREFERENCES.includes(f.tag) && !f.answered);\n`);
-  const env = { ...f.env, FINDING_SET: JSON.stringify({ author: 'author', findings, ticket_pointers: pointers }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '', ...extra };
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ author: 'author', findings, ticket_pointers: pointers }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? `Spec: read.\n${runMarker(marker)}` : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '', ...extra };
   if (fleet) {
     env.FLEET_SESSION_ID = 'fixture';
     if (fleet !== 'legacy') args = [...args, '--fleet-head', fleet === 'stale' ? f.BASE : f.HEAD];
@@ -298,9 +298,11 @@ test('Fleet requires the requested head and never replays a saved payload', () =
 const SMALL = { tier: 'small', security: 'clean', by_tag: { 'must-fix': 0, 'should-fix': 0, preferential: 0, 'violates-conventions': 0, 'code-style': 0 },
   lenses: { linear: 'ran', conventions: 'ran', adrs: 'ran', ecosystem: 'ran', correctness: 'inline', maintainability: 'inline' } };
 
-function passBody(marker = SMALL) {
-  const run = '7-STAMP-reviewer';
-  return `Passed /validate run ${run}: nothing blocking posted, 0 preferential or code style, 0 suppressed below \`all\`. Small tier: correctness was read inline.\n<!-- acme:v1 ${JSON.stringify({ kind: 'run', run, sha: 'SHA', ...marker })} -->`;
+const RUN = '7-STAMP-reviewer';
+const runMarker = (marker = SMALL) => `<!-- acme:v1 ${JSON.stringify({ kind: 'run', run: RUN, sha: 'SHA', ...marker })} -->`;
+
+function passBody(marker) {
+  return `Passed /validate run ${RUN}: nothing blocking posted, 0 preferential or code style, 0 suppressed below \`all\`. Small tier: correctness was read inline.\n${runMarker(marker)}`;
 }
 
 const posted = (tag, change = {}) => open(false, { run: '7-STAMP-reviewer', tag, from: 'run', ...change });
@@ -463,7 +465,14 @@ test('a finding this account reopened stays open until a verification closes it,
     changes(next, 1, `the next request, ${by}`);
     approved(auto('ok', { findings: [open(false, { ...left, ...FIXED })] }), `the next request finds it fixed, ${by}`);
   }
-  approved(auto('pass', { findings: [open(false, ruled('reopened', { by: 'another', resolved: true, resolved_by: 'reviewer' }))] }), 'reopened by a colleague, then resolved by this account');
+  // GitHub dates no resolution: this account's may be older than what someone else wrote.
+  for (const [name, change] of Object.entries({ 'a colleague': { by: 'another' }, 'the PR author': { by: 'author', judged_verdict: 'closed' } })) {
+    const left = ruled('reopened', { ...change, resolved: true, resolved_by: 'reviewer' });
+    const next = auto('ok', { findings: [open(true, { ...left, ...STILL })] });
+    assert.equal(next.work.args[1], '/acme:verify u', name);
+    changes(next, 1, `reopened by ${name}`);
+    approved(auto('ok', { findings: [open(true, { ...left, ...FIXED })] }), `reopened by ${name}, then verified`);
+  }
   // One nobody touched since keeps its verdict and gets a review.
   const untouched = auto('pass', { findings: [open(false, ruled('reopened'))] });
   assert.equal(untouched.work.args[1], '/acme:validate u');
@@ -557,6 +566,20 @@ test('nothing is posted without a finished review of this head by this run', () 
     assert.equal(r.post, '');
     assert.equal(r.outcome.review_url, null);
   }
+});
+
+test('a review that stopped before posting never answers from the findings open before it', () => {
+  for (const findings of [[open(false)], [open(false, { author: 'helper[bot]', run: null, tag: null, body: 'High: wrong' })]]) {
+    for (const [scene, opts] of [['ok', { state: '' }], ['manual'], ['blocked-comment'], ['findings', { marker: { ...SMALL, run: '7-20200101000000-reviewer' } }]]) {
+      const r = auto(scene, { findings, ...opts });
+      assert.equal(r.work.args[1], '/acme:validate u');
+      assert.equal(r.status, 4, `${scene} ${JSON.stringify(opts)}`);
+      assert.equal(r.post, '');
+    }
+    changes(auto('findings', { findings }), 1);
+  }
+  // Its marker can be missing: a finding it posted proves the run as well.
+  changes(auto('manual', { findings: [posted('Must fix')] }), 1);
 });
 
 test('a verdict GitHub does not confirm is INCOMPLETE and asks for a manual check', () => {

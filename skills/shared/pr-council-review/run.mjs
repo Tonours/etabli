@@ -153,16 +153,17 @@ function ruledBy(finding, me, since) {
 /**
  * Whether someone entitled to settled this finding, with nothing reopening it since. The PR author settles only what
  * they found themselves, and not once another member reopened it.
- * GitHub does not date a resolution, so a finding this account reopened stays open until it is verified again, even
- * when the author closed it since.
+ * GitHub does not date a resolution, so a finding of this account that anyone reopened stays open until it is verified
+ * again.
  */
 function isSettled(finding, { me, author, since }) {
   const last = lastRuling(finding);
   const own = isBy(finding, author);
+  if (me && isBy(finding, me) && finding.verdict === "reopened") return false;
   const ruling = last && (own || bare(last.author) !== bare(author)) ? finding.verdict : finding.judged_verdict;
   // A ruling resolves its thread. One open again was reopened by hand, unless the ruling is seconds old.
   if (SETTLING.includes(ruling) && finding.verdict !== "reopened") return finding.resolved !== false || ruledBy(finding, me, since);
-  if (me && isBy(finding, me) && ruling === "reopened" && [me, bare(author)].includes(bare(last?.author))) return false;
+  if (me && isBy(finding, me) && ruling === "reopened") return false;
   if (finding.resolved !== true || !finding.resolved_by) return false;
   return bare(finding.resolved_by) === me || (isBy(finding, finding.resolved_by) && !(own && finding.judged_verdict === "reopened"));
 }
@@ -266,6 +267,12 @@ async function verificationMarker(root, repo, head, report, scope) {
 // Resolving the thread of an open finding is an act too, which the plugin does not count as one.
 const awaitsVerification = (finding) => finding.verifiable && (finding.acted_since_last_word !== false || finding.resolved === true);
 
+/** The marker a review closes with once its run posted on this head, else null. It follows the markers of its findings. */
+function runMarker(review, head) {
+  const marker = markers(review.body).at(-1);
+  return marker?.kind === "run" && marker.sha === head ? marker : null;
+}
+
 /**
  * The approval a passed review run on this head earns, else null. The plugin's pass line names every gap it left,
  * and the owner accepts them all but a missing correctness reading, an unsettled security finding and a lens still running.
@@ -273,9 +280,8 @@ const awaitsVerification = (finding) => finding.verifiable && (finding.acted_sin
 export function passApproval(review, { number, head, skill }) {
   const [line] = (review.body ?? "").split("\n");
   const pass = /^Passed \/([\w-]+) run ((\d+)-\d{14}-[\w-]+): nothing blocking posted, /.exec(line);
-  // The run marker closes the comment, after the markers of its findings.
-  const marker = markers(review.body).at(-1);
-  const own = pass && pass[1] === skill && pass[3] === String(number) && marker?.kind === "run" && marker.run === pass[2] && marker.sha === head;
+  const marker = runMarker(review, head);
+  const own = pass && pass[1] === skill && pass[3] === String(number) && marker?.run === pass[2];
   if (!own || review.state !== "COMMENTED") return null;
   const complete = BLOCKING.every((tag) => marker.by_tag?.[tag] === 0) &&
     ["posted", "clean", "not-triggered"].includes(marker.security) &&
@@ -293,10 +299,13 @@ const settledByPass = (finding, me, started) =>
 /**
  * The only place a verdict is decided. The plugin counts what one run posted; the PR is judged on every finding
  * still open, whoever posted it, so nothing is approved over one. Throws when the run proves neither outcome.
- * `closing` is the marker of a finished verification, null when it left none, undefined for a review.
+ * `closing` is the marker of a finished verification, null when it left none, undefined for a review, and `posted`
+ * whether that review posted anything of its run.
  */
-function decide({ findings, ticketed }, passed, { me, started, closing }) {
+function decide({ findings, ticketed }, passed, { me, started, closing, posted }) {
   const verifying = closing !== undefined;
+  // One that stopped before posting read nothing: what was open already is not its answer.
+  if (!verifying && !posted) throw new Error("the review did not finish");
   const blocking = findings.filter((f) => f.blocking && !(!verifying && passed && settledByPass(f, me, started)));
   // Without its marker, a verification may have stopped before a finding the author already fixed. One it reopened or
   // another one still open blocks whatever it would have said, and so does the ticket.
@@ -338,13 +347,14 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
   outcome.report = result.result.trim().split("\n")[0];
 
   const scope = { number, me, started, ended: stamp() };
-  const passed = reviews()
-    .filter((r) => !before.has(r.id) && r.user?.login?.toLowerCase() === me && r.commit_id === outcome.head)
+  const added = reviews().filter((r) => !before.has(r.id) && r.user?.login?.toLowerCase() === me && r.commit_id === outcome.head);
+  const passed = added
     .map((r) => passApproval(r, { number, head: outcome.head, skill: outcome.skill }))
     .find((pass) => isThisRun(pass?.run, scope));
   const closing = verifying ? await verificationMarker(root, repo, outcome.head, result.result, scope) : undefined;
   const waiting = await openFindings(root, repo, number, outcome.head, me, verifying && isoOf(started));
-  const { event, body, findings } = decide(waiting, passed, { me, started: isoOf(started), closing });
+  const posted = added.some((r) => isThisRun(runMarker(r, outcome.head)?.run, scope)) || waiting.findings.some((f) => isThisRun(f.run, scope));
+  const { event, body, findings } = decide(waiting, passed, { me, started: isoOf(started), closing, posted });
   assertHead();
   outcome.review_url = "unknown: check the PR before any retry";
   const payload = JSON.stringify({ commit_id: outcome.head, event, body });
