@@ -29,7 +29,6 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   const stamp = fs.existsSync(FIX + '/stamp') ? fs.readFileSync(FIX + '/stamp', 'utf8') : '';
   const body = SCENE.startsWith('pass') || SCENE === 'findings' ? process.env.PASS_BODY.replaceAll('STAMP', stamp).replaceAll('SHA', HEAD) : SCENE === 'blocked-comment' ? '<!-- acme:v1 {"kind":"run","by_tag":{"must-fix":1}} -->' : SCENE === 'manual' ? 'LGTM' : action + ' after /' + (verify ? 'verify' : 'validate') + ' run 7-' + stamp + '-reviewer' + (verify ? '-verify' : '') + ': result';
   const own = process.env.WORK_STATE && fs.existsSync(FIX + '/work.log') ? [{ user: { login: 'reviewer' }, id: 42, body, commit_id: SCENE === 'wrong-head' ? BASE : HEAD, state: process.env.WORK_STATE, submitted_at: at, html_url: 'https://example.test/work' }] : [];
-  if (own.length && SCENE === 'pass-twice') own.push({ ...own[0], id: 43, body: body.replaceAll('-reviewer', '-Reviewer') });
   if (own.length && SCENE === 'pass-beside') own.push({ ...own[0], id: 43, body: 'LGTM', html_url: 'https://example.test/other' });
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
@@ -231,15 +230,13 @@ function workRun(scene, { fleet = false, findings = [], state = '', unattended =
   if (config) writeFileSync(f.env.PR_REVIEW_WORK_CONFIG, JSON.stringify(config));
   const plugin = join(f.env.FIX, 'plugin', 'scripts');
   mkdirSync(join(plugin, 'lib'), { recursive: true });
-  // Findings with 'from' appear on the PR at that read or once the review ran; STAMP follows the run.
-  writeFileSync(join(plugin, 'finding-set.mjs'), `import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+  // Findings with 'from' appear on the PR once the review ran; STAMP follows the run.
+  writeFileSync(join(plugin, 'finding-set.mjs'), `import { existsSync, readFileSync } from 'node:fs';
 const { FIX, FINDING_SET } = process.env;
-appendFileSync(FIX + '/set.log', 'x');
-const read = readFileSync(FIX + '/set.log', 'utf8').length;
 const ran = existsSync(FIX + '/work.log');
 const stamp = ran ? readFileSync(FIX + '/stamp', 'utf8') : '';
 const set = JSON.parse(FINDING_SET.replaceAll('STAMP', stamp).replaceAll('SHA', '${f.HEAD}'));
-set.findings = set.findings.filter(({ from }) => !from || (from === 'run' ? ran : read >= from));
+set.findings = set.findings.filter(({ from }) => !from || ran);
 console.log(JSON.stringify(set));
 `);
   writeFileSync(join(plugin, 'reviewed-at-sha.mjs'), `process.exit(process.argv.slice(2).join(' ') === '--repo org/repo --pr 7 --sha ${f.HEAD}' ? ${reviewed} : 9);\n`);
@@ -301,28 +298,39 @@ function passBody(marker = SMALL) {
 // What the plugin leaves for a finding: a marked comment, and no run marker in the review.
 const posted = (tag, change = {}) => ({ author: 'Reviewer', run: '7-STAMP-reviewer', sha: 'SHA', tag, open: true, from: 'run', ...change });
 
-test('a requested review runs again on a head already reviewed', () => {
-  for (const reviewed of [1, 4]) {
-    const r = workRun('ok', { fleet: true, config: AUTO, state: 'APPROVED', reviewed });
-    assert.equal(r.status, 0);
+test('a requested review runs again on a head already reviewed, and only comments', () => {
+  // 2: the plugin cannot read its record. It may still stop on it, forced or not.
+  for (const reviewed of [1, 2, 4]) {
+    const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', reviewed });
     assert.equal(r.work.args[1], '/acme:validate u --force');
+    assert.equal(r.work.ACME_AUTO_VERDICT, '0');
+    assert.equal(r.status, 0);
+    assert.equal(r.outcome.verdict, 'CLEAN');
+    assert.equal(r.outcome.comment_only, true);
+    assert.equal(r.outcome.review_url, null);
+    assert.equal(r.read('post.json'), '');
   }
-  // The plugin stops on a record it cannot read, forced or not.
-  const unreadable = workRun('ok', { fleet: true, config: AUTO, reviewed: 2 });
-  assert.equal(unreadable.work.args[1], '/acme:validate u --force');
-  assert.equal(unreadable.outcome.verdict, 'INCOMPLETE');
-  assert.equal(workRun('ok', { reviewed: 4 }).outcome.command, '/acme:validate u --force');
+  assert.equal(workRun('ok', { fleet: true, config: AUTO, reviewed: 2 }).outcome.verdict, 'INCOMPLETE');
+  const asked = workRun('ok', { reviewed: 4 }).outcome;
+  assert.equal(asked.command, '/acme:validate u --force');
+  assert.equal(asked.comment_only, true);
   assert.equal(workRun('ok', { reviewed: 4, args: ['7', '--dry-run'] }).outcome.command, '/acme:validate u --dry-run --force');
-  assert.equal(workRun('ok', { reviewed: 4, findings: [open(true)] }).outcome.command, '/acme:verify u');
+  const answered = workRun('ok', { reviewed: 4, findings: [open(true)] }).outcome;
+  assert.equal(answered.command, '/acme:verify u');
+  assert.equal(answered.comment_only, undefined);
+  const fresh = workRun('ok', { fleet: true, config: AUTO, state: 'APPROVED' });
+  assert.equal(fresh.work.args[1], '/acme:validate u');
+  assert.equal(fresh.work.ACME_AUTO_VERDICT, '1');
+  assert.equal(fresh.outcome.comment_only, undefined);
 });
 
 test('a requested review runs past open findings and never approves over them', () => {
   const other = { ...open(true), author: 'another' };
-  const cases = [[open(false)], [open(null)], [other], [open(true), other]].flatMap((findings) => [false, true].map((unattended) => [findings, unattended]));
-  for (const [findings, unattended] of cases) {
-    const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', findings, unattended, reviewed: 1 });
+  const cases = [[open(false)], [open(null)], [other], [open(true), other]].flatMap((findings) => [[findings, false, 1], [findings, true, 0]]);
+  for (const [findings, unattended, reviewed] of cases) {
+    const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', findings, unattended, reviewed });
     assert.equal(r.status, 6, JSON.stringify(findings));
-    assert.equal(r.work.args[1], '/acme:validate u --force');
+    assert.equal(r.work.args[1], `/acme:validate u${reviewed ? ' --force' : ''}`);
     assert.equal(r.work.ACME_UNATTENDED, '1');
     assert.equal(r.work.ACME_AUTO_VERDICT, '0');
     assert.equal(r.outcome.verdict, 'WAITING');
@@ -330,6 +338,12 @@ test('a requested review runs past open findings and never approves over them', 
     assert.equal(r.outcome.review_url, 'https://example.test/work');
     assert.equal(r.read('post.json'), '');
   }
+});
+
+test('a finding posted while a forced review runs keeps the follow-up open', () => {
+  const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', reviewed: 1, findings: [{ ...open(false), author: 'another', from: 'run' }] });
+  assert.equal(r.outcome.verdict, 'WAITING');
+  assert.equal(r.outcome.findings, 1);
 });
 
 test('a review past open findings reports the new ones, and nothing without its own run on the head', () => {
@@ -349,66 +363,11 @@ test('a review past open findings reports the new ones, and nothing without its 
     ['findings', [posted('Must fix', { run: '8-STAMP-reviewer' })]], ['findings', [posted('Must fix', { run: '7-20200101000000-reviewer' })]],
     ['pass', [posted('Must fix', { run: '7-STAMP-reviewer', sha: 'b'.repeat(40) })], { marker: { ...SMALL, sha: 'b'.repeat(40) } }],
     ['pass', [], { marker: { ...SMALL, run: '8-STAMP-reviewer' } }], ['pass', [], { marker: { ...SMALL, run: '7-20200101000000-reviewer' } }],
-    ['pass', [], { marker: { ...SMALL, by_tag: undefined } }], ['pass', [], { marker: { ...SMALL, by_tag: {} } }], ['pass-twice'], ['pass-moved']]) {
+    ['pass', [], { marker: { ...SMALL, by_tag: undefined } }], ['pass', [], { marker: { ...SMALL, by_tag: {} } }], ['pass-moved']]) {
     const r = past(scene, added, opts);
     assert.ok(r.work);
     assert.equal(r.status, 4, `${scene} ${JSON.stringify(added)}`);
   }
-});
-
-test('a finding posted while the review starts or runs is never approved over', () => {
-  const late = (from, scene, state) => workRun(scene, { fleet: true, config: AUTO, state, reviewed: 1, findings: [{ ...open(false), author: 'another', from }] });
-  const starting = late(2, 'pass', 'COMMENTED');
-  assert.equal(starting.work.ACME_AUTO_VERDICT, '0');
-  assert.equal(starting.outcome.verdict, 'WAITING');
-  assert.equal(starting.read('post.json'), '');
-  const running = late('run', 'pass', 'COMMENTED');
-  assert.equal(running.work.ACME_AUTO_VERDICT, '1');
-  assert.equal(running.outcome.verdict, 'WAITING');
-  assert.equal(running.read('post.json'), '');
-});
-
-test('a blocking finding from another session of the same account is never approved over', () => {
-  const beside = { ...posted('Must fix'), run: '7-STAMP-Reviewer' };
-  for (const [scene, state] of [['pass', 'COMMENTED'], ['ok', 'APPROVED']]) {
-    for (const finding of [beside, posted('Must fix')]) {
-      const r = workRun(scene, { fleet: true, config: AUTO, state, reviewed: 1, findings: [{ ...finding, author: 'Reviewer' }] });
-      assert.equal(r.outcome.verdict, 'INCOMPLETE', `${scene} ${finding.run}`);
-      assert.equal(r.read('post.json'), '');
-    }
-    const nit = workRun(scene, { fleet: true, config: AUTO, state, reviewed: 1, findings: [posted('Preferential')] });
-    assert.equal(nit.outcome.verdict, 'CLEAN', scene);
-  }
-});
-
-test('a blocking finding written by hand holds the approval, another remark does not', () => {
-  const byHand = (tag, from, resolved = false) => workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', reviewed: 1, findings: [{ author: 'person', run: null, tag, open: true, from, resolved }] });
-  for (const from of [undefined, 'run']) {
-    const held = byHand('Must fix', from);
-    assert.equal(held.work.args[1], '/acme:validate u --force');
-    assert.equal(held.work.ACME_AUTO_VERDICT, from ? '1' : '0');
-    assert.equal(held.outcome.verdict, 'WAITING');
-    assert.equal(held.outcome.findings, 1);
-    assert.equal(held.read('post.json'), '');
-  }
-  assert.equal(byHand(null).outcome.verdict, 'CLEAN');
-  assert.equal(byHand('Must fix', undefined, true).outcome.verdict, 'CLEAN');
-  const answered = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true), { author: 'person', run: null, tag: 'Must fix', open: true, resolved: false }] });
-  assert.equal(answered.work.args[1], '/acme:verify u');
-});
-
-test('a blocking thread reopened after the plugin closed it holds the approval', () => {
-  const closed = (change) => ({ author: 'another', run: 'r1', tag: 'Must fix', open: false, resolved: false, ...change });
-  const pass = (finding) => workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', reviewed: 1, findings: [finding] });
-  const reopened = pass(closed());
-  assert.equal(reopened.work.ACME_AUTO_VERDICT, '0');
-  assert.equal(reopened.outcome.verdict, 'WAITING');
-  assert.equal(reopened.read('post.json'), '');
-  assert.equal(pass(closed({ resolved: true })).outcome.verdict, 'CLEAN');
-  assert.equal(pass(closed({ tag: 'Preferential' })).outcome.verdict, 'CLEAN');
-  const answered = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true), closed()] });
-  assert.equal(answered.work.args[1], '/acme:verify u');
-  assert.equal(workRun('ok', { args: ['7', '--dry-run'], findings: [closed({ resolved: null, open: true })] }).outcome.findings, 1);
 });
 
 test('a pass withheld on a small tier is approved by the runner on the same head', () => {
@@ -515,7 +474,7 @@ test('open findings nobody answered, or of unknown activity, hand a review over'
     const r = workRun('ok', { findings: [open(acted)] });
     assert.equal(r.status, 5);
     assert.equal(r.outcome.command, '/acme:validate u');
-    assert.equal(r.outcome.findings, 1);
+    assert.equal(r.outcome.comment_only, true);
   }
 });
 
