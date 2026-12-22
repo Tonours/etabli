@@ -235,7 +235,7 @@ const closing = (marker) => `<!-- acme:v1 ${JSON.stringify(marker)} -->`;
 
 const WORK = { plugin: 'acme', review: 'validate', verify: 'verify', env: { ACME_AUTO: '1' }, fork_env: { ACME_NO_EXEC: '1' } };
 
-function workRun(scene, { fleet = false, findings = [], state = '', unattended = false, ci = false, reviewed = 0, marker, record = CLOSING, recordBy = 'reviewer', reported = '', args = ['7'], config = WORK } = {}) {
+function workRun(scene, { fleet = false, findings = [], pointers = [], state = '', unattended = false, ci = false, reviewed = 0, marker, record = CLOSING, recordBy = 'reviewer', reported = '', args = ['7'], config = WORK } = {}) {
   const f = fixture(scene, json([]));
   writeFileSync(f.env.ETABLI_WORK_ORGS_FILE, '# work\nOrg\n');
   if (config) writeFileSync(f.env.PR_REVIEW_WORK_CONFIG, JSON.stringify(config));
@@ -247,14 +247,18 @@ const { FIX, FINDING_SET } = process.env;
 const ran = existsSync(FIX + '/work.log');
 const stamp = ran ? readFileSync(FIX + '/stamp', 'utf8') : '';
 const set = JSON.parse(FINDING_SET.replaceAll('STAMP', stamp).replaceAll('SHA', '${f.HEAD}'));
-set.findings = set.findings.filter(({ from }) => !from || ran).map(({ after, ...f }) => ran ? { ...f, ...after } : f);
+const now = (rows) => rows.filter(({ from }) => !from || ran).map(({ after, ...row }) => ran ? { ...row, ...after } : row);
+set.findings = now(set.findings);
+set.ticket_pointers = now(set.ticket_pointers);
 console.log(JSON.stringify(set));
 `);
   writeFileSync(join(plugin, 'reviewed-at-sha.mjs'), `process.exit(process.argv.slice(2).join(' ') === '--repo org/repo --pr 7 --sha ${f.HEAD}' ? ${reviewed} : 9);\n`);
-  // The plugin's own rules: its isOpen reads its verdicts and ignores what GitHub says of the thread.
-  writeFileSync(join(plugin, 'lib', 'index.mjs'), `export const RUNS_REPO = 'acme/records', RUNS_LABEL = 'records';
-export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(['Preferential', 'Code style'].includes(f.tag) && !f.answered);\n`);
-  const env = { ...f.env, FINDING_SET: JSON.stringify({ author: 'author', findings }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
+  // The plugin's own rules: its isOpen reads its verdicts and ignores what GitHub says of the thread, and a bot's
+  // comment counts from its leading severity.
+  writeFileSync(join(plugin, 'lib', 'index.mjs'), `export const RUNS_REPO = 'acme/records', RUNS_LABEL = 'records', PREFERENCES = ['Preferential', 'Code style'];
+export const atOrAboveFloor = (f) => ['Must fix', 'Should fix', 'Violates conventions'].includes(f.tag) || (!f.tag && f.author.endsWith('[bot]') && /^[^\\p{L}\\n]*(critical|high)\\b/iu.test(f.body));
+export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(PREFERENCES.includes(f.tag) && !f.answered);\n`);
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ author: 'author', findings, ticket_pointers: pointers }), RECORD: record && closing(record), RECORD_BY: recordBy, REPORTED: reported && closing(reported), WORK_STATE: state, PASS_BODY: scene === 'findings' ? 'Spec: read.' : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
   if (fleet) {
     env.FLEET_SESSION_ID = 'fixture';
     if (fleet !== 'legacy') args = [...args, '--fleet-head', fleet === 'stale' ? f.BASE : f.HEAD];
@@ -268,10 +272,12 @@ export const isOpen = (f) => !['closed', 'accepted'].includes(f.verdict) && !(['
 
 const open = (acted, change = {}) => ({ author: 'Reviewer', run: 'r1', tag: 'Must fix', verdict: null, judged_verdict: null, answered: Boolean(acted), resolved: false, resolved_by: null, thread_id: 't1', acted_since_last_word: acted, ...change });
 
-// The plugin resolves the thread of the finding it closes, as the account that verified it.
-const ruled = (verdict, change = {}) => ({ verdict, judged_verdict: verdict, acted_since_last_word: false, resolved: verdict !== 'reopened', resolved_by: verdict === 'reopened' ? null : 'reviewer', ...change });
-const FIXED = { after: ruled('closed') };
-const STILL = { after: ruled('reopened') };
+// The plugin resolves the thread of the finding it closes, as the account that verified it, and dates every reply.
+const ruled = (verdict, { by = 'reviewer', at = '2020-01-01T00:00:00Z', ...change } = {}) => ({ verdict, judged_verdict: by === 'author' ? null : verdict, verdict_reply: 9, replies: [{ comment_id: 9, author: by, created_at: at }],
+  acted_since_last_word: false, resolved: verdict !== 'reopened', resolved_by: verdict === 'reopened' ? null : by, ...change });
+const DURING = '2999-01-01T00:00:00Z';
+const FIXED = { after: ruled('closed', { at: DURING }) };
+const STILL = { after: ruled('reopened', { at: DURING }) };
 
 const AUTO = { ...WORK, env: { ACME_UNATTENDED: '1', ACME_AUTO_VERDICT: '1' } };
 
@@ -417,9 +423,12 @@ test('a thread its reviewer or this account resolved is settled, one the PR auth
 test('only a ruling by someone else than the PR author, not reopened since, settles a finding', () => {
   const by = { author: 'another' };
   for (const [name, change] of Object.entries({
-    'reopened by a verification, its thread left resolved': ruled('reopened', { resolved: true, resolved_by: 'reviewer' }),
     'thread reopened by hand after the ruling': ruled('closed', { resolved: false, resolved_by: null }),
-    'closed by the PR author alone': { ...ruled('closed', { resolved_by: 'author' }), judged_verdict: null, ruled_by_author: true },
+    'closed by the PR author alone': ruled('closed', { by: 'author' }),
+    'closed by the PR author after another member reopened it': ruled('closed', { by: 'author', judged_verdict: 'reopened' }),
+    'closed by another member, then reopened by the PR author': ruled('reopened', { by: 'author', judged_verdict: 'closed' }),
+    'found in a review body, closed by another member, then reopened by the PR author': ruled('reopened', { by: 'author', judged_verdict: 'closed', resolved: null }),
+    'found in a review body by the PR author, closed by another, reopened by them': { author: 'author', ...ruled('reopened', { by: 'author', judged_verdict: 'closed', resolved: null }) },
     'found and resolved by the PR author, reopened by another': { author: 'author', ...ruled('reopened', { resolved: true, resolved_by: 'author' }) },
     'found by the PR author, still open': { author: 'author' },
     'a person tagged it without a plugin run': { run: null },
@@ -428,17 +437,42 @@ test('only a ruling by someone else than the PR author, not reopened since, sett
   for (const [name, change] of Object.entries({
     'ruled by another member, its thread resolved by the PR author': ruled('closed', { resolved_by: 'author' }),
     'resolved by the person who tagged it': { run: null, resolved: true, resolved_by: 'another' },
-    'found and closed by the PR author': { author: 'author', ...ruled('closed', { judged_verdict: null, resolved: null, resolved_by: null }) },
-    'found, reopened then resolved by the PR author': { author: 'author', ...ruled('reopened', { judged_verdict: null, resolved: true, resolved_by: 'author' }) },
+    'found and closed by the PR author': { author: 'author', ...ruled('closed', { by: 'author', resolved: null, resolved_by: null }) },
+    'found, reopened then resolved by the PR author': { author: 'author', ...ruled('reopened', { by: 'author', resolved: true, resolved_by: 'author' }) },
+    'reopened by a verification, then resolved by hand by its reviewer': ruled('reopened', { resolved: true, resolved_by: 'another' }),
+    'closed by an application, which the finding set does not count as a judge': ruled('closed', { by: 'checker[bot]', judged_verdict: null, resolved: null, resolved_by: null }),
+    'closed by another member, then by the PR author': ruled('closed', { by: 'author', judged_verdict: 'closed', resolved_by: 'reviewer' }),
     'resolved by the bot that posted it': { author: 'helper[bot]', resolved: true, resolved_by: 'helper' },
   })) approved(auto('pass', { findings: [open(false, { ...by, ...change })] }), name);
-  changes(auto('ok', { findings: [open(true, { after: ruled('reopened', { resolved: true, resolved_by: 'reviewer' }) })] }), 1);
+  changes(auto('ok', { findings: [open(true, { after: ruled('reopened', { at: DURING, resolved: true, resolved_by: 'reviewer' }) })] }), 1, 'its thread left resolved by the same run');
   // The verification rules on neither of them, so a new review reads the head instead.
   for (const change of [{ run: null }, ruled('closed', { resolved: false, acted_since_last_word: true })]) {
     const r = auto('pass', { findings: [open(true, change)] });
     assert.equal(r.work.args[1], '/acme:validate u');
     changes(r, 1);
   }
+});
+
+test('a severe comment of a bot holds the approval until the bot or this account settles it', () => {
+  const bot = (body, change = {}) => open(false, { author: 'helper[bot]', run: null, tag: null, body, ...change });
+  for (const body of ['🟠 High: lost write', '**Critical** leak']) {
+    changes(auto('pass', { findings: [bot(body)] }), 1, body);
+    changes(auto('pass', { findings: [bot(body, { resolved: true, resolved_by: 'author' })] }), 1, body);
+    for (const by of ['helper', 'reviewer']) approved(auto('pass', { findings: [bot(body, { resolved: true, resolved_by: by })] }), body);
+  }
+  approved(auto('pass', { findings: [bot('🟡 Medium: naming'), bot('Highly readable')] }));
+});
+
+test('findings kept on a ticket request changes while the pointer to them is open', () => {
+  const pointer = { thread_id: 'p1', resolved: false };
+  for (const [scene, opts] of [['pass', {}], ['pass', { marker: { ...SMALL, security: 'ticketed' } }], ['findings', { pointers: [{ ...pointer, from: 'run' }] }], ['ok', { findings: [open(true, FIXED)] }]]) {
+    const r = auto(scene, { pointers: [pointer], ...opts });
+    changes(r, 1, scene);
+    assert.equal(r.post.body, 'Changes requested: the feedback kept on the ticket is still open.');
+  }
+  assert.equal(auto('pass', { pointers: [pointer], findings: [open(false)] }).post.body, 'Changes requested: 1 blocking finding is open, and so is the feedback kept on the ticket.');
+  approved(auto('pass', { pointers: [{ ...pointer, resolved: true }] }));
+  approved(auto('ok', { pointers: [{ ...pointer, after: { resolved: true } }], findings: [open(true, FIXED)] }));
 });
 
 test('nothing is posted without a finished review of this head by this run', () => {

@@ -139,34 +139,39 @@ const bare = (login) => String(login ?? "").toLowerCase().replace(/\[bot\]$/, ""
 const isBy = (finding, login) => bare(finding.author) === bare(login);
 
 const BLOCKING = ["must-fix", "should-fix", "violates-conventions"];
-/** A plugin finding whose tag cannot be read blocks: its severity is unknown. A person's comment blocks once tagged so. */
-function isBlocking({ run: posted, tag }) {
-  const key = String(tag).toLowerCase().replaceAll(" ", "-");
-  return posted ? !["preferential", "code-style"].includes(key) : BLOCKING.includes(key);
-}
 
 /**
  * Whether someone entitled to settled this finding, with nothing reopening it since. The PR author settles only what
- * they found themselves: `judged_verdict` leaves their rulings out, and their resolving another's thread counts for nothing.
+ * they found themselves, and not once another member reopened it.
+ * `since` is when this run started: a thread still resolved after it reopened the finding was not resolved by hand.
  */
-function isSettled(finding, me, author) {
-  const ruling = finding.judged_verdict ?? (isBy(finding, author) ? finding.verdict : null);
-  if (finding.judged_verdict === "reopened") return false;
+function isSettled(finding, { me, author, since }) {
+  const last = finding.replies?.find((reply) => reply.comment_id === finding.verdict_reply);
+  const own = isBy(finding, author);
+  const ruling = last && (own || bare(last.author) !== bare(author)) ? finding.verdict : finding.judged_verdict;
   // A ruling resolves its thread. One open again was reopened by hand.
-  if (["closed", "accepted"].includes(ruling)) return finding.resolved !== false;
-  return finding.resolved === true && Boolean(finding.resolved_by) && (isBy(finding, finding.resolved_by) || bare(finding.resolved_by) === me);
+  if (["closed", "accepted"].includes(ruling) && finding.verdict !== "reopened") return finding.resolved !== false;
+  if (finding.verdict === "reopened" && since && last?.created_at >= since) return false;
+  if (finding.resolved !== true || !finding.resolved_by) return false;
+  return bare(finding.resolved_by) === me || (isBy(finding, finding.resolved_by) && !(own && finding.judged_verdict === "reopened"));
 }
 
 /**
- * The findings still open on the PR. A partial set throws: it is never an empty one.
+ * What still waits on the PR: its unsettled findings, and whether some are kept on a ticket. A partial set throws: it is
+ * never an empty one. `blocking` is the plugin's own floor, but a finding of its own whose tag cannot be read blocks too.
  * `verifiable` marks those a verification rules on: the plugin's own, still open to it.
  */
-async function openFindings(root, repo, number, head, me) {
+async function openFindings(root, repo, number, head, me, since) {
   const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
   if (head && set.head && set.head !== head) throw new Error("the PR moved while reading findings");
   if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
-  const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  return set.findings.filter((f) => !isSettled(f, me, set.author)).map((f) => ({ ...f, verifiable: Boolean(f.run) && isOpen(f) }));
+  const { isOpen, atOrAboveFloor, PREFERENCES } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
+  const findings = set.findings.filter((f) => !isSettled(f, { me, author: set.author, since })).map((f) => ({
+    ...f,
+    blocking: f.run ? !PREFERENCES.includes(f.tag) : atOrAboveFloor(f),
+    verifiable: Boolean(f.run) && isOpen(f),
+  }));
+  return { findings, ticketed: (set.ticket_pointers ?? []).some((pointer) => !pointer.resolved) };
 }
 
 /**
@@ -179,7 +184,7 @@ function workSkill(config, open, autoUser, post) {
   const unattended = process.env[modes.unattended] === "1" || process.env.GITHUB_ACTIONS === "true";
   const me = autoUser ?? (unattended ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null);
   const mine = open.filter((f) => f.verifiable && (me === null || isBy(f, me)));
-  if (!post || !mine.some((f) => (autoUser ? isBlocking(f) && awaitsVerification(f) : f.acted_since_last_word === true))) return config.review;
+  if (!post || !mine.some((f) => (autoUser ? f.blocking && awaitsVerification(f) : f.acted_since_last_word === true))) return config.review;
   if (!autoUser && unattended && process.env[modes.unattended] !== "1") throw new Error(`CI verification requires ${modes.unattended}=1`);
   return config.verify;
 }
@@ -204,6 +209,8 @@ function markers(text) {
   });
 }
 
+const isoOf = (stamp) => stamp.replace(/(....)(..)(..)(..)(..)(..)/, "$1-$2-$3T$4:$5:$6Z");
+
 /** Whether this account started that plugin run on this PR between the two stamps. A verification signs `<login>-verify`. */
 function isThisRun(run, { number, me, started, ended }, suffix = "") {
   const [, pr, at, actor] = /^(\d+)-(\d{14})-(.+)$/.exec(run ?? "") ?? [];
@@ -222,10 +229,10 @@ async function verificationMarker(root, repo, head, report, scope) {
   const reported = markers(report).find(closes);
   if (reported) return reported;
   const { RUNS_REPO, RUNS_LABEL } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  const issues = JSON.parse(gh(["issue", "list", "--repo", RUNS_REPO, "--label", RUNS_LABEL, "--state", "open", "--limit", "20", "--json", "number"]));
-  const since = scope.started.replace(/(....)(..)(..)(..)(..)(..)/, "$1-$2-$3T$4:$5:$6Z");
+  // The issue rotates: the one that took the marker may be closed by now.
+  const issues = JSON.parse(gh(["issue", "list", "--repo", RUNS_REPO, "--label", RUNS_LABEL, "--state", "all", "--limit", "3", "--json", "number"]));
   return issues
-    .flatMap((issue) => JSON.parse(gh(["api", `repos/${RUNS_REPO}/issues/${issue.number}/comments?since=${since}&per_page=100`, "--paginate", "--slurp"])).flat())
+    .flatMap((issue) => JSON.parse(gh(["api", `repos/${RUNS_REPO}/issues/${issue.number}/comments?since=${isoOf(scope.started)}&per_page=100`, "--paginate", "--slurp"])).flat())
     .filter((comment) => comment.user?.login?.toLowerCase() === scope.me)
     .flatMap((comment) => markers(comment.body))
     .find(closes) ?? null;
@@ -254,17 +261,18 @@ export function passApproval(review, { number, head, skill }) {
  * still open, whoever posted it, so nothing is approved over one. Throws when the run proves neither outcome.
  * `closing` is the marker of a finished verification, null when it left none, undefined for a review.
  */
-function decide(open, passed, me, closing) {
+function decide({ findings, ticketed }, passed, me, closing) {
   const verifying = closing !== undefined;
-  const blocking = open.filter(isBlocking);
+  const blocking = findings.filter((f) => f.blocking);
   // Without its marker, a verification may have stopped before a finding the author already fixed.
   const unread = verifying && !closing && blocking.every((f) => isBy(f, me) && awaitsVerification(f));
   if (unread) throw new Error("the verification did not finish");
   if (blocking.length > 0) {
     const others = blocking.filter((f) => !isBy(f, me)).length;
     const count = blocking.length === 1 ? "1 blocking finding is open" : `${blocking.length} blocking findings are open`;
-    return { event: "REQUEST_CHANGES", body: `Changes requested: ${count}${others ? `, ${others} from another reviewer` : ""}.`, findings: blocking.length };
+    return { event: "REQUEST_CHANGES", body: `Changes requested: ${count}${others ? `, ${others} from another reviewer` : ""}${ticketed ? ", and so is the feedback kept on the ticket" : ""}.`, findings: blocking.length };
   }
+  if (ticketed) return { event: "REQUEST_CHANGES", body: "Changes requested: the feedback kept on the ticket is still open.", findings: 1 };
   if (closing?.regressions > 0) {
     const count = closing.regressions === 1 ? "1 regression" : `${closing.regressions} regressions`;
     return { event: "REQUEST_CHANGES", body: `Changes requested: the verification found ${count} not open as a finding here.`, findings: closing.regressions };
@@ -299,7 +307,7 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
     .map((r) => passApproval(r, { number, head: outcome.head, skill: outcome.skill }))
     .find((pass) => isThisRun(pass?.run, scope));
   const closing = verifying ? await verificationMarker(root, repo, outcome.head, result.result, scope) : undefined;
-  const { event, body, findings } = decide(await openFindings(root, repo, number, outcome.head, me), passed, me, closing);
+  const { event, body, findings } = decide(await openFindings(root, repo, number, outcome.head, me, isoOf(started)), passed, me, closing);
   assertHead();
   outcome.review_url = "unknown: check the PR before any retry";
   const payload = JSON.stringify({ commit_id: outcome.head, event, body });
@@ -326,7 +334,7 @@ async function workReview(config, options, number, repo, outcome) {
   const root = pluginRoot(config.plugin);
   // Read before the findings: one posted in between then makes the plugin stop instead of being forced past.
   const reviewed = reviewedAt(root, repo, number, outcome.head);
-  const open = await openFindings(root, repo, number, options.fleetHead, candidate);
+  const { findings: open } = await openFindings(root, repo, number, options.fleetHead, candidate);
   const skill = workSkill(config, open, candidate, options.post);
   const verifying = skill === config.verify;
   // The plugin's --post replays a saved dry-run payload. A fresh review posts by default.

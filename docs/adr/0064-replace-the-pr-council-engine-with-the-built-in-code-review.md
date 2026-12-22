@@ -45,7 +45,7 @@ Limits: one repository, and both judges are Claude models. These times are means
 
 ## 2026-12-22 follow-up: work repositories get automatic verdicts
 
-In a work repository the configured plugin runs unattended and only comments. The runner then posts the one verdict on the exact head: changes requested while a blocking finding is open on the PR, whoever posted it, else approved. A run that proves neither ends `INCOMPLETE`: no verdict is confirmed. The owner wants a requested review to end reviewed with changes or approved, with nobody to finish it by hand.
+In a work repository the configured plugin runs unattended and only comments. The runner then posts the one verdict on the exact head: changes requested while a blocking finding is open on the PR, whoever posted it, or feedback kept on a ticket is, else approved. The plugin's own exports say what blocks. A run that proves neither ends `INCOMPLETE`: no verdict is confirmed. The owner wants a requested review to end reviewed with changes or approved, with nobody to finish it by hand.
 
 The verdict moved out of the plugin because the plugin counts only what its own run posted. Guards around its approvals were tried first: each one left another way to approve over an older finding, another session's or another reviewer's. One decision on every open finding replaces them. The runner forces the plugin's verdict mode off with `--settings`, since the machine's own settings win over the environment.
 
@@ -56,6 +56,6 @@ The runner never refuses a requested review because the head was reviewed or fin
 Accepted risks:
 
 - An approval can rest on a review with gaps: correctness read inline, a missing, ambiguous or unreachable ticket, a narrowed or absent lens. The approval names them. Correctness not read at all, a lens still running and an unsettled security finding still withhold it.
-- Another reviewer's blocking finding holds the approval, even when the author fixed it: this account cannot verify it unattended. Someone else than the PR author has to rule it closed, or its reviewer or this account resolves the thread. The PR author closing or resolving it settles nothing, except on what they found reviewing their own PR, and a thread reopened since holds again.
+- Another reviewer's blocking finding holds the approval, even when the author fixed it: this account cannot verify it unattended. Someone else than the PR author has to rule it closed, or its reviewer or this account resolves the thread. The PR author closing or resolving it settles nothing, except on what they found reviewing their own PR, and a thread reopened since holds again. The same goes for a bot's High or Critical comment.
 
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.

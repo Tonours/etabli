@@ -17,11 +17,11 @@ For orgs in `~/.config/etabli/work-orgs` with `~/.config/etabli/work-review.json
 
 When the configuration’s `env` sets both `<PLUGIN>_UNATTENDED` and `<PLUGIN>_AUTO_VERDICT` to `"1"` (`<PLUGIN>` is the configured plugin name in upper case), allow up to 60 minutes. For eligible same-repository PRs the runner starts the plugin once in a separate Claude process, which only comments, then posts the one verdict itself on the reviewed head:
 
-- a blocking finding is still open on the PR, whoever posted it, or the verification found a regression: changes requested;
-- none is, and the review passed or the verification left its end marker for this head: approved. The body names the gaps the plugin reported, such as a missing ticket. A run without a correctness reading, with a lens still running or with an unsettled security finding is not a pass;
-- otherwise `INCOMPLETE`: no verdict is confirmed. The run failed, the head moved, the plugin stopped because its own CI review is running or its record is unreadable, or a security finding waits on a private ticket. The plugin's own comments may already be on the PR.
+- a blocking finding is still open on the PR, whoever posted it, a bot's High or Critical included, feedback kept on a ticket is still open, or the verification found a regression: changes requested;
+- none is, and the review passed or the verification left its end marker for this head: approved. After a review the body names the gaps the plugin reported, such as a missing ticket. A run without a correctness reading, with a lens still running or with an unsettled security finding is not a pass;
+- otherwise `INCOMPLETE`: no verdict is confirmed. The run failed, the head moved, the plugin stopped because its own CI review is running or its record is unreadable, or a security finding is unsettled with no open ticket thread on the PR. The plugin's own comments may already be on the PR.
 
-Never repeat the command or post a verdict yourself. Verification only covers this account’s findings: another reviewer’s blocking finding holds the approval until that reviewer closes it or resolves its thread. This account resolving the thread settles it too, the PR author resolving it does not.
+Never approve outside a clean run, repeat the command or post a verdict yourself. Verification only covers this account’s findings: another reviewer’s blocking finding holds the approval until that reviewer closes it or resolves its thread. This account resolving the thread settles it too, the PR author resolving it does not, a bot's thread included.
 
 Dry runs, self reviews and CI stay outside automatic mode. A fork requires `<PLUGIN>_NO_EXEC=1` in the calling session. On `HANDOFF` only, invoke `command` once with the Skill tool in this conversation. If unavailable, report the command and stop. The plugin handles confirmation. `--model` does not apply.
 
