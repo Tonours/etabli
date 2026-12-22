@@ -26,7 +26,7 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   const at = new Date().toISOString();
   const verify = fs.existsSync(FIX + '/work.log') && JSON.parse(fs.readFileSync(FIX + '/work.log')).args[1].startsWith('/acme:verify ');
   const action = process.env.WORK_STATE === 'APPROVED' ? 'Approved' : 'Changes requested';
-  const stamp = at.replace(/[^0-9]/g, '').slice(0, 14);
+  const stamp = fs.existsSync(FIX + '/stamp') ? fs.readFileSync(FIX + '/stamp', 'utf8') : '';
   const body = SCENE.startsWith('pass') || SCENE === 'findings' ? process.env.PASS_BODY.replaceAll('STAMP', stamp).replaceAll('SHA', HEAD) : SCENE === 'blocked-comment' ? '<!-- acme:v1 {"kind":"run","by_tag":{"must-fix":1}} -->' : SCENE === 'manual' ? 'LGTM' : action + ' after /' + (verify ? 'verify' : 'validate') + ' run 7-' + stamp + '-reviewer' + (verify ? '-verify' : '') + ': result';
   const own = process.env.WORK_STATE && fs.existsSync(FIX + '/work.log') ? [{ user: { login: 'reviewer' }, id: 42, body, commit_id: SCENE === 'wrong-head' ? BASE : HEAD, state: process.env.WORK_STATE, submitted_at: at, html_url: 'https://example.test/work' }] : [];
   if (own.length && SCENE === 'pass-twice') own.push({ ...own[0], id: 43, body: body.replaceAll('-reviewer', '-Reviewer') });
@@ -51,6 +51,7 @@ if (argv[0] === 'plugin') {
 }
 if (argv[1].startsWith('/acme:')) {
   const { ETABLI_REVIEW_HEAD, ACME_AUTO_VERDICT, ACME_UNATTENDED, GITHUB_ACTIONS = null } = process.env;
+  fs.writeFileSync(FIX + '/stamp', new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14));
   fs.writeFileSync(FIX + '/work.log', JSON.stringify({ args: argv, cwd: process.cwd(), ETABLI_REVIEW_HEAD, ACME_AUTO_VERDICT, ACME_UNATTENDED, GITHUB_ACTIONS }));
   console.log(JSON.stringify({ subtype: 'success', is_error: false, result: 'approved after the run\\nmore', total_cost_usd: 0.3 }));
   process.exit(0);
@@ -236,7 +237,7 @@ const { FIX, FINDING_SET } = process.env;
 appendFileSync(FIX + '/set.log', 'x');
 const read = readFileSync(FIX + '/set.log', 'utf8').length;
 const ran = existsSync(FIX + '/work.log');
-const stamp = new Date().toISOString().replace(/\\D/g, '').slice(0, 14);
+const stamp = ran ? readFileSync(FIX + '/stamp', 'utf8') : '';
 const set = JSON.parse(FINDING_SET.replaceAll('STAMP', stamp).replaceAll('SHA', '${f.HEAD}'));
 set.findings = set.findings.filter(({ from }) => !from || (from === 'run' ? ran : read >= from));
 console.log(JSON.stringify(set));
@@ -365,6 +366,35 @@ test('a finding posted while the review starts or runs is never approved over', 
   assert.equal(running.work.ACME_AUTO_VERDICT, '1');
   assert.equal(running.outcome.verdict, 'WAITING');
   assert.equal(running.read('post.json'), '');
+});
+
+test('a blocking finding from another session of the same account is never approved over', () => {
+  const beside = { ...posted('Must fix'), run: '7-STAMP-Reviewer' };
+  for (const [scene, state] of [['pass', 'COMMENTED'], ['ok', 'APPROVED']]) {
+    for (const finding of [beside, posted('Must fix')]) {
+      const r = workRun(scene, { fleet: true, config: AUTO, state, reviewed: 1, findings: [{ ...finding, author: 'Reviewer' }] });
+      assert.equal(r.outcome.verdict, 'INCOMPLETE', `${scene} ${finding.run}`);
+      assert.equal(r.read('post.json'), '');
+    }
+    const nit = workRun(scene, { fleet: true, config: AUTO, state, reviewed: 1, findings: [posted('Preferential')] });
+    assert.equal(nit.outcome.verdict, 'CLEAN', scene);
+  }
+});
+
+test('a blocking finding written by hand holds the approval, another remark does not', () => {
+  const byHand = (tag, from, resolved = false) => workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', reviewed: 1, findings: [{ author: 'person', run: null, tag, open: true, from, resolved }] });
+  for (const from of [undefined, 'run']) {
+    const held = byHand('Must fix', from);
+    assert.equal(held.work.args[1], '/acme:validate u --force');
+    assert.equal(held.work.ACME_AUTO_VERDICT, from ? '1' : '0');
+    assert.equal(held.outcome.verdict, 'WAITING');
+    assert.equal(held.outcome.findings, 1);
+    assert.equal(held.read('post.json'), '');
+  }
+  assert.equal(byHand(null).outcome.verdict, 'CLEAN');
+  assert.equal(byHand('Must fix', undefined, true).outcome.verdict, 'CLEAN');
+  const answered = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true), { author: 'person', run: null, tag: 'Must fix', open: true }] });
+  assert.equal(answered.work.args[1], '/acme:verify u');
 });
 
 test('a pass withheld on a small tier is approved by the runner on the same head', () => {

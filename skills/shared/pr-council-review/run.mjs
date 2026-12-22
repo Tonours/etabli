@@ -134,25 +134,26 @@ function pluginRoot(plugin) {
   return usable.installPath;
 }
 
-/** The plugin findings still open on the PR. A partial set throws: it is never an empty one. */
+/** The marked findings still open on the PR, and the blocking ones somebody wrote by hand. A partial set throws: it is never an empty one. */
 async function openFindings(root, repo, number, head) {
   const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
   if (head && set.head && set.head !== head) throw new Error("the PR moved while reading findings");
   if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
   const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
-  return set.findings.filter((f) => f.run && isOpen(f));
+  return set.findings.filter((f) => isOpen(f) && (f.run || (!f.resolved && isBlocking(f))));
 }
 
 const isBy = (finding, login) => String(finding.author).toLowerCase() === login;
 
-/** A requested review always runs: open findings only select verification, once the author acted on them. */
+/** A requested review always runs: marked findings only select verification, once the author acted on them. */
 function workSkill(config, open, autoUser, post) {
+  const marked = open.filter((f) => f.run);
   const modes = pluginModes(config.plugin);
   const unattended = process.env[modes.unattended] === "1" || process.env.GITHUB_ACTIONS === "true";
   const me = unattended ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null;
-  const acted = open.some((f) => (me === null || isBy(f, me)) && f.acted_since_last_word === true);
+  const acted = marked.some((f) => (me === null || isBy(f, me)) && f.acted_since_last_word === true);
   // The plugin cannot verify another reviewer's findings unattended.
-  const verifiable = !autoUser || open.every((f) => isBy(f, autoUser));
+  const verifiable = !autoUser || marked.every((f) => isBy(f, autoUser));
   if (!post || !acted || !verifiable) return config.review;
   if (unattended && process.env[modes.unattended] !== "1") throw new Error(`CI verification requires ${modes.unattended}=1`);
   return config.verify;
@@ -243,11 +244,12 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
   const found = open.filter((f) => isBy(f, me) && f.sha === outcome.head && ran(f.run));
   const earlier = open.length - found.length;
   const blocking = found.filter(isBlocking);
+  const passed = posted.filter((r) => ran(passedRun(r, target)?.marker.run));
+  const runs = new Set([...passed.map((r) => passedRun(r, target).marker.run), ...found.map((f) => f.run),
+    ...verdicts.map((r) => / run (\S+):/.exec(r.body)[1])]);
+  // Another session of this account may have reviewed the same head meanwhile.
+  if (runs.size > 1) throw new Error("no unique new review on the reviewed head; check the PR before retrying");
   if (earlier || (held && blocking.length)) {
-    const passed = posted.filter((r) => ran(passedRun(r, target)?.marker.run));
-    const runs = new Set([...passed.map((r) => passedRun(r, target).marker.run), ...found.map((f) => f.run)]);
-    // Another session of this account may have reviewed the same head meanwhile.
-    if (runs.size !== 1) throw new Error("no unique new review on the reviewed head; check the PR before retrying");
     if (blocking.length === 0 && passed.length === 0) throw new Error("the review did not finish; check the PR before retrying");
     outcome.review_url = (passed.at(-1) ?? posted.at(-1))?.html_url ?? null;
     outcome.verdict = blocking.length ? "FINDINGS" : "WAITING";
@@ -255,7 +257,7 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
     return;
   }
   const passes = posted.map((r) => passApproval(r, target)).filter(Boolean);
-  if (verdicts.length === 0 && passes.length === 1 && !posted.some((r) => r.state === "CHANGES_REQUESTED")) {
+  if (verdicts.length === 0 && passes.length === 1 && blocking.length === 0 && !posted.some((r) => r.state === "CHANGES_REQUESTED")) {
     outcome.review_url = "unknown: check the PR before any retry";
     const approved = JSON.parse(gh(["api", `repos/${repo}/pulls/${number}/reviews`, "--input", "-"], JSON.stringify(passes[0])));
     if (approved.state !== "APPROVED") throw new Error("GitHub did not confirm the approval");
@@ -264,7 +266,9 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
     return;
   }
   if (verdicts.length !== 1) throw new Error("no unique new verdict on the reviewed head; check the PR before retrying");
-  outcome.verdict = verdicts[0].state === "APPROVED" ? "CLEAN" : "FINDINGS";
+  const approved = verdicts[0].state === "APPROVED";
+  if (approved && blocking.length) throw new Error("the plugin approved over its own blocking finding; check the PR");
+  outcome.verdict = approved ? "CLEAN" : "FINDINGS";
 }
 
 async function workReview(config, options, number, repo, outcome) {
