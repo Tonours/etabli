@@ -27,7 +27,7 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   const verify = fs.existsSync(FIX + '/work.log') && JSON.parse(fs.readFileSync(FIX + '/work.log')).args[1].startsWith('/acme:verify ');
   const action = process.env.WORK_STATE === 'APPROVED' ? 'Approved' : 'Changes requested';
   const stamp = at.replace(/[^0-9]/g, '').slice(0, 14);
-  const body = SCENE.startsWith('pass') ? process.env.PASS_BODY.replaceAll('STAMP', stamp).replaceAll('SHA', HEAD) : SCENE === 'blocked-comment' ? '<!-- acme:v1 {"kind":"run","by_tag":{"must-fix":1}} -->' : SCENE === 'manual' ? 'LGTM' : action + ' after /' + (verify ? 'verify' : 'validate') + ' run 7-' + stamp + '-reviewer' + (verify ? '-verify' : '') + ': result';
+  const body = SCENE.startsWith('pass') || SCENE === 'findings' ? process.env.PASS_BODY.replaceAll('STAMP', stamp).replaceAll('SHA', HEAD) : SCENE === 'blocked-comment' ? '<!-- acme:v1 {"kind":"run","by_tag":{"must-fix":1}} -->' : SCENE === 'manual' ? 'LGTM' : action + ' after /' + (verify ? 'verify' : 'validate') + ' run 7-' + stamp + '-reviewer' + (verify ? '-verify' : '') + ': result';
   const own = process.env.WORK_STATE && fs.existsSync(FIX + '/work.log') ? [{ user: { login: 'reviewer' }, id: 42, body, commit_id: SCENE === 'wrong-head' ? BASE : HEAD, state: process.env.WORK_STATE, submitted_at: at, html_url: 'https://example.test/work' }] : [];
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
@@ -222,15 +222,16 @@ test('denied calls are counted and shown', () => {
 
 const WORK = { plugin: 'acme', review: 'validate', verify: 'verify', env: { ACME_AUTO: '1' }, fork_env: { ACME_NO_EXEC: '1' } };
 
-function workRun(scene, { fleet = false, findings = [], state = '', unattended = false, ci = false, args = ['7'], config = WORK } = {}) {
+function workRun(scene, { fleet = false, findings = [], state = '', unattended = false, ci = false, reviewed = 0, marker, args = ['7'], config = WORK } = {}) {
   const f = fixture(scene, json([]));
   writeFileSync(f.env.ETABLI_WORK_ORGS_FILE, '# work\nOrg\n');
   if (config) writeFileSync(f.env.PR_REVIEW_WORK_CONFIG, JSON.stringify(config));
   const plugin = join(f.env.FIX, 'plugin', 'scripts');
   mkdirSync(join(plugin, 'lib'), { recursive: true });
   writeFileSync(join(plugin, 'finding-set.mjs'), 'console.log(process.env.FINDING_SET);\n');
+  writeFileSync(join(plugin, 'reviewed-at-sha.mjs'), `process.exit(process.argv.slice(2).join(' ') === '--repo org/repo --pr 7 --sha ${f.HEAD}' ? ${reviewed} : 9);\n`);
   writeFileSync(join(plugin, 'lib', 'index.mjs'), 'export const isOpen = (f) => f.open;\n');
-  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), WORK_STATE: state, PASS_BODY: passBody(), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), WORK_STATE: state, PASS_BODY: scene === 'findings' ? findingsBody(marker) : passBody(marker), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
   if (fleet) {
     env.FLEET_SESSION_ID = 'fixture';
     if (fleet !== 'legacy') args = [...args, '--fleet-head', fleet === 'stale' ? f.BASE : f.HEAD];
@@ -253,9 +254,6 @@ test('Fleet requires the requested head and never replays a saved payload', () =
   const v = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true)] });
   assert.equal(v.status, 1);
   assert.equal(v.work.args[1], '/acme:verify u');
-  const waiting = workRun('ok', { fleet: true, config: AUTO, findings: [open(false)] });
-  assert.equal(waiting.outcome.verdict, 'WAITING');
-  assert.equal(waiting.work, '');
   for (const opts of [{ fleet: 'stale' }, { fleet: 'legacy' }, { fleet: true, config: null }]) {
     const stopped = workRun('ok', { config: AUTO, ...opts });
     assert.equal(stopped.status, 4);
@@ -286,6 +284,51 @@ function passBody(marker = SMALL) {
   const run = '7-STAMP-reviewer';
   return `Passed /validate run ${run}: nothing blocking posted, 0 preferential or code style, 0 suppressed below \`all\`. Small tier: correctness was read inline.\n<!-- acme:v1 ${JSON.stringify({ run, sha: 'SHA', ...marker })} -->`;
 }
+
+function findingsBody(marker) {
+  return `Spec: read.\n<!-- acme:v1 {"kind":"finding"} -->\n${passBody(marker).split('\n')[1]}`;
+}
+
+test('a requested review runs again on a head already reviewed', () => {
+  for (const reviewed of [1, 4, 2]) {
+    const r = workRun('ok', { fleet: true, config: AUTO, state: 'APPROVED', reviewed });
+    assert.equal(r.status, 0);
+    assert.equal(r.work.args[1], '/acme:validate u --force');
+  }
+  assert.equal(workRun('ok', { reviewed: 4 }).outcome.command, '/acme:validate u --force');
+  assert.equal(workRun('ok', { reviewed: 4, args: ['7', '--dry-run'] }).outcome.command, '/acme:validate u --dry-run --force');
+  assert.equal(workRun('ok', { reviewed: 4, findings: [open(true)] }).outcome.command, '/acme:verify u');
+});
+
+test('a requested review runs past open findings and never approves over them', () => {
+  const other = { ...open(true), author: 'another' };
+  for (const findings of [[open(false)], [open(null)], [other], [open(true), other]]) {
+    const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', findings, reviewed: 1 });
+    assert.equal(r.status, 6, JSON.stringify(findings));
+    assert.equal(r.work.args[1], '/acme:validate u --force');
+    assert.equal(r.work.ACME_UNATTENDED, '1');
+    assert.equal(r.work.ACME_AUTO_VERDICT, '0');
+    assert.equal(r.outcome.verdict, 'WAITING');
+    assert.equal(r.outcome.findings, findings.length);
+    assert.equal(r.outcome.review_url, 'https://example.test/work');
+    assert.equal(r.read('post.json'), '');
+  }
+});
+
+test('a review past open findings reports the new ones, and nothing without its own run on the head', () => {
+  const past = (scene, opts) => workRun(scene, { fleet: true, config: AUTO, state: 'COMMENTED', findings: [open(false)], ...opts });
+  const found = past('findings', { marker: { ...SMALL, by_tag: { ...SMALL.by_tag, 'should-fix': 1 } } });
+  assert.equal(found.status, 1);
+  assert.equal(found.outcome.review_url, 'https://example.test/work');
+  assert.equal(past('findings').outcome.verdict, 'WAITING');
+  for (const [scene, opts] of [['ok', { state: '' }], ['manual', {}], ['blocked-comment', {}], ['pass', { marker: { ...SMALL, sha: 'b'.repeat(40) } }],
+    ['pass', { marker: { ...SMALL, run: '8-STAMP-reviewer' } }], ['pass', { marker: { ...SMALL, run: '7-20200101000000-reviewer' } }],
+    ['pass', { marker: { ...SMALL, by_tag: undefined } }], ['pass-moved', {}]]) {
+    const r = past(scene, opts);
+    assert.ok(r.work);
+    assert.equal(r.status, 4, scene);
+  }
+});
 
 test('a pass withheld on a small tier is approved by the runner on the same head', () => {
   const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED' });
@@ -338,13 +381,13 @@ test('native auto verdict never claims an old, missing, comment-only or mismatch
   }
 });
 
-test('auto verdict stays out of forks, own PRs, CI, dry runs and other reviewers’ verification', () => {
+test('auto verdict stays out of forks, own PRs, CI and dry runs', () => {
   const fork = workRun('fork', { config: AUTO });
   assert.equal(fork.status, 4);
   assert.equal(fork.outcome.command, undefined);
   assert.equal(fork.work, '');
   for (const [scene, opts] of [['own', {}], ['ok', { ci: true }], ['ok', { args: ['7', '--dry-run'] }],
-    ['ok', { findings: [{ ...open(true), author: 'another' }] }]]) {
+    ['own', { findings: [{ ...open(true), author: 'another' }] }]]) {
     const r = workRun(scene, { config: AUTO, ...opts });
     assert.equal(r.status, 5);
     assert.equal(r.work, '');
@@ -380,31 +423,26 @@ test('CI verification requires the plugin to enforce the same account scope', ()
   assert.equal(workRun('ok', { findings, ci: true, unattended: true }).outcome.command, '/acme:verify u');
 });
 
-test('unknown activity is not a request to wait for the author', () => {
-  const r = workRun('ok', { findings: [open(null)] });
-  assert.equal(r.status, 4);
-  assert.match(r.outcome.error, /unknown/);
-});
-
 test('a merged work PR has no command', () => {
   const r = workRun('merged');
   assert.equal(r.status, 4);
   assert.equal(r.outcome.command, undefined);
 });
 
-test('open findings nobody answered run nothing', () => {
-  const r = workRun('ok', { findings: [open(false)] });
-  assert.equal(r.status, 4);
-  assert.match(r.outcome.error, /1 open finding\(s\) wait for the author/);
-  assert.equal(r.outcome.command, undefined);
+test('open findings nobody answered, or of unknown activity, hand a review over', () => {
+  for (const acted of [false, null]) {
+    const r = workRun('ok', { findings: [open(acted)] });
+    assert.equal(r.status, 5);
+    assert.equal(r.outcome.command, '/acme:validate u');
+  }
 });
 
 test('a dry run hands a dry review over and never verifies', () => {
   const quiet = workRun('ok', { args: ['7', '--dry-run'] });
   assert.equal(quiet.status, 5);
   assert.equal(quiet.outcome.command, '/acme:validate u --dry-run');
-  const verify = workRun('ok', { args: ['7', '--dry-run'], findings: [open(true)] });
-  assert.match(verify.outcome.error, /nothing run on --dry-run/);
+  const answered = workRun('ok', { args: ['7', '--dry-run'], findings: [open(true)] });
+  assert.equal(answered.outcome.command, '/acme:validate u --dry-run');
 });
 
 test('a work org without a work review setup keeps the built-in review', () => {

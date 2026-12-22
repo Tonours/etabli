@@ -47,4 +47,6 @@ Limits: one repository, and both judges are Claude models. These times are means
 
 In a work repository, the configured plugin now runs unattended and posts its own approval or change request, which the runner confirms on GitHub for the exact head. When the plugin passes with nothing blocking but withholds its approval, the runner approves that head for two gaps only: correctness read inline on a small tier, and no linked ticket. The owner accepts the risk of a missed defect there, because these pull requests otherwise wait for an approval nobody questions. Any other gap still waits for a person.
 
+A requested review always runs. The runner used to stop on a head the plugin had already reviewed, and on open findings nobody had answered or that belonged to another reviewer. It now passes `--force` in the first case and runs a review past the findings in the second. The price is a full re-read of a head nobody changed. A run past open findings never approves, because the plugin only counts what that run posted.
+
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.
