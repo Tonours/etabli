@@ -29,6 +29,8 @@ else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   const stamp = at.replace(/[^0-9]/g, '').slice(0, 14);
   const body = SCENE.startsWith('pass') || SCENE === 'findings' ? process.env.PASS_BODY.replaceAll('STAMP', stamp).replaceAll('SHA', HEAD) : SCENE === 'blocked-comment' ? '<!-- acme:v1 {"kind":"run","by_tag":{"must-fix":1}} -->' : SCENE === 'manual' ? 'LGTM' : action + ' after /' + (verify ? 'verify' : 'validate') + ' run 7-' + stamp + '-reviewer' + (verify ? '-verify' : '') + ': result';
   const own = process.env.WORK_STATE && fs.existsSync(FIX + '/work.log') ? [{ user: { login: 'reviewer' }, id: 42, body, commit_id: SCENE === 'wrong-head' ? BASE : HEAD, state: process.env.WORK_STATE, submitted_at: at, html_url: 'https://example.test/work' }] : [];
+  if (own.length && SCENE === 'pass-twice') own.push({ ...own[0], id: 43, body: body.replace('-reviewer"', '-reviewer-2"') });
+  if (own.length && SCENE === 'pass-beside') own.push({ ...own[0], id: 43, body: 'LGTM', html_url: 'https://example.test/other' });
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
 else if (args[0] === 'pr') {
@@ -282,7 +284,7 @@ const SMALL = { tier: 'small', security: 'clean', by_tag: { 'must-fix': 0, 'shou
 
 function passBody(marker = SMALL) {
   const run = '7-STAMP-reviewer';
-  return `Passed /validate run ${run}: nothing blocking posted, 0 preferential or code style, 0 suppressed below \`all\`. Small tier: correctness was read inline.\n<!-- acme:v1 ${JSON.stringify({ run, sha: 'SHA', ...marker })} -->`;
+  return `Passed /validate run ${run}: nothing blocking posted, 0 preferential or code style, 0 suppressed below \`all\`. Small tier: correctness was read inline.\n<!-- acme:v1 ${JSON.stringify({ kind: 'run', run, sha: 'SHA', ...marker })} -->`;
 }
 
 function findingsBody(marker) {
@@ -302,8 +304,9 @@ test('a requested review runs again on a head already reviewed', () => {
 
 test('a requested review runs past open findings and never approves over them', () => {
   const other = { ...open(true), author: 'another' };
-  for (const findings of [[open(false)], [open(null)], [other], [open(true), other]]) {
-    const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', findings, reviewed: 1 });
+  const cases = [[open(false)], [open(null)], [other], [open(true), other]].flatMap((findings) => [false, true].map((unattended) => [findings, unattended]));
+  for (const [findings, unattended] of cases) {
+    const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED', findings, unattended, reviewed: 1 });
     assert.equal(r.status, 6, JSON.stringify(findings));
     assert.equal(r.work.args[1], '/acme:validate u --force');
     assert.equal(r.work.ACME_UNATTENDED, '1');
@@ -321,9 +324,11 @@ test('a review past open findings reports the new ones, and nothing without its 
   assert.equal(found.status, 1);
   assert.equal(found.outcome.review_url, 'https://example.test/work');
   assert.equal(past('findings').outcome.verdict, 'WAITING');
+  assert.equal(past('pass-beside').outcome.review_url, 'https://example.test/work');
   for (const [scene, opts] of [['ok', { state: '' }], ['manual', {}], ['blocked-comment', {}], ['pass', { marker: { ...SMALL, sha: 'b'.repeat(40) } }],
     ['pass', { marker: { ...SMALL, run: '8-STAMP-reviewer' } }], ['pass', { marker: { ...SMALL, run: '7-20200101000000-reviewer' } }],
-    ['pass', { marker: { ...SMALL, by_tag: undefined } }], ['pass-moved', {}]]) {
+    ['pass', { marker: { ...SMALL, by_tag: undefined } }], ['pass', { marker: { ...SMALL, by_tag: {} } }],
+    ['pass', { marker: { ...SMALL, kind: 'finding' } }], ['pass-twice', {}], ['pass-moved', {}]]) {
     const r = past(scene, opts);
     assert.ok(r.work);
     assert.equal(r.status, 4, scene);
@@ -434,6 +439,7 @@ test('open findings nobody answered, or of unknown activity, hand a review over'
     const r = workRun('ok', { findings: [open(acted)] });
     assert.equal(r.status, 5);
     assert.equal(r.outcome.command, '/acme:validate u');
+    assert.equal(r.outcome.findings, 1);
   }
 });
 

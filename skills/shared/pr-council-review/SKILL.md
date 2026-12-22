@@ -13,13 +13,13 @@ By default it publishes: findings become one COMMENT review pinned to the review
 
 ## Work repositories
 
-For orgs in `~/.config/etabli/work-orgs` with `~/.config/etabli/work-review.json`, run from the target clone. Only open PRs qualify. A requested review always runs. The configured review skill is the default, with `--force` when the plugin already reviewed that head. Open marked findings select verification instead once the author replied or changed the affected path. Dry runs never verify. A fresh plugin review takes the URL alone. The plugin reserves `--post` for replaying a saved dry run.
+For orgs in `~/.config/etabli/work-orgs` with `~/.config/etabli/work-review.json`, run from the target clone. Only open PRs qualify. The runner never refuses a requested review because the head was reviewed or findings are open. The plugin still stops when its own CI review is running on the head, or when it cannot read its review record: say so. The configured review skill is the default, with `--force` when the plugin already reviewed that head. Open marked findings select verification instead once the author replied or changed the affected path. Dry runs never verify. A fresh plugin review takes the URL alone. The plugin reserves `--post` for replaying a saved dry run.
 
 When the configuration’s `env` sets both `<PLUGIN>_UNATTENDED` and `<PLUGIN>_AUTO_VERDICT` to `"1"` (`<PLUGIN>` is the configured plugin name in upper case), allow up to 60 minutes. The runner starts the configured plugin once in a separate Claude process for eligible same-repository PRs. The plugin may approve, request changes or withhold a verdict. Read its report and the confirmed GitHub review. Never repeat the command or post a verdict yourself. A comment alone is not an approval, with one exception: when the run passed with nothing blocking and withheld its verdict only because a small tier read correctness inline or no ticket is linked, the runner approves the same head itself.
 
 When a review runs past open findings, nobody approves: the plugin posts its comments without a verdict, and the runner reports `FINDINGS` or `WAITING`.
 
-Dry runs, self reviews and CI stay outside automatic mode. A fork requires `<PLUGIN>_NO_EXEC=1` in the calling session. Unattended verification only covers this account’s findings. On `HANDOFF` only, invoke `command` once with the Skill tool in this conversation. If unavailable, report the command and stop. The plugin handles confirmation. `--model` does not apply.
+Dry runs, self reviews and CI stay outside automatic mode. A fork requires `<PLUGIN>_NO_EXEC=1` in the calling session. Unattended verification only covers this account’s findings. On `HANDOFF` only, invoke `command` once with the Skill tool in this conversation. If unavailable, report the command and stop. The plugin handles confirmation. When the JSON carries `findings`, that many earlier findings are still open and the plugin may not count them: refuse any approval it offers, and report the count. `--model` does not apply.
 
 ## Read the result
 

@@ -146,10 +146,11 @@ async function workSkill(config, root, repo, number, autoUser, { fleetHead, post
   const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
   const unattended = process.env[modes.unattended] === "1" || process.env.GITHUB_ACTIONS === "true";
   const me = unattended ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null;
-  const open = set.findings.filter((f) => f.run && isOpen(f) && (me === null || String(f.author).toLowerCase() === me));
-  const acted = open.some((f) => f.acted_since_last_word === true);
+  const open = set.findings.filter((f) => f.run && isOpen(f));
+  const by = (f, login) => String(f.author).toLowerCase() === login;
+  const acted = open.some((f) => (me === null || by(f, me)) && f.acted_since_last_word === true);
   // The plugin cannot verify another reviewer's findings unattended.
-  const verifiable = !autoUser || open.every((f) => String(f.author).toLowerCase() === autoUser);
+  const verifiable = !autoUser || open.every((f) => by(f, autoUser));
   if (!post || !acted || !verifiable) return { skill: config.review, held: open.length };
   if (unattended && process.env[modes.unattended] !== "1") throw new Error(`CI verification requires ${modes.unattended}=1`);
   return { skill: config.verify, held: 0 };
@@ -224,12 +225,15 @@ async function autoReview(repo, number, me, command, modes, effort, { verifying,
   const latest = readPr(number, repo);
   if (latest.state !== "OPEN" || latest.headRefOid !== outcome.head) throw new Error("PR moved or closed during review");
   if (held) {
-    const runs = posted.map((r) => runMarker(r.body)).filter((marker) => {
-      const [, pr, at] = /^(\d+)-(\d{14})-/.exec(marker?.run ?? "") ?? [];
-      return pr === number && at >= started && at <= ended && marker.sha === outcome.head && marker.by_tag;
+    const runs = posted.map((r) => ({ ...runMarker(r.body), url: r.html_url })).filter(({ kind, run: id, sha, by_tag: tags }) => {
+      const [, pr, at] = /^(\d+)-(\d{14})-/.exec(id ?? "") ?? [];
+      return kind === "run" && pr === number && at >= started && at <= ended && sha === outcome.head &&
+        BLOCKING.every((tag) => Number.isInteger(tags?.[tag]));
     });
-    if (runs.length === 0) throw new Error("no new review on the reviewed head; check the PR before retrying");
-    const blocking = runs.some(({ by_tag: tags }) => BLOCKING.some((tag) => tags[tag] !== 0));
+    // Another session of this account may have reviewed the same head meanwhile.
+    if (new Set(runs.map((r) => r.run)).size !== 1) throw new Error("no unique new review on the reviewed head; check the PR before retrying");
+    outcome.review_url = runs.at(-1).url;
+    const blocking = runs.some(({ by_tag: tags }) => BLOCKING.some((tag) => tags[tag] > 0));
     outcome.verdict = blocking ? "FINDINGS" : "WAITING";
     if (!blocking) outcome.findings = held;
     return;
@@ -279,6 +283,7 @@ async function workReview(config, options, number, repo, outcome) {
   }
   outcome.command = command;
   outcome.verdict = "HANDOFF";
+  if (held) outcome.findings = held;
 }
 
 const SEVERITY = { "🔴": "important", "🟡": "nit", "🟣": "pre_existing" };
