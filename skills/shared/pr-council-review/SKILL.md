@@ -17,7 +17,7 @@ For orgs in `~/.config/etabli/work-orgs` with `~/.config/etabli/work-review.json
 
 When the configuration’s `env` sets both `<PLUGIN>_UNATTENDED` and `<PLUGIN>_AUTO_VERDICT` to `"1"` (`<PLUGIN>` is the configured plugin name in upper case), allow up to 60 minutes. The runner starts the configured plugin once in a separate Claude process for eligible same-repository PRs. The plugin may approve, request changes or withhold a verdict. Read its report and the confirmed GitHub review. Never repeat the command or post a verdict yourself. A comment alone is not an approval, with one exception: when the run passed with nothing blocking and withheld its verdict only because a small tier read correctness inline or no ticket is linked, the runner approves the same head itself.
 
-When a review runs past open findings, nobody approves: the plugin posts its comments without a verdict, and the runner reports `FINDINGS` or `WAITING`.
+When a review runs past open findings, nobody approves: the plugin posts its comments without a verdict, and the runner reports `FINDINGS` or `WAITING`. The runner reads the open findings again right before the launch and once the run ends, so one posted meanwhile counts too.
 
 Dry runs, self reviews and CI stay outside automatic mode. A fork requires `<PLUGIN>_NO_EXEC=1` in the calling session. Unattended verification only covers this account’s findings. On `HANDOFF` only, invoke `command` once with the Skill tool in this conversation. If unavailable, report the command and stop. The plugin handles confirmation. When the JSON carries `findings`, that many earlier findings are still open and the plugin may not count them: refuse any approval it offers, and report the count. `--model` does not apply.
 

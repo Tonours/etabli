@@ -134,26 +134,28 @@ function pluginRoot(plugin) {
   return usable.installPath;
 }
 
-/**
- * The skill for this run. A requested review always runs: open findings never stop it, they only
- * select verification once the author acted, and are counted in `held` when a review runs past them.
- */
-async function workSkill(config, root, repo, number, autoUser, { fleetHead, post }) {
-  const modes = pluginModes(config.plugin);
+/** The plugin findings still open on the PR. A partial set throws: it is never an empty one. */
+async function openFindings(root, repo, number, head) {
   const set = JSON.parse(run(process.execPath, [join(root, "scripts/finding-set.mjs"), "--repo", repo, "--pr", number]));
-  if (fleetHead && set.head && set.head !== fleetHead) throw new Error("the PR moved while reading findings");
+  if (head && set.head && set.head !== head) throw new Error("the PR moved while reading findings");
   if (set.incomplete || set.threads_truncated) throw new Error("the finding set is incomplete");
   const { isOpen } = await import(pathToFileURL(join(root, "scripts/lib/index.mjs")).href);
+  return set.findings.filter((f) => f.run && isOpen(f));
+}
+
+const isBy = (finding, login) => String(finding.author).toLowerCase() === login;
+
+/** A requested review always runs: open findings only select verification, once the author acted on them. */
+function workSkill(config, open, autoUser, post) {
+  const modes = pluginModes(config.plugin);
   const unattended = process.env[modes.unattended] === "1" || process.env.GITHUB_ACTIONS === "true";
   const me = unattended ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null;
-  const open = set.findings.filter((f) => f.run && isOpen(f));
-  const by = (f, login) => String(f.author).toLowerCase() === login;
-  const acted = open.some((f) => (me === null || by(f, me)) && f.acted_since_last_word === true);
+  const acted = open.some((f) => (me === null || isBy(f, me)) && f.acted_since_last_word === true);
   // The plugin cannot verify another reviewer's findings unattended.
-  const verifiable = !autoUser || open.every((f) => by(f, autoUser));
-  if (!post || !acted || !verifiable) return { skill: config.review, held: open.length };
+  const verifiable = !autoUser || open.every((f) => isBy(f, autoUser));
+  if (!post || !acted || !verifiable) return config.review;
   if (unattended && process.env[modes.unattended] !== "1") throw new Error(`CI verification requires ${modes.unattended}=1`);
-  return { skill: config.verify, held: 0 };
+  return config.verify;
 }
 
 /** Whether the plugin would refuse this head as already reviewed. An unreadable answer counts as reviewed. */
@@ -176,30 +178,38 @@ function runMarker(body) {
 }
 
 const BLOCKING = ["must-fix", "should-fix", "violates-conventions"];
+const isBlocking = ({ tag }) => BLOCKING.includes(String(tag).toLowerCase().replaceAll(" ", "-"));
 const ACCEPTED_LENS = ["ran", "inline"];
+
+/** The first line and marker of a run that passed on this head, else null. A run still waiting on a lens never passes. */
+function passedRun(review, { number, head, skill }) {
+  const [line] = (review.body ?? "").split("\n");
+  const pass = /^(?:Passed|Approved after) \/([\w-]+) run ((\d+)-\d{14}-[\w-]+): nothing blocking posted, /.exec(line);
+  const marker = runMarker(review.body);
+  const own = pass && pass[1] === skill && pass[3] === String(number) && marker?.run === pass[2] && marker.sha === head;
+  return own && BLOCKING.every((tag) => marker.by_tag?.[tag] === 0) ? { line, marker } : null;
+}
 
 /**
  * The approval of a run that passed but withheld its own verdict, else null. The owner accepts two gaps:
  * correctness read inline on a small tier, and no linked ticket. Any other gap stays with a person.
  */
-export function passApproval(review, { number, head, skill }) {
-  const [line] = (review.body ?? "").split("\n");
-  const pass = /^Passed \/([\w-]+) run ((\d+)-\d{14}-[\w-]+): nothing blocking posted, /.exec(line);
-  if (!pass || review.state !== "COMMENTED" || pass[1] !== skill || pass[3] !== String(number)) return null;
-  const marker = runMarker(review.body);
-  if (!marker) return null;
-  const { run: id, sha, tier, by_tag: tags, security, lenses } = marker;
-  const complete = id === pass[2] && sha === head && lenses?.correctness && lenses.linear &&
-    BLOCKING.every((tag) => tags?.[tag] === 0) &&
+export function passApproval(review, target) {
+  const passed = passedRun(review, target);
+  if (!passed || review.state !== "COMMENTED") return null;
+  const { line, marker: { tier, security, lenses } } = passed;
+  const complete = lenses?.correctness && lenses.linear &&
     ["posted", "clean", "not-triggered"].includes(security) &&
     (lenses.correctness === "ran" || tier === "small") &&
     Object.entries(lenses).every(([lens, state]) => ACCEPTED_LENS.includes(state) || (lens === "linear" && state === "absent"));
-  return complete ? { commit_id: head, event: "APPROVE", body: line.replace("Passed", "Approved after") } : null;
+  return complete ? { commit_id: target.head, event: "APPROVE", body: line.replace("Passed", "Approved after") } : null;
 }
 
-async function autoReview(repo, number, me, command, modes, effort, { verifying, held }, outcome) {
+async function autoReview(repo, number, me, command, modes, effort, { root, verifying }, outcome) {
   const reviews = () => JSON.parse(gh(["api", `repos/${repo}/pulls/${number}/reviews?per_page=100`, "--paginate", "--slurp"])).flat();
   const before = new Set(reviews().map((r) => r.id));
+  // Read last: a finding posted since the skill was chosen must also keep the plugin from approving.
+  const held = verifying ? 0 : (await openFindings(root, repo, number, outcome.head)).length;
   const env = { ...process.env, ETABLI_REVIEW_HEAD: outcome.head, ENABLE_TOOL_SEARCH: "true", [modes.unattended]: "1", [modes.autoVerdict]: held ? "0" : "1" };
   const args = ["-p", command, "--effort", effort, "--permission-mode", "auto", "--permission-prompts", "none", "--output-format", "json"];
   const stamp = () => new Date().toISOString().replace(/\D/g, "").slice(0, 14);
@@ -224,21 +234,27 @@ async function autoReview(repo, number, me, command, modes, effort, { verifying,
 
   const latest = readPr(number, repo);
   if (latest.state !== "OPEN" || latest.headRefOid !== outcome.head) throw new Error("PR moved or closed during review");
-  if (held) {
-    const runs = posted.map((r) => ({ ...runMarker(r.body), url: r.html_url })).filter(({ kind, run: id, sha, by_tag: tags }) => {
-      const [, pr, at] = /^(\d+)-(\d{14})-/.exec(id ?? "") ?? [];
-      return kind === "run" && pr === number && at >= started && at <= ended && sha === outcome.head &&
-        BLOCKING.every((tag) => Number.isInteger(tags?.[tag]));
-    });
+  const target = { number, head: outcome.head, skill: outcome.skill };
+  const open = verifying ? [] : await openFindings(root, repo, number, outcome.head);
+  const ran = (id) => {
+    const [, pr, at, actor] = /^(\d+)-(\d{14})-([\w-]+)$/.exec(id ?? "") ?? [];
+    return pr === number && at >= started && at <= ended && actor.toLowerCase() === me;
+  };
+  const found = open.filter((f) => isBy(f, me) && f.sha === outcome.head && ran(f.run));
+  const earlier = open.length - found.length;
+  const blocking = found.filter(isBlocking);
+  if (earlier || (held && blocking.length)) {
+    const passed = posted.filter((r) => ran(passedRun(r, target)?.marker.run));
+    const runs = new Set([...passed.map((r) => passedRun(r, target).marker.run), ...found.map((f) => f.run)]);
     // Another session of this account may have reviewed the same head meanwhile.
-    if (new Set(runs.map((r) => r.run)).size !== 1) throw new Error("no unique new review on the reviewed head; check the PR before retrying");
-    outcome.review_url = runs.at(-1).url;
-    const blocking = runs.some(({ by_tag: tags }) => BLOCKING.some((tag) => tags[tag] > 0));
-    outcome.verdict = blocking ? "FINDINGS" : "WAITING";
-    if (!blocking) outcome.findings = held;
+    if (runs.size !== 1) throw new Error("no unique new review on the reviewed head; check the PR before retrying");
+    if (blocking.length === 0 && passed.length === 0) throw new Error("the review did not finish; check the PR before retrying");
+    outcome.review_url = (passed.at(-1) ?? posted.at(-1))?.html_url ?? null;
+    outcome.verdict = blocking.length ? "FINDINGS" : "WAITING";
+    if (blocking.length === 0) outcome.findings = earlier;
     return;
   }
-  const passes = posted.map((r) => passApproval(r, { number, head: outcome.head, skill: outcome.skill })).filter(Boolean);
+  const passes = posted.map((r) => passApproval(r, target)).filter(Boolean);
   if (verdicts.length === 0 && passes.length === 1 && !posted.some((r) => r.state === "CHANGES_REQUESTED")) {
     outcome.review_url = "unknown: check the PR before any retry";
     const approved = JSON.parse(gh(["api", `repos/${repo}/pulls/${number}/reviews`, "--input", "-"], JSON.stringify(passes[0])));
@@ -265,10 +281,13 @@ async function workReview(config, options, number, repo, outcome) {
   const me = eligible ? gh(["api", "user", "--jq", ".login"]).toLowerCase() : null;
   const candidate = me && me !== pr.author.login.toLowerCase() ? me : null;
   const root = pluginRoot(config.plugin);
-  const { skill, held } = await workSkill(config, root, repo, number, candidate, options);
+  // Read before the findings: one posted in between then makes the plugin stop instead of being forced past.
+  const reviewed = reviewedAt(root, repo, number, outcome.head);
+  const open = await openFindings(root, repo, number, options.fleetHead);
+  const skill = workSkill(config, open, candidate, options.post);
   const verifying = skill === config.verify;
   // The plugin's --post replays a saved dry-run payload. A fresh review posts by default.
-  const force = !verifying && reviewedAt(root, repo, number, outcome.head);
+  const force = !verifying && reviewed;
   const flags = `${options.post ? "" : " --dry-run"}${force ? " --force" : ""}`;
   outcome.skill = skill;
   const command = `/${config.plugin}:${skill} ${pr.url}${flags}`;
@@ -276,14 +295,14 @@ async function workReview(config, options, number, repo, outcome) {
     if (gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).toLowerCase() !== repo.toLowerCase()) {
       throw new Error("run from the target repository clone");
     }
-    return autoReview(repo, number, candidate, command, modes, options.effort, { verifying, held }, outcome);
+    return autoReview(repo, number, candidate, command, modes, options.effort, { root, verifying }, outcome);
   }
   if (process.env[modes.autoVerdict] === "1" && process.env[modes.unattended] === "1") {
     throw new Error("interactive handoff requires a session without automatic verdicts");
   }
   outcome.command = command;
   outcome.verdict = "HANDOFF";
-  if (held) outcome.findings = held;
+  if (!verifying && open.length) outcome.findings = open.length;
 }
 
 const SEVERITY = { "🔴": "important", "🟡": "nit", "🟣": "pre_existing" };
