@@ -45,8 +45,15 @@ Limits: one repository, and both judges are Claude models. These times are means
 
 ## 2026-12-22 follow-up: work repositories get automatic verdicts
 
-In a work repository, the configured plugin now runs unattended and posts its own approval or change request, which the runner confirms on GitHub for the exact head. When the plugin passes with nothing blocking but withholds its approval, the runner approves that head for two gaps only: correctness read inline on a small tier, and no linked ticket. The owner accepts the risk of a missed defect there, because these pull requests otherwise wait for an approval nobody questions. Any other gap still waits for a person.
+In a work repository the configured plugin runs unattended and only comments. The runner then posts the one verdict on the exact head: changes requested while a blocking finding is open on the PR, whoever posted it, else approved. A review that produced neither ends `INCOMPLETE`, posts nothing and can run again. The owner wants a requested review to end reviewed with changes or approved, with nobody to finish it by hand.
 
-The runner never refuses a requested review because the head was reviewed or findings are open. It used to stop on a head the plugin had already reviewed, and on open findings nobody had answered or that belonged to another reviewer. It now passes `--force` in the first case and runs a review past the findings in the second. The price is a full re-read of a head nobody changed. Such a review only comments, and nobody approves from it. Letting it approve was tried first and dropped: the plugin counts only what the run itself posted, so every check on older findings, other sessions and handwritten blockers left another way to approve over one. An approval still comes from a first review of a head, or from a person. The plugin can still stop on its own, when its CI review runs on that head or its review record is unreadable; the result is then `INCOMPLETE`.
+The verdict moved out of the plugin because the plugin counts only what its own run posted. Guards around its approvals were tried first: each one left another way to approve over an older finding, another session's or another reviewer's. One decision on every open finding replaces them. The runner forces the plugin's verdict mode off with `--settings`, since the machine's own settings win over the environment.
+
+The runner never refuses a requested review because the head was reviewed or findings are open. It passes `--force` in the first case; the price is a full re-read of a head nobody changed.
+
+Accepted risks:
+
+- An approval can rest on a review with gaps: correctness read inline, a missing, ambiguous or unreachable ticket, a narrowed or absent lens. The approval names them. Correctness not read at all, a lens still running and an unsettled security finding still withhold it.
+- Another reviewer's blocking finding holds the approval until that reviewer closes it, even when the author fixed it: this account cannot verify it unattended.
 
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.
