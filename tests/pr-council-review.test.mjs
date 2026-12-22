@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { commentable, parseFindings, reviewPayload } from '../skills/shared/pr-council-review/run.mjs';
+import { commentable, parseFindings, passApproval, reviewPayload } from '../skills/shared/pr-council-review/run.mjs';
 
 const script = fileURLToPath(new URL('../skills/shared/pr-council-review/run.mjs', import.meta.url));
 const root = mkdtempSync(join(tmpdir(), 'pr-review-test-'));
@@ -24,15 +24,19 @@ if (args[0] === 'repo') console.log('org/repo');
 else if (args[0] === 'api' && args[1] === 'user') console.log('reviewer');
 else if (args[0] === 'api' && args[1].endsWith('/reviews?per_page=100')) {
   const at = new Date().toISOString();
-  const own = process.env.WORK_STATE ? [{ user: { login: 'reviewer' }, state: process.env.WORK_STATE, submitted_at: at, html_url: 'https://example.test/work' }] : [];
+  const verify = fs.existsSync(FIX + '/work.log') && JSON.parse(fs.readFileSync(FIX + '/work.log')).args[1].startsWith('/acme:verify ');
+  const action = process.env.WORK_STATE === 'APPROVED' ? 'Approved' : 'Changes requested';
+  const stamp = at.replace(/[^0-9]/g, '').slice(0, 14);
+  const body = SCENE.startsWith('pass') ? process.env.PASS_BODY.replaceAll('STAMP', stamp).replaceAll('SHA', HEAD) : SCENE === 'blocked-comment' ? '<!-- acme:v1 {"kind":"run","by_tag":{"must-fix":1}} -->' : SCENE === 'manual' ? 'LGTM' : action + ' after /' + (verify ? 'verify' : 'validate') + ' run 7-' + stamp + '-reviewer' + (verify ? '-verify' : '') + ': result';
+  const own = process.env.WORK_STATE && fs.existsSync(FIX + '/work.log') ? [{ user: { login: 'reviewer' }, id: 42, body, commit_id: SCENE === 'wrong-head' ? BASE : HEAD, state: process.env.WORK_STATE, submitted_at: at, html_url: 'https://example.test/work' }] : [];
   console.log(JSON.stringify([[{ user: { login: 'reviewer' }, state: 'APPROVED', submitted_at: '2020-01-01T00:00:00Z', html_url: 'old' }, ...own]]));
 }
 else if (args[0] === 'pr') {
-  const again = fs.existsSync(FIX + '/claude.log');
-  console.log(JSON.stringify({ state: again && SCENE === 'closed' ? 'MERGED' : 'OPEN', baseRefName: 'main', baseRefOid: BASE,
-    headRefOid: SCENE === 'stale' || (again && SCENE === 'moved') ? BASE : HEAD, title: 'Purpose', body: 'Why it matters', url: 'u', isCrossRepository: SCENE === 'fork', author: { login: SCENE === 'own' ? 'reviewer' : 'author' } }));
+  const again = fs.existsSync(FIX + '/claude.log') || (SCENE === 'pass-moved' && fs.existsSync(FIX + '/work.log'));
+  console.log(JSON.stringify({ state: SCENE === 'merged' || (again && SCENE === 'closed') ? 'MERGED' : 'OPEN', baseRefName: 'main', baseRefOid: BASE,
+    headRefOid: SCENE === 'stale' || (again && (SCENE === 'moved' || SCENE === 'pass-moved')) ? BASE : HEAD, title: 'Purpose', body: 'Why it matters', url: 'u', isCrossRepository: SCENE === 'fork', author: { login: SCENE === 'own' ? 'reviewer' : 'author' } }));
 } else if (SCENE === 'refused') { console.error('HTTP 422'); process.exit(1); }
-else { fs.writeFileSync(FIX + '/post.json', fs.readFileSync(0)); console.log('{"html_url":"https://example.test/review"}'); }
+else { fs.writeFileSync(FIX + '/post.json', fs.readFileSync(0)); console.log(JSON.stringify({ html_url: 'https://example.test/review', state: SCENE === 'pass-unconfirmed' ? 'PENDING' : 'APPROVED' })); }
 `;
 const FAKE_CLAUDE = `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -44,8 +48,8 @@ if (argv[0] === 'plugin') {
   process.exit(0);
 }
 if (argv[1].startsWith('/acme:')) {
-  const { ACME_AUTO = null, ACME_NO_EXEC = null, GITHUB_ACTIONS = null } = process.env;
-  fs.writeFileSync(FIX + '/work.log', JSON.stringify({ args: argv, cwd: process.cwd(), ACME_AUTO, ACME_NO_EXEC, GITHUB_ACTIONS }));
+  const { ETABLI_REVIEW_HEAD, ACME_AUTO_VERDICT, ACME_UNATTENDED, GITHUB_ACTIONS = null } = process.env;
+  fs.writeFileSync(FIX + '/work.log', JSON.stringify({ args: argv, cwd: process.cwd(), ETABLI_REVIEW_HEAD, ACME_AUTO_VERDICT, ACME_UNATTENDED, GITHUB_ACTIONS }));
   console.log(JSON.stringify({ subtype: 'success', is_error: false, result: 'approved after the run\\nmore', total_cost_usd: 0.3 }));
   process.exit(0);
 }
@@ -218,7 +222,7 @@ test('denied calls are counted and shown', () => {
 
 const WORK = { plugin: 'acme', review: 'validate', verify: 'verify', env: { ACME_AUTO: '1' }, fork_env: { ACME_NO_EXEC: '1' } };
 
-function workRun(scene, { findings = [], state = '', args = ['7'], config = WORK } = {}) {
+function workRun(scene, { fleet = false, findings = [], state = '', unattended = false, ci = false, args = ['7'], config = WORK } = {}) {
   const f = fixture(scene, json([]));
   writeFileSync(f.env.ETABLI_WORK_ORGS_FILE, '# work\nOrg\n');
   if (config) writeFileSync(f.env.PR_REVIEW_WORK_CONFIG, JSON.stringify(config));
@@ -226,7 +230,13 @@ function workRun(scene, { findings = [], state = '', args = ['7'], config = WORK
   mkdirSync(join(plugin, 'lib'), { recursive: true });
   writeFileSync(join(plugin, 'finding-set.mjs'), 'console.log(process.env.FINDING_SET);\n');
   writeFileSync(join(plugin, 'lib', 'index.mjs'), 'export const isOpen = (f) => f.open;\n');
-  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), WORK_STATE: state, GITHUB_ACTIONS: 'true' };
+  const env = { ...f.env, FINDING_SET: JSON.stringify({ findings }), WORK_STATE: state, PASS_BODY: passBody(), GITHUB_ACTIONS: ci ? 'true' : '', ACME_UNATTENDED: unattended ? '1' : '' };
+  if (fleet) {
+    env.FLEET_SESSION_ID = 'fixture';
+    if (fleet !== 'legacy') args = [...args, '--fleet-head', fleet === 'stale' ? f.BASE : f.HEAD];
+  } else delete env.FLEET_SESSION_ID;
+  delete env.ACME_NO_EXEC;
+  delete env.ACME_AUTO_VERDICT;
   const child = spawnSync(process.execPath, [script, ...args], { cwd: f.clone, env, encoding: 'utf8' });
   return { ...f, status: child.status, outcome: JSON.parse(child.stdout.trim().split('\n').at(-1) || 'null'),
     work: f.read('work.log') && JSON.parse(f.read('work.log')) };
@@ -234,46 +244,167 @@ function workRun(scene, { findings = [], state = '', args = ['7'], config = WORK
 
 const open = (acted) => ({ author: 'Reviewer', run: 'r1', open: true, acted_since_last_word: acted });
 
-test('a work repo goes to its review plugin, unattended, and its approval reads CLEAN', () => {
-  const r = workRun('ok', { state: 'APPROVED', findings: [{ ...open(true), open: false }, { ...open(true), run: null }] });
+const AUTO = { ...WORK, env: { ACME_UNATTENDED: '1', ACME_AUTO_VERDICT: '1' } };
+
+test('Fleet requires the requested head and never replays a saved payload', () => {
+  const r = workRun('ok', { fleet: true, config: AUTO, state: 'APPROVED' });
   assert.equal(r.status, 0);
-  assert.deepEqual(r.outcome, { verdict: 'CLEAN', findings: null, head: r.HEAD, review_url: 'https://example.test/work', skill: 'validate', cost_usd: 0.3, report: 'approved after the run' });
-  assert.deepEqual(r.work.args, ['-p', '/acme:validate u', '--effort', 'medium', '--output-format', 'json', '--permission-mode', 'bypassPermissions']);
-  assert.equal(realpathSync(r.work.cwd), realpathSync(r.clone));
-  assert.equal(r.work.ACME_AUTO, '1');
-  assert.equal(r.work.GITHUB_ACTIONS, null);
+  assert.equal(r.work.args[1], '/acme:validate u');
+  const v = workRun('ok', { fleet: true, config: AUTO, state: 'CHANGES_REQUESTED', findings: [open(true)] });
+  assert.equal(v.status, 1);
+  assert.equal(v.work.args[1], '/acme:verify u');
+  const waiting = workRun('ok', { fleet: true, config: AUTO, findings: [open(false)] });
+  assert.equal(waiting.outcome.verdict, 'WAITING');
+  assert.equal(waiting.work, '');
+  for (const opts of [{ fleet: 'stale' }, { fleet: 'legacy' }, { fleet: true, config: null }]) {
+    const stopped = workRun('ok', { config: AUTO, ...opts });
+    assert.equal(stopped.status, 4);
+    assert.equal(stopped.work, '');
+    assert.equal(stopped.read('post.json'), '');
+  }
+});
+
+test('native auto verdict posts through the plugin and checks GitHub for the exact head', () => {
+  const r = workRun('ok', { config: AUTO, state: 'APPROVED' });
+  assert.equal(r.status, 0);
+  assert.equal(r.work.ETABLI_REVIEW_HEAD, r.HEAD);
+  assert.equal(r.work.ACME_AUTO_VERDICT, '1');
+  assert.equal(r.work.ACME_UNATTENDED, '1');
+  assert.equal(r.work.args[1], '/acme:validate u');
+  assert.equal(r.work.args.includes('bypassPermissions'), false);
+  assert.equal(r.outcome.review_url, 'https://example.test/work');
+  assert.equal(r.read('post.json'), '');
+  const v = workRun('ok', { config: AUTO, findings: [open(true)], state: 'CHANGES_REQUESTED' });
+  assert.equal(v.work.args[1], '/acme:verify u');
+  assert.equal(v.status, 1);
+});
+
+const SMALL = { tier: 'small', security: 'clean', by_tag: { 'must-fix': 0, 'should-fix': 0, preferential: 0, 'violates-conventions': 0, 'code-style': 0 },
+  lenses: { linear: 'ran', conventions: 'ran', adrs: 'ran', ecosystem: 'ran', correctness: 'inline', maintainability: 'inline' } };
+
+function passBody(marker = SMALL) {
+  const run = '7-STAMP-reviewer';
+  return `Passed /validate run ${run}: nothing blocking posted, 0 preferential or code style, 0 suppressed below \`all\`. Small tier: correctness was read inline.\n<!-- acme:v1 ${JSON.stringify({ run, sha: 'SHA', ...marker })} -->`;
+}
+
+test('a pass withheld on a small tier is approved by the runner on the same head', () => {
+  const r = workRun('pass', { fleet: true, config: AUTO, state: 'COMMENTED' });
+  assert.equal(r.status, 0);
+  assert.equal(r.outcome.verdict, 'CLEAN');
+  assert.equal(r.outcome.review_url, 'https://example.test/review');
+  const post = JSON.parse(r.read('post.json'));
+  assert.equal(post.event, 'APPROVE');
+  assert.equal(post.commit_id, r.HEAD);
+  assert.match(post.body, /^Approved after \/validate run 7-\d{14}-reviewer: nothing blocking posted, 0 preferential[^\n]*$/);
+});
+
+test('a pass is not approved once the PR moved, and an unconfirmed approval is INCOMPLETE', () => {
+  const moved = workRun('pass-moved', { config: AUTO, state: 'COMMENTED' });
+  assert.equal(moved.status, 4);
+  assert.equal(moved.read('post.json'), '');
+  const unconfirmed = workRun('pass-unconfirmed', { config: AUTO, state: 'COMMENTED' });
+  assert.equal(unconfirmed.status, 4);
+  assert.match(unconfirmed.outcome.review_url, /^unknown/);
+});
+
+test('only an inline small tier or a missing ticket is accepted on a pass', () => {
+  const head = 'a'.repeat(40);
+  const approve = (change = {}, { state = 'COMMENTED', skill = 'validate', number = '7', body = (text) => text } = {}) => {
+    const text = passBody({ ...SMALL, ...change }).replaceAll('STAMP', '20261222143618').replaceAll('SHA', head);
+    return passApproval({ state, body: body(text) }, { number, head, skill }) !== null;
+  };
+  const lenses = (change) => ({ lenses: { ...SMALL.lenses, ...change } });
+  const tags = (change) => ({ by_tag: { ...SMALL.by_tag, ...change } });
+  assert.ok(approve());
+  assert.ok(approve({ tier: 'full', ...lenses({ linear: 'absent', correctness: 'ran', tests: 'ran' }), ...tags({ preferential: 1 }) }));
+  for (const change of [
+    { tier: 'full' }, { security: 'ticketed' }, { security: 'pending' }, { security: undefined }, { sha: 'b'.repeat(40) }, { run: 'other' }, { lenses: undefined }, { by_tag: undefined },
+    lenses({ linear: 'ambiguous' }), lenses({ linear: 'unreachable' }), lenses({ conventions: 'absent' }), lenses({ ecosystem: 'narrowed' }), lenses({ correctness: 'pending' }),
+    tags({ 'must-fix': 1 }), tags({ 'should-fix': 1 }), tags({ 'violates-conventions': 1 }),
+  ]) assert.equal(approve(change), false, JSON.stringify(change));
+  assert.equal(approve({}, { state: 'APPROVED' }), false);
+  assert.equal(approve({}, { skill: 'verify' }), false);
+  assert.equal(approve({}, { number: '8' }), false);
+  assert.equal(approve({}, { body: (text) => text.split('\n')[0] }), false);
+  assert.equal(approve({}, { body: (text) => `> ${text}` }), false);
+});
+
+test('native auto verdict never claims an old, missing, comment-only or mismatched approval', () => {
+  for (const [scene, state] of [['ok', ''], ['ok', 'COMMENTED'], ['wrong-head', 'APPROVED'], ['manual', 'APPROVED'], ['blocked-comment', 'COMMENTED']]) {
+    const r = workRun(scene, { config: AUTO, state });
+    assert.ok(r.work);
+    assert.equal(r.status, 4);
+    assert.equal(r.outcome.command, undefined);
+  }
+});
+
+test('auto verdict stays out of forks, own PRs, CI, dry runs and other reviewers’ verification', () => {
+  const fork = workRun('fork', { config: AUTO });
+  assert.equal(fork.status, 4);
+  assert.equal(fork.outcome.command, undefined);
+  assert.equal(fork.work, '');
+  for (const [scene, opts] of [['own', {}], ['ok', { ci: true }], ['ok', { args: ['7', '--dry-run'] }],
+    ['ok', { findings: [{ ...open(true), author: 'another' }] }]]) {
+    const r = workRun(scene, { config: AUTO, ...opts });
+    assert.equal(r.status, 5);
+    assert.equal(r.work, '');
+  }
+});
+
+test('a work repo hands its review command to the caller and spawns no claude', () => {
+  const r = workRun('ok', { findings: [{ ...open(true), open: false }, { ...open(true), run: null }] });
+  assert.equal(r.status, 5);
+  assert.deepEqual(r.outcome, { verdict: 'HANDOFF', findings: null, head: r.HEAD, review_url: null, skill: 'validate', command: '/acme:validate u' });
+  assert.equal(r.work, '');
   assert.equal(r.read('claude.log'), '');
 });
 
-test('an open finding the author answered goes to verification', () => {
-  const r = workRun('ok', { state: 'CHANGES_REQUESTED', findings: [open(false), open(true)] });
-  assert.equal(r.status, 1);
-  assert.equal(r.outcome.verdict, 'FINDINGS');
-  assert.equal(r.work.args[1], '/acme:verify u');
+test('an open finding the author answered hands over verification', () => {
+  const r = workRun('ok', { findings: [open(false), open(true)] });
+  assert.equal(r.status, 5);
+  assert.equal(r.outcome.command, '/acme:verify u');
+  assert.equal(r.work, '');
+});
+
+test('interactive verification includes marked findings from other reviewers, unattended stays scoped', () => {
+  const findings = [{ ...open(true), author: 'another' }];
+  assert.equal(workRun('ok', { findings }).outcome.command, '/acme:verify u');
+  assert.equal(workRun('ok', { findings, unattended: true }).outcome.command, '/acme:validate u');
+});
+
+test('CI verification requires the plugin to enforce the same account scope', () => {
+  const findings = [open(true), { ...open(true), author: 'another' }];
+  const r = workRun('ok', { findings, ci: true });
+  assert.equal(r.status, 4);
+  assert.equal(r.outcome.command, undefined);
+  assert.equal(workRun('ok', { findings, ci: true, unattended: true }).outcome.command, '/acme:verify u');
+});
+
+test('unknown activity is not a request to wait for the author', () => {
+  const r = workRun('ok', { findings: [open(null)] });
+  assert.equal(r.status, 4);
+  assert.match(r.outcome.error, /unknown/);
+});
+
+test('a merged work PR has no command', () => {
+  const r = workRun('merged');
+  assert.equal(r.status, 4);
+  assert.equal(r.outcome.command, undefined);
 });
 
 test('open findings nobody answered run nothing', () => {
   const r = workRun('ok', { findings: [open(false)] });
   assert.equal(r.status, 4);
   assert.match(r.outcome.error, /1 open finding\(s\) wait for the author/);
-  assert.equal(r.work, '');
+  assert.equal(r.outcome.command, undefined);
 });
 
-test('a fork PR gets the fork environment, no bypass, and a comment reads COMMENTED', () => {
-  const r = workRun('fork', { state: 'COMMENTED' });
-  assert.equal(r.status, 3);
-  assert.deepEqual([r.work.ACME_AUTO, r.work.ACME_NO_EXEC], [null, '1']);
-  assert.deepEqual(r.work.args.slice(-4), ['--permission-mode', 'auto', '--permission-prompts', 'none']);
-});
-
-test('a work run that posts nothing is INCOMPLETE, and a dry run never verifies', () => {
+test('a dry run hands a dry review over and never verifies', () => {
   const quiet = workRun('ok', { args: ['7', '--dry-run'] });
-  assert.equal(quiet.status, 4);
-  assert.equal(quiet.work.args[1], '/acme:validate u --dry-run');
-  assert.match(quiet.outcome.error, /dry run/);
+  assert.equal(quiet.status, 5);
+  assert.equal(quiet.outcome.command, '/acme:validate u --dry-run');
   const verify = workRun('ok', { args: ['7', '--dry-run'], findings: [open(true)] });
   assert.match(verify.outcome.error, /nothing run on --dry-run/);
-  assert.equal(verify.work, '');
 });
 
 test('a work org without a work review setup keeps the built-in review', () => {

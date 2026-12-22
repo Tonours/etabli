@@ -43,4 +43,8 @@ The default model moves from Opus 5.5 to Opus 5.6, still at medium effort. Same 
 
 Limits: one repository, and both judges are Claude models. These times are means of elapsed time, not comparable with the medians above. Each model misses defects the other finds: 5.6 missed one that 5.5 found. `--model claude-opus-5-5` selects the previous default. A host needs Claude Code 2.1.354 or newer for 5.6.
 
+## 2026-12-22 follow-up: work repositories get automatic verdicts
+
+In a work repository, the configured plugin now runs unattended and posts its own approval or change request, which the runner confirms on GitHub for the exact head. When the plugin passes with nothing blocking but withholds its approval, the runner approves that head for two gaps only: correctness read inline on a small tier, and no linked ticket. The owner accepts the risk of a missed defect there, because these pull requests otherwise wait for an approval nobody questions. Any other gap still waits for a person.
+
 **Review date: 2027-02-16.** Delete the skill if it sees less than weekly use, or the runner if `/code-review` then covers pinning, isolation and comment-only posting itself.

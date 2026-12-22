@@ -2,7 +2,7 @@
 name: pr-council-review
 description: Reviews a GitHub PR with Claude Code's built-in review, or the employer's review plugin in work repositories. Use on request, posts unless --dry-run.
 argument-hint: "<PR number or URL> [owner/repo] [--dry-run] [--model NAME] [--effort LEVEL]"
-allowed-tools: [Bash, Read, Glob, Grep]
+allowed-tools: [Bash, Read, Glob, Grep, Skill]
 ---
 
 # Review a PR
@@ -13,21 +13,20 @@ By default it publishes: findings become one COMMENT review pinned to the review
 
 ## Work repositories
 
-When the PR's org is listed in `~/.config/etabli/work-orgs` and `~/.config/etabli/work-review.json` exists, the runner hands the PR to the employer's review plugin instead, unattended, from the current clone, and waits up to 60 minutes. The plugin's own rules decide what it posts, approval and change requests included. The file names the plugin and its two skills, plus the environment each run gets, a fork's PR taking `fork_env` and no permission bypass:
+For orgs in `~/.config/etabli/work-orgs` with `~/.config/etabli/work-review.json`, run from the target clone. Only open PRs qualify. With no open marked findings, use the configured review skill. A reply or a change to the affected path selects verification. Wait if no one acted. Unknown activity without confirmed action ends `INCOMPLETE`. Dry runs never verify. A fresh plugin review takes the URL alone. The plugin reserves `--post` for replaying a saved dry run.
 
-```json
-{ "plugin": "<name>", "review": "<review skill>", "verify": "<fix verification skill>", "env": { "<VAR>": "1" }, "fork_env": { "<VAR>": "1" } }
-```
+When the configuration’s `env` sets both `<PLUGIN>_UNATTENDED` and `<PLUGIN>_AUTO_VERDICT` to `"1"` (`<PLUGIN>` is the configured plugin name in upper case), allow up to 60 minutes. The runner starts the configured plugin once in a separate Claude process for eligible same-repository PRs. The plugin may approve, request changes or withhold a verdict. Read its report and the confirmed GitHub review. Never repeat the command or post a verdict yourself. A comment alone is not an approval, with one exception: when the run passed with nothing blocking and withheld its verdict only because a small tier read correctness inline or no ticket is linked, the runner approves the same head itself.
 
-An open finding of yours that the author answered runs `verify`; open findings nobody answered run nothing and end `INCOMPLETE`; anything else runs `review`, with `--dry-run` passed through. A dry run never verifies. `--model` does not apply. The JSON adds `skill` and `report`, the first line of the plugin's report, and `findings` stays null: read the report and the review link.
+Dry runs, self reviews, CI and interactive verification involving another reviewer stay outside automatic mode. A fork requires `<PLUGIN>_NO_EXEC=1` in the calling session. Unattended verification only covers this account’s findings. On `HANDOFF` only, invoke `command` once with the Skill tool in this conversation. If unavailable, report the command and stop. The plugin handles confirmation. `--model` does not apply.
 
 ## Read the result
 
 The last stdout line is JSON. Read it together with the exit status and report the PR, head, findings, denied calls and review link.
 
-- `CLEAN` (0): no finding. When posted, the approval rests on this review alone, which misses real defects.
-- `FINDINGS` (1): in the benchmark up to one finding in ten was wrong, and more on some PRs. Check each against the code before changing anything.
-- `COMMENTED` (3): work repositories only, a comment review without a verdict, such as on your own PR. Read the report.
+- `CLEAN` (0): the plugin run ended in a confirmed approval, or no built-in finding. When posted, the approval rests on this review alone, which misses real defects.
+- `FINDINGS` (1): the plugin requested changes, or the built-in review found issues. In the benchmark up to one built-in finding in ten was wrong, and more on some PRs. Check each against the code before changing anything.
+- `WAITING` (6) means a head-pinned Fleet review still awaits author action. Keep the follow-up open. Fleet passes `--fleet-head <sha>` and owns the report. Never trigger a second verification.
+- `HANDOFF` (5): work repositories only. Run `command` in this conversation as described above, then report its outcome.
 - `INCOMPLETE` (4): no verdict, with the cause in `error`. When `review_url` starts with `unknown`, the write may have succeeded: check the PR and never repeat it automatically.
 
 Bad arguments exit 2. Treat missing JSON as incomplete.
