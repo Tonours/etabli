@@ -550,9 +550,10 @@ function reconcilePi(ctx) {
   for (const name of repoFiles(join(repoDir, "pi/themes"), ".json")) {
     ensureLink(ctx, join(repoDir, "pi/themes", name), join(agentDir, "themes", name), `Pi theme ${name}`);
   }
-  for (const script of ["fix-links", "deploy-workflow", "security-audit-glm"]) {
+  for (const script of ["fix-links", "deploy-workflow"]) {
     ensureLink(ctx, join(repoDir, "scripts", script), join(homeDir, ".local/bin", script), `script ${script}`);
   }
+  pruneStaleChildren(ctx, join(homeDir, ".local/bin"), /^scripts$/, "retired script");
 }
 
 // Codex reads ~/.codex/AGENTS.md and ~/.codex/skills; Pi reads neither (ADR-0043).

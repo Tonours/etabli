@@ -119,8 +119,8 @@ move-aside rule. When a link leads to
 
 ## Shared links
 
-`~/.local/bin/fix-links`, `deploy-workflow` and `security-audit-glm` ->
-`scripts/`.
+`~/.local/bin/fix-links` and `deploy-workflow` -> `scripts/`. A link there to a
+script the repo no longer ships is removed.
 
 `agent` on your PATH stays Cursor's (`~/.local/bin/agent`). The installer
 removes the `~/.grok/bin/agent` collision, and Grok keeps `grok`

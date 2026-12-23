@@ -1,16 +1,6 @@
 {
   "version": 1,
   "skills": {
-    "engineering/codebase-design": {
-      "source": "local",
-      "sourceType": "repo",
-      "computedHash": "b2888e4f4e8c0af3bfd557575a64b905c44e6248c3101d72077816882b3a92b9"
-    },
-    "engineering/research": {
-      "source": "local",
-      "sourceType": "repo",
-      "computedHash": "c8c1cba327a6f824b554cd978079a3dadd7406d73174f8fb9bfef58824691970"
-    },
     "productivity/grilling": {
       "source": "local",
       "sourceType": "repo",
@@ -70,11 +60,6 @@
       "source": "local",
       "sourceType": "repo",
       "computedHash": "b4a875f92fabe3ec82e7abd59cca68e9cd0cfab5993f5fe8858603ecf0a79471"
-    },
-    "security-audit": {
-      "source": "local",
-      "sourceType": "repo",
-      "computedHash": "98b97aad2873b3b9a8e064007c25e7827b493ba27fda8bfbdb41dab586767973"
     },
     "shared/pr": {
       "source": "local",
