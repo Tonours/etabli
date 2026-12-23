@@ -152,16 +152,16 @@ drift for both Pi and Claude read-only without writing or creating backups.
 - `~/.claude/settings.json`: `scripts/lib/claude-settings-sync.mjs` merges
   `skillOverrides` from `claude/settings.skill-overrides.json`, where the
   tracked entries win, and copies the other keys the fragment carries,
-  `attribution`, `autoMemoryEnabled`, `promptSuggestionEnabled`,
-  `awaySummaryEnabled` and optional
-  `env.CLAUDE_CODE_SUBAGENT_MODEL` support (not activated in the shared fragment).
+  `attribution`, `autoMemoryEnabled`, `autoCompactEnabled`,
+  `promptSuggestionEnabled`, `awaySummaryEnabled` and
+  `env.CLAUDE_CODE_SUBAGENT_MODEL`.
   The PATH check does not certify SDK/IDE runtimes; other local env keys are preserved. The
   whitelist also admits `permissions.defaultMode` and the two skip prompts, and
   refuses any other key (`permissions.deny` was retired in ADR-0059). Nothing is
   read back into the repo.
-  Managed suggestion/away-recap defaults are false and overwrite local toggles
-  on deploy; their native environment overrides are preserved. Compaction,
-  model, effort and permission defaults are not changed by these two keys.
+  Managed auto-compact, suggestion and away-recap defaults are false and overwrite local toggles
+  on deploy; their native environment overrides are preserved. Model,
+  effort and permission defaults are not changed by these boolean keys.
 
 ## Scopes
 

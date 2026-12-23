@@ -71,3 +71,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0067](0067-add-qwen4-run-verify-retry-wrapper-and-entrypoint-holdout-rules.md) — Add qwen4-run fail-closed verify-retry wrapper and entrypoint holdout rules [accepted]
 - [0068](0068-auto-route-qwen-hybrid-workflows-to-sota-parents.md) — Auto-route Qwen hybrid workflows to SOTA parents on explicit hybrid keywords [accepted]
 - [0069](0069-move-claude-agents-and-routes-to-5-6.md) — Move the Claude agents and shared Claude routes to 5.6 [accepted]
+- [0070](0070-disable-claude-code-auto-compaction-across-the-shared-fragment.md) — Disable Claude Code auto-compaction across the shared fragment [accepted]

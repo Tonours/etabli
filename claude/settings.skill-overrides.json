@@ -4,17 +4,16 @@
     "pr": ""
   },
   "autoMemoryEnabled": false,
+  "autoCompactEnabled": false,
   "promptSuggestionEnabled": false,
   "awaySummaryEnabled": false,
   "env": {
-    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-    "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "100000"
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
   },
   "modelSettings": {
     "claude-opus-5-5": { "effortLevel": "medium" },
     "claude-sonnet-5-5": { "effortLevel": "medium" }
   },
-  "autoCompactWindow": 200000,
   "bashOutputMaxChars": 15000,
   "skillListingMaxDescChars": 400,
   "skillOverrides": {

@@ -21,6 +21,7 @@ const SCALAR_KEYS = new Set([
   "autoMemoryEnabled",
   "promptSuggestionEnabled",
   "awaySummaryEnabled",
+  "autoCompactEnabled",
 ]);
 const PERMISSION_KEYS = new Set(["defaultMode"]);
 const ATTRIBUTION_KEYS = new Set(["commit", "pr"]);

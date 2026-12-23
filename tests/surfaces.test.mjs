@@ -1039,7 +1039,7 @@ describe("Claude managed env", () => {
     assert.deepEqual(JSON.parse(readFileSync(f.settings)), original);
   });
   test("optional background switches reject non-booleans before touching settings", () => {
-    for (const key of ["promptSuggestionEnabled", "awaySummaryEnabled"]) {
+    for (const key of ["promptSuggestionEnabled", "awaySummaryEnabled", "autoCompactEnabled"]) {
       for (const value of [null, "false", 0, [], {}, { x: 1 }]) {
         const f = fixture(undefined, { skillOverrides: {}, env: { TOKEN: secret } });
         writeFileSync(f.tracked, JSON.stringify({ skillOverrides: {}, [key]: value }));
@@ -1061,15 +1061,15 @@ describe("Claude managed env", () => {
     const child = f.run("install", "0", "install");
     assert.equal(child.status, 0, child.stderr);
     const settings = JSON.parse(readFileSync(f.settings));
+    assert.equal(settings.autoCompactEnabled, false);
     assert.equal(settings.promptSuggestionEnabled, false);
     assert.equal(settings.awaySummaryEnabled, false);
-    assert.deepEqual(settings.env, { CLAUDE_CODE_SUBAGENT_MODEL: "sonnet", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "100000" });
+    assert.deepEqual(settings.env, { CLAUDE_CODE_SUBAGENT_MODEL: "sonnet" });
     assert.deepEqual(settings.modelSettings, { "claude-opus-5-5": { effortLevel: "medium" }, "claude-sonnet-5-5": { effortLevel: "medium" } });
-    assert.equal(settings.autoCompactWindow, 200000);
     assert.equal(settings.bashOutputMaxChars, 15000);
     assert.equal(settings.skillListingMaxDescChars, 400);
     assert.equal(settings.permissions, undefined);
-    for (const key of ["model", "effortLevel", "idleCompaction", "autoCompactEnabled"]) assert.equal(settings[key], undefined);
+    for (const key of ["model", "effortLevel", "idleCompaction", "autoCompactWindow"]) assert.equal(settings[key], undefined);
     assert.equal(lstatSync(f.settings).mode & 0o777, 0o600);
   });
   test("background fragments cannot admit adjacent privileged settings or env keys", () => {
@@ -1220,16 +1220,17 @@ describe("Claude managed env", () => {
     }
   });
   test("shared fragment activates the tracked token-usage keys over local values", () => {
-    const original = { skillOverrides: {}, env: { TOKEN: secret, CLAUDE_CODE_SUBAGENT_MODEL: "opus" }, modelSettings: { "claude-opus-5-5": { effortLevel: "high", maxEffortLevel: "high" } }, autoCompactWindow: 300000 };
+    const original = { skillOverrides: {}, autoCompactEnabled: true, env: { TOKEN: secret, CLAUDE_CODE_SUBAGENT_MODEL: "opus" }, modelSettings: { "claude-opus-5-5": { effortLevel: "high", maxEffortLevel: "high" } }, autoCompactWindow: 300000 };
     const f = fixture(undefined, original);
     writeFileSync(f.claude, "#!/bin/sh\nprintf '%s\\n' '2.1.329 (Claude Code)'\n");
     copyFileSync(fileURLToPath(new URL("../claude/settings.skill-overrides.json", import.meta.url)), f.tracked);
     const result = f.run();
     assert.equal(result.status, 0, result.stderr);
     const settings = JSON.parse(readFileSync(f.settings));
-    assert.deepEqual(settings.env, { TOKEN: secret, CLAUDE_CODE_SUBAGENT_MODEL: "sonnet", CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "100000" });
+    assert.equal(settings.autoCompactEnabled, false);
+    assert.deepEqual(settings.env, { TOKEN: secret, CLAUDE_CODE_SUBAGENT_MODEL: "sonnet" });
     assert.deepEqual(settings.modelSettings, { "claude-opus-5-5": { effortLevel: "medium", maxEffortLevel: "high" }, "claude-sonnet-5-5": { effortLevel: "medium" } });
-    assert.equal(settings.autoCompactWindow, 200000);
+    assert.equal(settings.autoCompactWindow, 300000);
     assert.equal(settings.bashOutputMaxChars, 15000);
     assert.equal(settings.skillListingMaxDescChars, 400);
     assert.doesNotMatch(result.stdout + result.stderr, new RegExp(secret));

@@ -185,12 +185,14 @@ Use `/goal <measurable done condition, validation command, constraints, stop
 limit>` for till-done loops. Pi and Claude orchestration parity lives in
 [`../workflow/skills/orchestration.md`](../workflow/skills/orchestration.md).
 
-The fragment also tracks the token-usage keys (ADR-0051):
-`env.CLAUDE_CODE_SUBAGENT_MODEL: "sonnet"`,
-`env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: "100000"`, `modelSettings` effort
+The fragment also tracks `autoCompactEnabled: false` and the token-usage keys
+(ADR-0051, ADR-0070):
+`env.CLAUDE_CODE_SUBAGENT_MODEL: "sonnet"`, `modelSettings` effort
 `medium` for `claude-opus-5-5` and `claude-sonnet-5-5`,
-`autoCompactWindow: 200000`, `bashOutputMaxChars: 15000` and
-`skillListingMaxDescChars: 400`. Every runtime on the three hosts was
+`bashOutputMaxChars: 15000` and
+`skillListingMaxDescChars: 400` (`autoCompactWindow` and
+`env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` were retired from the shared fragment
+in ADR-0070). Every runtime on the three hosts was
 inventoried at 2.1.292 or newer before the subagent-model default was
 activated. An explicitly tracked key overwrites its local value; other local
 keys and values (other `env` entries, other `modelSettings` models and
@@ -302,11 +304,10 @@ place.
 
 | Key | Value | Minimum Claude Code |
 |---|---|---|
+| `autoCompactEnabled` | `false` | none (ungated) |
 | `env.CLAUDE_CODE_SUBAGENT_MODEL` | `"sonnet"` | 2.1.251 |
-| `env.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` | `"100000"` | 2.1.299 |
 | `modelSettings.claude-opus-5-5.effortLevel` | `"medium"` | 2.1.251 |
 | `modelSettings.claude-sonnet-5-5.effortLevel` | `"medium"` | 2.1.251 |
-| `autoCompactWindow` | `200000` | 2.1.288 |
 | `bashOutputMaxChars` | `15000` | 2.1.261 |
 | `skillListingMaxDescChars` | `400` | none (ungated) |
 
