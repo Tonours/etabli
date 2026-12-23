@@ -16,16 +16,18 @@ Hosts come from FILE, else ~/.config/etabli/hosts (lines "<host> <repo-path>",
 keep only those hosts.
 
 Refuses before any write unless local main is pushed (HEAD == origin/main),
-and per host unless its checkout has the same GitHub origin, is on main, has
-no tracked change, and its HEAD is an ancestor of the approved SHA after a
-fetch. Untracked files stay; the fast-forward refuses to overwrite one, and
-one inside a linked directory goes live as with a manual deploy.
+and per host unless its checkout has the same GitHub origin, is on main, and
+its HEAD is an ancestor of the approved SHA after a fetch. Local edits and
+untracked files stay, live as with a manual deploy: a host where the update
+touches one is refused, and the result line names the edited files it kept.
 `;
 
-const REMOTE = String.raw`set -u
+const REMOTE = String.raw`set -uo pipefail
 dir=${"$"}{1/#\~/$HOME}; sha=$2; want=$3
 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
+nl=$'\n'
 refuse() { printf 'refused: %s\n' "$1"; exit 3; }
+edits() { { git diff --no-renames --name-only HEAD -- && git diff --no-renames --name-only --cached HEAD --; } | LC_ALL=C sort -u; }
 cd "$dir" 2>/dev/null || refuse "no checkout at $1"
 url=$(git config --get remote.origin.url) || refuse "no origin remote"
 printf '%s' "$url" | grep -Eiq '^(((ssh|https?|git)://([^@/]+@)?github\.com(:[0-9]+)?/)|([^@/:]+@)?github\.com:)[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/?$' || refuse "origin $url is not a github.com URL"
@@ -33,15 +35,18 @@ got=$(printf '%s' "$url" | sed -E 's#^(((ssh|https?|git)://([^@/]+@)?github\.com
 [ "$got" = "$want" ] || refuse "origin $url is not github.com/$want"
 branch=$(git rev-parse --abbrev-ref HEAD)
 [ "$branch" = main ] || refuse "checkout is on $branch, not main"
-[ -z "$(git status --porcelain --untracked-files=no)" ] || refuse "checkout has uncommitted changes"
 git fetch -q origin || refuse "git fetch origin failed"
 git cat-file -e "$sha^{commit}" 2>/dev/null || refuse "approved $sha not found after fetch"
 git merge-base --is-ancestor HEAD "$sha" || refuse "checkout HEAD is ahead of or diverged from $sha"
-git merge -q --ff-only "$sha" || refuse "fast-forward to $sha refused"
+mine=$(edits) || refuse "cannot list local edits"
+incoming=$(git diff --no-renames --name-only HEAD "$sha" -- | LC_ALL=C sort) || refuse "cannot list the update"
+overlap=$(LC_ALL=C comm -12 <(printf '%s\n' "$mine") <(printf '%s\n' "$incoming")) || refuse "cannot compare local edits with the update"
+[ -z "$overlap" ] || refuse "the update touches local edits: ${"$"}{overlap//$nl/,}"
+git merge -q --ff-only --no-autostash --no-overwrite-ignore "$sha" || refuse "fast-forward to $sha refused"
 [ "$(git rev-parse HEAD)" = "$sha" ] || refuse "HEAD is not $sha after the merge"
 scripts/deploy-agent-workflow --apply </dev/null >/dev/null || { printf 'failed: deploy-agent-workflow --apply\n'; exit 4; }
 scripts/deploy-agent-workflow --check </dev/null >/dev/null || { printf 'failed: deploy-agent-workflow --check\n'; exit 4; }
-printf 'ok\n'
+printf 'ok%s\n' "${"$"}{mine:+ kept local edits: ${"$"}{mine//$nl/,}}"
 `;
 
 function fail(message, code = 1) {
@@ -122,9 +127,9 @@ for (const { host, path } of hosts) {
     { input: REMOTE, encoding: "utf8", timeout: 600_000 },
   );
   const last = run.stdout?.trim().split("\n").pop() ?? "";
-  const ok = run.status === 0 && !run.error && last === "ok";
+  const ok = run.status === 0 && !run.error && /^ok(?: kept local edits: .+)?$/.test(last);
   let result;
-  if (ok) result = `ok ${sha.slice(0, 12)}`;
+  if (ok) result = `ok ${sha.slice(0, 12)}${last.slice(2)}`;
   else if (run.status === 255 || run.error) result = `unreachable: ${(run.stderr || run.error?.message || "").trim().split("\n").pop()}`;
   else result = `${last || `failed: exit ${run.status}`}${run.stderr?.trim() ? ` (${run.stderr.trim().split("\n").pop()})` : ""}`;
   if (!ok) failures += 1;
