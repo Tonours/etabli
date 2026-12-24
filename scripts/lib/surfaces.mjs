@@ -417,10 +417,10 @@ function links(dir, { hidden = false, suffix } = {}) {
 
 function pruneStaleChildren(ctx, dir, managedParent, label, suffix) {
   for (const link of links(dir, { suffix })) {
-    if (existsSync(link)) continue;
-    const target = physicalPath(linkTarget(link));
-    if (!under(target, ctx.repoReal) || basename(target) !== basename(link)) continue;
-    if (managedParent.test(relative(ctx.repoReal, dirname(target)))) pruneLink(ctx, link, `${label} ${basename(link)}`);
+    const target = linkTarget(link);
+    if (target === null || lstatOrNull(target) || basename(target) !== basename(link)) continue;
+    const parent = physicalPath(dirname(target));
+    if (under(parent, ctx.repoReal) && managedParent.test(relative(ctx.repoReal, parent))) pruneLink(ctx, link, `${label} ${basename(link)}`);
   }
 }
 

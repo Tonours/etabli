@@ -384,6 +384,23 @@ describe("reconcile", () => {
     }
   });
 
+  test("a retired script link goes only when its own target is a missing script of this checkout", () => {
+    const repo = vendorRepo();
+    const home = join(tmp, "home");
+    const bin = join(home, ".local/bin");
+    symlinkSync(repo, join(tmp, "repo-alias"));
+    link(join(repo, "scripts/retired-tool"), join(bin, "retired-tool"));
+    link(join(tmp, "repo-alias/scripts/aliased-tool"), join(bin, "aliased-tool"));
+    link(join(repo, "scripts/other-name"), join(bin, "personal-alias"));
+    link(join(repo, "scripts/relayed-tool"), join(tmp, "relayed-tool"));
+    link(join(tmp, "relayed-tool"), join(bin, "relayed-tool"));
+    link(join(tmp, "unmounted/offline-tool"), join(repo, "scripts/offline-tool"));
+    link(join(repo, "scripts/offline-tool"), join(bin, "offline-tool"));
+    run(repo, home);
+    for (const gone of ["retired-tool", "aliased-tool"]) assert.ok(!isLink(join(bin, gone)), gone);
+    for (const kept of ["personal-alias", "relayed-tool", "offline-tool"]) assert.ok(isLink(join(bin, kept)), kept);
+  });
+
   test("work shadows the shared adr link on Claude only", () => {
     const repo = join(tmp, "repo");
     writeSkill(join(repo, "skills/shared/adr"), "name: adr");
