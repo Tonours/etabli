@@ -57,7 +57,7 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0053](0053-use-pi-native-mcp-and-codemode.md) — Use Pi native MCP and codemode by default [superseded by ADR-0061]
 - [0054](0054-track-a-tool-deny-list-in-the-shared-fragment.md) — Track a tool deny list in the shared fragment [superseded by ADR-0059]
 - [0055](0055-nudge-batched-reads-with-a-context-only-hook.md) — Nudge batched reads with a context-only hook [superseded by ADR-0060]
-- [0056](0056-accept-print-only-reads-in-the-read-only-agent-guard.md) — Accept print-only reads in the read-only agent guard [accepted]
+- [0056](0056-accept-print-only-reads-in-the-read-only-agent-guard.md) — Accept print-only reads in the read-only agent guard [superseded by ADR-0073]
 - [0057](0057-extract-durable-adapter-to-private-repo.md) — Extract the durable adapter to a private repository [accepted]
 - [0058](0058-retire-pi-subagents-and-workflow-tools.md) — Retire Pi `subagents.ts`, `workflow-tools.ts`, and `pi/agents/Explore.md` [accepted]
 - [0059](0059-retire-tracked-claude-deny-list.md) — Retire tracked Claude `permissions.deny` from the shared fragment [accepted]
@@ -74,3 +74,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0070](0070-disable-claude-code-auto-compaction-across-the-shared-fragment.md) — Disable Claude Code auto-compaction across the shared fragment [superseded by ADR-0071]
 - [0071](0071-auto-compact-claude-code-at-400k-tokens.md) — Auto-compact Claude Code at 400k tokens [accepted]
 - [0072](0072-remove-the-surfaces-nobody-ran.md) — Remove the surfaces nobody ran [accepted]
+- [0073](0073-parse-the-shell-in-the-read-only-agent-guard.md) — Parse the shell in the read-only agent guard [accepted]

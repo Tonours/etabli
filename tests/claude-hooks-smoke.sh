@@ -112,6 +112,9 @@ add_readonly_cases allow \
 	"rg -n 'a*b' docs" \
 	"cat docs/*.md" \
 	"cd sub; git status" \
+	"awk '{ print \$1 }' registry.yaml" \
+	"gh api repos/o/r/*" \
+	"diff a*" \
 	"git merge-base main topic"
 
 add_readonly_cases deny \
@@ -120,7 +123,6 @@ add_readonly_cases deny \
 	"gh api repos/o/r/pulls/42/reviews --method POST --input r.json" \
 	"gh api repos/o/r/issues/1/comments -f body=x" \
 	"gh repo clone o/r" \
-	"awk '{ print \$1 }' registry.yaml" \
 	"awk -f program.awk registry.yaml" \
 	"awk '{ system(\"touch changed.txt\") }' input.txt" \
 	"awk '{ print > \"changed.txt\" }' input.txt" \
@@ -153,10 +155,8 @@ add_readonly_cases deny \
 	"gh api {-XDELETE,x}" \
 	"uniq A*" \
 	"rg pattern *" \
-	"gh api repos/o/r/*" \
 	"git diff *" \
 	"find *" \
-	"diff a*" \
 	"node --check *" \
 	"$(printf 'rg --pr\\\ne=./script x .')" \
 	"$(printf 'rg "--hostname-b\\\nin=sh" x .')"
@@ -185,7 +185,6 @@ read_only_probes=(
 	"gh auth status --show-token=true"
 	"git grep -nOtouch x"
 	"rtk grep -n x f"
-	"cd /tmp && rtk git status"
 	"rtk grep x f -- --pre=touch"
 	"test -v 'BASH_VERSINFO[\$(touch x)]'"
 	"gh pr view 1 -w"
@@ -199,6 +198,7 @@ read_only_probes=(
 )
 read_only_controls=(
 	"cd /tmp && git status"
+	"cd /tmp && rtk git status"
 	"git status"
 	"rtk git log --oneline -3"
 	"grep -n 'a#b' file"
@@ -225,21 +225,29 @@ add_readonly_cases allow "${read_only_controls[@]}"
 add_readonly_cases deny \
 	"git -C '' rm log" \
 	"git -C \"\" checkout status" \
-	"git -C '' fetch log" \
-	"git -C '' status" \
 	"rtk proxy git -C '' fetch log" \
 	"uniq '' x" \
 	"uniq a ''" \
 	"gh api --method '' GET x"
 add_readonly_cases allow \
+	"git -C '' fetch log" \
+	"git -C '' status" \
 	"grep '' f" \
 	"grep -n \"\" f" \
 	"gh api --jq '' env"
 add_readonly_cases allow \
 	"sed -n 1,5p f" \
 	"sed -n '10,20p' src/a.ts" \
+	"sed '1,5p' f" \
+	"sed -n '/re/p' f" \
+	"sed -n '1,\$p' f" \
+	"sed -n '1p' 'a b'" \
+	"sed -n '1p' ~/f" \
 	"git show HEAD:f | sed -n \"5p\"" \
 	"cat a 2>/dev/null" \
+	"cat a >/dev/null" \
+	"cat a 2> /dev/null" \
+	"2>/dev/null cat a" \
 	"git log -3 2>&1 | head" \
 	"git log -3 2>&1|head" \
 	"ls a 2>/dev/null || pwd" \
@@ -247,10 +255,18 @@ add_readonly_cases allow \
 	"grep '2>&1' f" \
 	"echo \"x 2>&1\"" \
 	"ls | sort" \
+	"sort f" \
+	"sort -" \
+	"sort -u f" \
+	"sort -k 2" \
+	"sort -t: -k2" \
 	"git log --format=%an | sort | uniq -c | sort -rn" \
 	"rtk proxy git log --oneline -3" \
 	"rtk bypass grep -n x f | head -5" \
 	"rtk proxy sed -n 1,5p f" \
+	"ls | rtk proxy cat a" \
+	"cd /tmp && rtk bypass ls" \
+	"rtk proxy rtk git status" \
 	"git fetch" \
 	"rtk git fetch" \
 	"cat a" \
@@ -263,21 +279,14 @@ add_readonly_cases deny \
 	"sed -n '1p' --in f" \
 	"sed -n '1p' -f/dev/stdin" \
 	"sed -n -e '1p' -e 'w out' f" \
-	"sed '1,5p' f" \
-	"sed -n '/re/p' f" \
-	"sed -n '1,\$p' f" \
 	"sed -n \"1,\$p\" f" \
 	"sed -n '1p' *" \
-	"sed -n '1p' 'a b'" \
-	"sed -n '1p' ~/f" \
 	"sed -n '1,5p' f > out" \
 	"sed -n '1p' a|sh" \
 	"cat a 2>out" \
 	"cat a 2>>out" \
 	"cat a &>out" \
-	"cat a >/dev/null" \
 	"cat a 2>/dev/nullx" \
-	"cat a 2> /dev/null" \
 	"cat a 2>&1 >out" \
 	"cat a 2>&1>out" \
 	"cat a 2>/dev/null>out" \
@@ -293,20 +302,14 @@ add_readonly_cases deny \
 	"ls | 2>/dev/null" \
 	"ls && 2>&1" \
 	"ls; 2>/dev/null" \
-	"2>/dev/null cat a" \
 	"cat a 2>&1 &" \
-	"sort f" \
-	"sort -u f" \
 	"sort -o out" \
 	"sort -no out" \
 	"sort -u -o out" \
 	"sort --output=out" \
 	"sort --compress-program=sh" \
 	"sort -T dir" \
-	"sort -k 2" \
-	"sort -t: -k2" \
 	"sort -oout" \
-	"sort -" \
 	$'rtk\nproxy ls' \
 	$'rtk proxy\nls' \
 	"rtk proxy rm x" \
@@ -314,12 +317,9 @@ add_readonly_cases deny \
 	"rtk bypass -- ls" \
 	"rtk proxy sed -i s/a/b/ f" \
 	"rtk proxy rtk run ls" \
-	"ls | rtk proxy cat a" \
-	"cd /tmp && rtk bypass ls" \
 	"rtk run ls" \
 	"rtk err ls" \
 	"rtk summary ls" \
-	"rtk proxy rtk git status" \
 	"rtk proxy git fetch" \
 	"rtk bypass git fetch" \
 	"rtk proxy 'ls -la'" \
@@ -334,30 +334,15 @@ add_readonly_cases deny \
 	$'cat\xc2\xa0x' \
 	$'cat\rx' \
 	$'rtk proxy sort\xc2\xa0'
-ROOT_DIR="$ROOT_DIR" CASES="$readonly_cases" CASE_COUNT="$readonly_case_count" CWD="$TMP_DIR" node --input-type=module <<'NODE'
+ROOT_DIR="$ROOT_DIR" CASES="$readonly_cases" CASE_COUNT="$readonly_case_count" node --input-type=module <<'NODE'
 import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-const root = process.env.ROOT_DIR;
-const { isReadOnlyBashCommand } = await import(`${root}/workflow/runtime/read-only-bash.mjs`);
-const decide = (command) => {
-  if (/\brtk\s/.test(command)) {
-    const input = JSON.stringify({ cwd: process.env.CWD, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
-    const run = spawnSync("node", [`${root}/claude/hooks/read-only-agent-guard.mjs`], { input, encoding: "utf8" });
-    if (run.stdout.includes('"permissionDecision":"deny"')) return "deny";
-    return run.status === 0 && run.stdout === "" ? "allow" : `exit ${run.status}`;
-  }
-  try {
-    return isReadOnlyBashCommand(command) ? "allow" : "deny";
-  } catch {
-    return "deny";
-  }
-};
+const { isReadOnlyBashCommand } = await import(`${process.env.ROOT_DIR}/workflow/runtime/read-only-bash.mjs`);
 const fields = readFileSync(process.env.CASES, "utf8").split("\0");
 let checked = 0;
 let failed = 0;
 for (let i = 0; i + 1 < fields.length; i += 2) {
   const [want, command] = [fields[i], fields[i + 1]];
-  const got = decide(command);
+  const got = isReadOnlyBashCommand(command) ? "allow" : "deny";
   checked += 1;
   if (got !== want) {
     console.error(`read-only guard ${got} on ${JSON.stringify(command)}, want ${want}`);
@@ -367,10 +352,6 @@ for (let i = 0; i + 1 < fields.length; i += 2) {
 if (checked !== Number(process.env.CASE_COUNT)) {
   console.error(`read-only guard checked ${checked} of ${process.env.CASE_COUNT} cases`);
   process.exit(1);
-}
-if (isReadOnlyBashCommand("rtk proxy ls")) {
-  console.error("read-only module must refuse rtk proxy ls on its own; only the hook unwraps rtk");
-  failed += 1;
 }
 if (failed) process.exit(1);
 NODE

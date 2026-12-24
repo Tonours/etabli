@@ -104,16 +104,22 @@ ungoverned and outside the index gate.
   missing script or a crashed `node` blocks Bash too. A guard stalled past its
   10 s `timeout` is killed and blocks Bash (`onFailure: block`, Claude Code
   2.1.295 or later).
-  Four print-only forms pass under a closed grammar (ADR-0056): `sed -n N,Mp`
-  or `sed -n Np` with a bare, single- or double-quoted literal script and
-  operands made of letters, digits and `_ . / @ + -` that do not start with
-  `-`; `sort` with no operand and only flag clusters among `bdfghinrsuVM`;
-  the unquoted words `2>&1` and `2>/dev/null` after a segment's command word;
-  and, at command start only, `rtk proxy <cmd>` or `rtk bypass <cmd>`, read
-  as `<cmd>` without the `git fetch` exception (`rtk git|gh|ls|wc` stays read
-  as before, with spaces or tabs only after `rtk`). A command holding a blank other than space, tab or newline is
-  refused, since the shell keeps it inside a word.
-  `tests/claude-hooks-smoke.sh` holds the accepted and refused cases.
+  A small parser reads the shell around the programs (ADR-0073). Lists, pipes,
+  `for` loops, `$(...)`, `<(...)`, globs, `< file`, `2>&1` and redirections to
+  `/dev/null` pass when every command inside only reads. A variable passes when
+  its name is one letter and the command sets it. Quote one that is set after
+  `&&`, in a loop or in a substitution when it stands before a Git subcommand.
+  `if`, `while`, subshells, functions, here-docs, background jobs and other
+  redirections are refused, and so are a comment, a backtick, `${x:-y}` and a
+  blank other than space, tab or newline outside quotes.
+  A program with a harmful option never gets a value that may start with a dash
+  or become several words. `sed` runs `p`, `d`, `q` and `s` only, `awk` neither
+  redirects its output nor reads the environment, `jq` loads no module, `sort`
+  takes no `-o` or `-T`, and `xargs` runs only a program without a harmful
+  option. `rtk proxy <cmd>` and `rtk bypass <cmd>` are read as `<cmd>` without
+  the `git fetch` exception, and `rtk git|gh|ls|wc` as the program itself.
+  `tests/read-only-bash.test.mjs` holds one case per rule,
+  `tests/claude-hooks-smoke.sh` the older cases.
 - `no-comments-guard.mjs` (`PreToolUse` on `Edit|Write|MultiEdit`) is a thin
   adapter over `workflow/runtime/no-comments-guard.mjs`, the detector Pi uses
   too. It denies a write that adds a code comment to a file whose extension it

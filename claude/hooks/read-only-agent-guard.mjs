@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 
-const RTK_PASSTHROUGH = /^rtk[ \t]+(?:proxy|bypass)[ \t]+(?=[^\s-])/;
-const RTK_FILTER = /^rtk[ \t]+(?=(?:git|gh|ls|wc)(?:\s|$))/;
-
 function readInput() {
 	try {
 		return JSON.parse(readFileSync(0, "utf8") || "{}") || {};
@@ -40,16 +37,9 @@ if (toolName === "Bash" && command !== "") {
 		);
 		process.exit(0);
 	}
-	let readOnly = false;
-	try {
-		const passthrough = RTK_PASSTHROUGH.test(command);
-		readOnly = isReadOnlyBashCommand(command.replace(passthrough ? RTK_PASSTHROUGH : RTK_FILTER, ""), { allowGitFetch: !passthrough });
-	} catch {
-		readOnly = false;
-	}
-	if (!readOnly) {
+	if (!isReadOnlyBashCommand(command)) {
 		deny(
-			"This agent is read-only. Use Read, rg or grep, sed -n N,Mp, or another proven read-only Bash/Git command; return to the parent for mutations and validation runs.",
+			"This agent is read-only and the guard could not prove that this command only reads. Use Read, rg or grep, sed -n N,Mp, or a Git read. Pipes, for loops, $(...), 2>/dev/null and one-letter variables set in the command pass; if, while, subshells, here-docs, other variables, other redirections and unlisted programs do not. For mutations and validation runs, return to the parent.",
 		);
 	}
 }
