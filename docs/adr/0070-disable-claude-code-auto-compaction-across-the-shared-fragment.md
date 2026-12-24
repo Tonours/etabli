@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0071
 date: 2026-12-23
 tags: [settings, tokens, deploy, claude]
 affected_components: [claude/settings.skill-overrides.json, scripts/lib/claude-settings-sync.mjs, claude/README.md, docs/symlink-layout.md]
+superseded_by: ADR-0071
 ---
 
 # Disable Claude Code auto-compaction across the shared fragment

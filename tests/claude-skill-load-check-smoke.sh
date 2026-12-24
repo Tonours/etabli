@@ -367,8 +367,8 @@ jq -e '.skillOverrides == {"nested-declared":"off","personal-hidden":"off","repo
   fail "settings sync must drop personal keys whose skill left the surface: $(jq -c .skillOverrides "$FIX/sync/settings.json")"
 jq -e '.autoMemoryEnabled == false' "$ROOT_DIR/claude/settings.skill-overrides.json" >/dev/null ||
   fail "claude/settings.skill-overrides.json must track autoMemoryEnabled false (the vault owns durable memory)"
-jq -e '.autoCompactEnabled == false' "$ROOT_DIR/claude/settings.skill-overrides.json" >/dev/null ||
-  fail "claude/settings.skill-overrides.json must track autoCompactEnabled false"
+jq -e '.autoCompactEnabled == true and .autoCompactWindow == 400000' "$ROOT_DIR/claude/settings.skill-overrides.json" >/dev/null ||
+  fail "claude/settings.skill-overrides.json must track autoCompactEnabled true and autoCompactWindow 400000"
 
 jq -e '.env == {"CLAUDE_CODE_SUBAGENT_MODEL":"sonnet"}' "$ROOT_DIR/claude/settings.skill-overrides.json" >/dev/null ||
   fail "shared fragment must track the subagent model env default"

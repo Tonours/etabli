@@ -4,7 +4,7 @@
     "pr": ""
   },
   "autoMemoryEnabled": false,
-  "autoCompactEnabled": false,
+  "autoCompactEnabled": true,
   "promptSuggestionEnabled": false,
   "awaySummaryEnabled": false,
   "env": {
@@ -14,6 +14,7 @@
     "claude-opus-5-5": { "effortLevel": "medium" },
     "claude-sonnet-5-5": { "effortLevel": "medium" }
   },
+  "autoCompactWindow": 400000,
   "bashOutputMaxChars": 15000,
   "skillListingMaxDescChars": 400,
   "skillOverrides": {
