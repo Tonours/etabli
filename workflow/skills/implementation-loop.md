@@ -31,7 +31,7 @@ never downgrade mid-run.
   known surface that is not a contract, guard, installer/deploy script,
   settings sync, migration, or high-risk surface. No plan file, no plan
   adversary, no READY gate. Journey: recon (0), a failing reproducer plus a
-  valid and an invalid neighbor (8), focused checks and mutation probe (12),
+  valid and an invalid neighbor (8), focused checks and on macOS the mutation probe (12),
   simplify (12b), quality (12c), then exactly one fresh-context independent
   review of the cumulative diff in place of steps 13 and 13b: by default a
   fresh Claude `reviewer` subagent (a read-only Pi hunter on Pi),
@@ -120,7 +120,7 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     A green exit alone cannot establish that the intended assertions ran.
     Small tier and bounded fix (no plan): run the surface's own focused checks instead —
     the checks named by the task or the touched surface's suite.
-    Mutation probe (standard, bounded fix included, and high-risk tiers, diffs touching executable
+    Mutation probe, on macOS only (standard, bounded fix included, and high-risk tiers, diffs touching executable
     sources: `.sh`, `.bash`, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, or an
     extensionless `bash`, `sh` or `node` script), once these checks are green: run
     `node <probe> --base <base> --test "<focused test command>"` with the
@@ -142,11 +142,12 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
       command once, as residual risk;
     - `mutation: unavailable (<reason>)` when the tool cannot be resolved or
       run (no sandbox, refusal), as residual risk, never a block.
-    When mutation is unavailable or inconclusive, use an existing red
-    reproducer or a safe isolated counterexample for the critical assertion
-    where feasible. Show the expected failure and a passing control. Setup
-    errors and unrelated failures prove nothing. Keep the probe label and
-    residual risk, including any untested case. Never relax isolation.
+    On another system the probe cannot run: do not call it and record nothing
+    for it. There, and when mutation is unavailable or inconclusive, use an
+    existing red reproducer or a safe isolated counterexample for the critical
+    assertion where feasible. Show the expected failure and a passing control.
+    Setup errors and unrelated failures prove nothing. Keep the probe label, if
+    any, and residual risk, including any untested case. Never relax isolation.
 12b. Combined local pre-review pass once checks are green: run 12b+12c together,
     keeping both scopes and records. Simplify **this diff only**.
     Stop at the first rung that holds; delete or rewrite what a higher rung
