@@ -1,88 +1,92 @@
 # Review Rounds
 
-Bounded re-review machine for implementation runs. Open it only
-when a round returned blocking findings, a fold or re-review is due, or
-CI-driven commits landed after a review (`workflow/skills/implementation-loop.md`
-step 13b, or a bounded fix's or standard run's single review). A clean T1 with no follow-up stops here.
+How many reviews a change gets, and what becomes of their findings. Open this
+file when a review returns a finding, or when a commit lands after one.
 
-## Review budget machine
+A change gets two rounds at most, at every tier. Then it ships, or it stops on
+a defect it names. Never ask for a third round: the owner settled that
+(ADR-0075).
 
-One T/D counter per run. T = full tour (hunters + code_diff adversary, fresh
-context, pinned patch + SHA). D = delta round (fix diff vs previous
-pinned patch ONLY; Logic hunter + the finding's hunter family, fresh;
-hunter unavailable → `blocked`). T1/T2/D1/D2 are POSITIONAL: the
-first/second round of that kind SPENT in this run; re-entry with none
-left goes `blocked` instead of reusing a spent round.
-Blocking = an accepted finding of high severity or an unmet AC, or a
-`BLOCK` verdict. A round is
-`clean` when its review is not `BLOCK` and every code_diff adversary of
-the round is `GO`/`GO WITH NOTES` with no blocking accepted finding.
-A non-blocking note alone spends no round. List it in the final report or verify the correction. `widening` on a T round counts as findings.
-- Clean (any round) → VALIDATE. For a later correction check § Narrow follow-up first. A fold or fix within the delta bar
-  (§ Delta re-review) takes the next unspent D; a larger one takes the
-  next unspent T.
-- T1: findings → fold → T2. T2: findings → fold → next unspent D.
-- D: findings within delta → fold → next unspent D. Widening beyond
-  delta → next unspent T. Nothing left → `blocked`.
-Adversary: every T round and any ordinary D round after a findings round
-or touching a contractual surface; at least one such
-pass must follow the round's last change. No code_diff adversary
-may follow the closing clean round once no round remains or the run
-completes.
-Limit cases: (a) D2 findings → `blocked` (D exhausted);
-(b) widening with both T spent → `blocked` (T exhausted);
-(c) out-of-delta change during D → full tour or `blocked`.
-Each round is recorded in `PLAN.md` § Review Changes.
+## Rounds
 
-## Bounded fix and standard
+- **Round 1** is the tier's review of the cumulative patch: the hunters and the
+  code-diff adversary at high-risk, the single review of a standard run or a
+  bounded fix.
+- **Round 2** sends the same reviewers in fresh contexts. They get the new patch
+  and the findings of round 1, each one fixed or answered with evidence.
+- A finding **blocks** when it is high, shows an unmet acceptance criterion, or
+  is a Threat finding that its attack test proved. The author's rejection does
+  not change that. An open question counts at its potential severity. A `BLOCK`
+  verdict for any other reason does not block.
 
-A bounded fix (`workflow/skills/implementation-loop.md` § Risk tiers) has a
-smaller budget: its single review is T1, and blocking findings fold into one D1
-by a fresh reviewer of the same kind. Still blocking after D1, or a fix that
-leaves the surface → upgrade to standard with a plan, never a second T.
-With no plan, record each round in the final report. A standard run has the
-same budget, its D1 over the whole cumulative patch (§ Delta re-review
-escalations met); a high finding is rejected only by a cross-family D1, never
-the implementer alone. Still blocking after D1, a fix on a high-risk surface,
-or a review due with T1 and D1 spent → high-risk: plan adversary on the
-current plan before more edits, then a full tour as the next unspent T. Spent
-rounds stay spent across upgrades: a bounded fix upgraded after T1 and D1
-reaches high-risk's T2, never a fresh T1.
+| After | Blocking finding | Next |
+| --- | --- | --- |
+| Round 1 | no | ship |
+| Round 1 | yes | fix or answer each one, rerun the checks, go to round 2 |
+| Round 2 | no | ship |
+| Round 2 | yes | § After round 2 |
 
-## Narrow follow-up
+To ship is to go on with `workflow/skills/implementation-loop.md` after its
+review steps: the archive (14) with a plan, the report (17) without one. A
+finding that does not block takes no round: fix it and rerun the checks, or
+leave it. The final report lists it either way.
 
-Use at most once per run after a clean cumulative review to address a non-blocking note from that review. Pin the unchanged base, reviewed head, new head and exact delta in a clean committed checkout. Require the reviewed head to be an ancestor. Honor any explicit request for a fresh full review.
+## After round 2
 
-- Identical tree: if both heads have the same Git tree ID, rerun the focused check and carry forward the cumulative verdict. A baseline revert that changes the tree cannot use this branch.
-- Changed tree: allow one file and at most 50 changed lines, within the reviewed scope and the note. Apply the ordinary path exclusions and inspection rules below. The only path exception is a single regular 100644 Markdown report directly under docs/research/, used as human prose. Archives, ADRs, other docs and tests, including fixtures, take the ordinary gate. Never use this branch for review or workflow policy, hooks, guards, settings, locks, deployment, permissions, public interfaces, storage or other material behavior change.
+No review follows.
 
-For an eligible changed tree, spend one D slot on a fresh Logic hunter over the pinned delta. Use standard routing with Spec in the parent, or a cross-family effective model at high-risk. Blockers, unavailable routes, exhausted D slots, missing evidence, changed base, rebase or unclear scope follow the ordinary gate. A required Threat pass still applies.
+1. Reproduce each blocking finding: a test that fails because of it or, for a
+   text, the two lines that contradict each other.
+2. Fix what you reproduced and rerun the checks.
+3. List the rest in the final report and in the PR body, with what you tried.
+4. Ship. A run is `blocked` only on a reproduced defect or an unmet acceptance
+   criterion that you cannot fix. Name it.
 
-Record both heads, delta hash and proof. Keep the cumulative review as the anchor and apply the ordinary gate to any later change.
+## What is not a round
 
-## Delta re-review
+- Sending a reviewer again because its report was missing, cut short, incomplete
+  or without a proven model. The limits are in `workflow/skills/adversary.md`
+  § Code diff mode.
+- Writing and running the attack tests of a Threat report.
+- A review of the pull request that gates nothing, such as `pr-council-review`
+  or a review bot. Check its findings. § Commits after a round covers the fixes.
+- A pass on `PLAN.md`. A plan gets two passes of its own. After the second, fold
+  the accepted findings and set `READY`, or `CHALLENGED` on a blocker you name.
 
-After CI-driven commits that touch runtime code on a PR branch (standard: its cumulative D1 instead):
+## What round 2 covers
 
-Delta = ancestry test (`git merge-base --is-ancestor <reviewed-sha>
-HEAD`, fail → full review) + `git diff --numstat -z <reviewed-sha>
-HEAD` + unstaged (`git diff --numstat -z`) + staged (`git diff --cached
---numstat -z`) + untracked impl (`git ls-files --others
---exclude-standard -z`, minus `*.log`/`*.tmp`/`.DS_Store`, full
-`wc -l`; unreadable → full review); staged/unstaged numstat that
-fails to parse (unreadable output) → full review as well; any
-status change after enumeration → recompute. Lines = Σ added+deleted. Binary (`-`),
-ambiguous rename, or unclassifiable → full review. Escalate to a
-FULL review (hunters + adversary) when delta > 50 lines (heuristic:
-past it, partial re-read no longer beats full; any doubt → full),
-or it touches contractual surfaces (`workflow/`, `scripts/`,
-`tests/`, `skills/`, `claude/scopes/`, `.github/`,
-`AGENTS.md`, `PLAN_TEMPLATE*.md`, `docs/`, `.mcp.json`, locks,
-`*.policy.json`), or any rebase happened (proof invalidated).
-Generated-records row-only deltas (closed list:
-`skills-lock.json` — with every changed fingerprint recomputed from
-its pinned source via the verify procedure — and the rest identical
-over canonical `jq -S` parsed values) get a schema check. Negative pin: a lone changed
-fingerprint that does not recompute from its source → FULL review.
-Otherwise Logic hunter on the new diff only, justified:
-post-full-review small delta.
+The whole patch for a standard run or a bounded fix. At high-risk, only the
+change since round 1 when all of this holds, and the whole patch otherwise:
+
+- `git merge-base --is-ancestor <reviewed-sha> HEAD` succeeds and nothing was
+  rebased;
+- the change since that head is at most 50 lines, committed or not, untracked
+  implementation files included;
+- it touches no contractual surface: `workflow/`, `scripts/`, `tests/`,
+  `skills/`, `claude/scopes/`, `.github/`, `AGENTS.md`, `PLAN_TEMPLATE*.md`,
+  `docs/`, `.mcp.json`, locks or `*.policy.json`.
+
+A round on the change alone takes the Logic hunter, the hunter of each blocking
+finding, fixed or rejected, and the adversary.
+
+## Commits after a round
+
+- The patch is the reviewed one, rebased or not: rerun the checks, the verdict
+  stands. On a clean worktree, `git diff <base>...HEAD | git patch-id --verbatim`
+  gives the same id before and after the rebase.
+- The patch changed, but no runtime behavior and no contract did, or only to fix
+  findings that do not block: the same.
+- Any other change, for example to repair the CI: take round 2 if it is unspent.
+  Otherwise § After round 2 applies, and the red check is the reproduction.
+
+## Tier changes
+
+An upgrade adds no round. Before round 2, write the plan the new tier asks for;
+round 2 is then its full review. After round 2 the tier no longer changes: follow
+§ After round 2, and name in the report what would have raised it.
+
+## Record
+
+Each round goes in `PLAN.md` § Review Changes, or in the final report without a
+plan: its number, scope, base and patch SHA, the reviewers with their effective
+model, the findings and what became of each.

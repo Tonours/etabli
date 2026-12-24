@@ -22,8 +22,11 @@ never downgrade mid-run.
 - **standard** (default) — runtime code change on a known surface. Plan and
   READY gate kept, no plan adversary (step 5 is high-risk only); steps 13 and
   13b become one review per `workflow/skills/review.md` § Standard review (no
-  code-diff adversary, `spec: parent`, labeled `same-family` fallback). Re-review
-  and escalation: `workflow/skills/review-rounds.md` § Bounded fix and standard.
+  code-diff adversary, `spec: parent`, labeled `same-family` fallback). Re-review:
+  `workflow/skills/review-rounds.md`.
+  Removing a surface that no run uses is standard too, with the lines that only
+  named, linked, locked or tested it; the plan cites the evidence. A guard keeps
+  its own tier, and so does a change to what a remaining deploy or sync does.
 - **bounded fix** — a standard variant: a reproducible defect fixed on one
   known surface that is not a contract, guard, installer/deploy script,
   settings sync, migration, or high-risk surface. No plan file, no plan
@@ -35,7 +38,7 @@ never downgrade mid-run.
   cross-family preferred when a route is available, a same-family review
   labeled `same-family` in the report; then report (17). Evidence the sequence
   records in `PLAN.md` goes in the final report. Re-review follows
-  `workflow/skills/review-rounds.md` § Bounded fix. Any high finding, a fix
+  `workflow/skills/review-rounds.md`. Any high finding, a fix
   that leaves its surface, or one that touches a contract upgrades to
   standard with a plan.
 - **high-risk** — kernel guards, installer/deploy scripts, security, multi-surface contract changes, or a third
@@ -77,7 +80,7 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
 4. A missing plan, DRAFT, CHALLENGED or incomplete evidence blocks a planned implementation.
 5. High-risk: run the plan adversary per `workflow/skills/adversary.md` before editing (standard skips it).
 6. Fold accepted findings; reconcile criteria and Decision Log.
-7. Re-review material deltas; implement only the approved current contract.
+7. Re-review material deltas, two passes per plan at most; implement only the approved current contract.
    At READY, an interactive user may choose a fresh `/implement` session
    using the plan handoff to avoid carrying planning exploration into code.
    Continue the current run by default; never automatically clear, compact,
@@ -195,19 +198,12 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     still unproven or truncated → `blocked`, never the fallback.
     Single same-family pass alone → `blocked` (the labeled single review of a
     bounded fix or a standard run aside). Name `adversary_model`.
-    **High** findings: accept/reject via cross-model, not
-    the implementer alone. Fold accepted findings and re-run checks. Any
-    accepted fix invalidates cumulative review and code-diff adversary evidence
-    it can affect: re-review follows the review budget below.
 
-    Review budget: one T/D counter per run.
-    Default path: T1 clean → VALIDATE; only blocking findings (high, unmet
-    AC, `BLOCK`) spend a round, residual non-blocking ones go in the final
-    report. Otherwise follow the bounded machine in
-    `workflow/skills/review-rounds.md`; never validate past its ceiling.
-    Record every pass in the review evidence: tour (T/D + number),
-    scope (full/delta), base SHA, patch SHA, reviewers, round outcome, in
-    `PLAN.md` § Review Changes.
+    Review budget: two rounds per run, at every tier. Round 1 ends the review
+    unless a finding blocks. After round 2 the run ships or stops on a defect it
+    names, and never asks for more. `workflow/skills/review-rounds.md` says which
+    findings block and what becomes of each. Rerun the checks after any fix, and
+    record every round in `PLAN.md` § Review Changes.
 14. Archive the final implemented plan in `docs/plan/YYYYMMDD-short-slug.md`:
     fill `workflow/templates/plan-archive.md` (convention, hash gate and
     multi-repo rules: `workflow/plan-archive.md`); distill it as memory, do

@@ -49,11 +49,8 @@ Plan-mode verdicts are `READY` or `CHALLENGED`; code-diff verdicts are `GO`,
 
 ## Completion Evidence
 
-Adversary passes run inside the loop's BOUNDED review machine
-(`workflow/skills/review-rounds.md` T/D table): high-risk T rounds use fresh hunters plus the
-adversary. Ordinary D rounds add the adversary after a findings round or for a
-contractual delta. Apply the narrow follow-up exception in that contract only
-after a clean cumulative review. An implementation loop can
+A plan gets two passes at most, and a code diff the two rounds of
+`workflow/skills/review-rounds.md`. An implementation loop can
 count the adversary pass as complete only when the final handoff names:
 
 - adversary result;
@@ -68,7 +65,8 @@ The same adversarial gate applies to the implementation diff, not only the
 plan. High-risk only, after the fresh-context review (Logic + Spec hunters, then lead):
 
 1. Input: the implementation diff against the branch base (`git diff <base>...HEAD`
-   when shipping), plus the active `PLAN.md` (or acceptance criteria if archived).
+   when shipping; in round 2, what `workflow/skills/review-rounds.md` § What
+   round 2 covers says), plus the active `PLAN.md` (or acceptance criteria if archived).
 2. **Runner independence (tiered hard gate, per implementation-loop risk
    tiers):**
    - **High-risk: cross-family frontier required.** Read-only, name
@@ -103,12 +101,14 @@ plan. High-risk only, after the fresh-context review (Logic + Spec hunters, then
    implementations that were overlooked (same rungs as implementation-loop 12b).
 4. **Arbitration of findings:**
    - `low` / `medium`: implementer may accept or reject with concrete evidence.
-   - `high`: accept/reject via a **cross-model** pass (standard: a cross-family
-     D1 reviewer, else high-risk). The implementer alone must not close a high finding.
+   - `high`: the implementer alone must not close it. One rejected in round 1
+     goes to round 2 with its evidence. `workflow/skills/review-rounds.md`
+     § After round 2 settles what is still open then.
    - Record decisions in Decision Log / handoff.
-5. Fold accepted findings as fixes; re-run checks after any fix.
-6. Verdict: `GO`, `GO WITH NOTES`, or `BLOCK`. A surviving blocker stops the
-   run as `blocked`.
+5. Fold accepted findings as fixes, after round 2 only those you reproduced;
+   re-run checks after any fix.
+6. Verdict: `GO`, `GO WITH NOTES`, or `BLOCK`. `workflow/skills/review-rounds.md`
+   says what follows a `BLOCK`.
 
 ## Cross-harness frontier pool
 
