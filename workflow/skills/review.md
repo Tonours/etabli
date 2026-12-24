@@ -101,8 +101,8 @@ Same-session Logic self-review is forbidden.
    `unproven` (anything else: no run, import, setup or skip failure, a mocked
    protection, no control). Dispositions: `workflow/templates/review-lead.md`.
    Green attack tests ship as regression tests and are part of the shippable
-   patch the final review covers; adding them after a review is a
-   delta under the normal budget (`workflow/skills/review-rounds.md`). A pure
+   patch the final review covers; adding them after a review spends no
+   round (`workflow/skills/review-rounds.md`). A pure
    review request writes nothing: every Threat finding stays `unproven`.
 6. If `Standards: yes`, run `code-quality` when exposed, otherwise the narrowest
    exposed domain or project skill. If none is exposed, compare the diff directly
@@ -136,7 +136,7 @@ The single review of a standard run (`workflow/skills/implementation-loop.md`
 - Every eligible route technically unavailable → one fresh same-family Logic
   hunter labeled `same-family`, recorded `cross_model: unavailable
   (<category>)`, with a residual-risk line in the final report.
-- Re-review: `workflow/skills/review-rounds.md` § Bounded fix and standard.
+- Re-review: `workflow/skills/review-rounds.md`.
 
 ## Target Resolution
 

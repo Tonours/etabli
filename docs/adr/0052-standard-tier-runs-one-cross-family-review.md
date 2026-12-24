@@ -24,6 +24,8 @@ blocking after D1, a fix on a high-risk surface, or a review due with both
 rounds spent upgrades the run to high-risk. That means a plan adversary first,
 then a full tour as the next unspent T. One counter spans upgrades. High-risk,
 bounded fix and small are unchanged.
+(Amended 2026-12-24 by ADR-0075: every tier gets two rounds, and an upgrade adds
+none. The single review of a standard run stays.)
 
 Context. Standard is the default planned tier, yet it stacked four passes plus
 re-review rounds, while a bounded fix on the same kind of surface paid one

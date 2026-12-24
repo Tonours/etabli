@@ -25,11 +25,11 @@ Resolve the same path in the workspace, then the active harness home (Codex: `~/
   pass cannot replace it.
 - Name `adversary_model`.
 - Record the pre-dispatch plan SHA-256, effective model family, verdict and deltas in Review Changes.
-- High findings: accept/reject via cross-model (standard: a cross-family D1
-  reviewer, else high-risk), not the implementer alone.
+- High findings: the implementer alone never closes one. A rejected one goes to
+  round 2, and `workflow/skills/review-rounds.md` settles what is left.
 - Plan-mode adversary is required before implementing at high-risk.
 - Use `review` for the primary post-implementation code review; code-diff
-  adversary is the independent second pass on the same cumulative diff.
+  adversary is the independent second pass on the same diff.
 - The reviewer runs read-only: it judges, it never edits. The author folds
   accepted findings.
 
@@ -42,12 +42,12 @@ Select the eligible family, harness and effective model per `workflow/skills/adv
 1. Plan mode: freeze the plan (argument path, else `./PLAN.md`; absent → run
    `plan-loop` first), capture the hash, dispatch the reviewer.
    Code-diff mode: apply the tier gate above, then review the cumulative
-   `git diff <base>...HEAD` (+ archived acceptance criteria when `PLAN.md` is
-   gone).
+   `git diff <base>...HEAD`, or in round 2 what `workflow/skills/review-rounds.md`
+   says it covers (+ archived acceptance criteria when `PLAN.md` is gone).
 2. Relay the reviewer's findings verbatim, attributed to the effective model.
 3. React as the author: agree or refute each finding with concrete evidence;
    the reviewer is a peer, not an oracle.
 4. Fold accepted findings (plan sections or code fixes), record the pass in
    `## Review Changes`, keep `READY` only if no blocker or high finding
-   survives; material deltas need a fresh pass. Never stamp a new hash onto an
-   old verdict.
+   survives; material deltas need a fresh pass, two per plan at most. Never stamp
+   a new hash onto an old verdict.

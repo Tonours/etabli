@@ -19,7 +19,7 @@
     "shared/adversary": {
       "source": "local",
       "sourceType": "repo",
-      "computedHash": "b7e36ca7faca12de4fdf9106e6caf1e08a23cad16773360b85f24fc594a3521d"
+      "computedHash": "f12a185e96e0e146139006e96c9ce88a41aa9e8a8bd5c725a03e805fe47ea709"
     },
     "shared/review": {
       "source": "local",
