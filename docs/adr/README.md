@@ -75,3 +75,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0071](0071-auto-compact-claude-code-at-400k-tokens.md) — Auto-compact Claude Code at 400k tokens [accepted]
 - [0072](0072-remove-the-surfaces-nobody-ran.md) — Remove the surfaces nobody ran [accepted]
 - [0073](0073-parse-the-shell-in-the-read-only-agent-guard.md) — Parse the shell in the read-only agent guard [accepted]
+- [0074](0074-start-every-external-reviewer-with-one-runner.md) — Start every external reviewer with one runner [accepted]

@@ -43,15 +43,16 @@ Same-session Logic self-review is forbidden.
    - Claude: `Agent` → existing `reviewer` agent. `runner: claude-agent`.
    - Cursor: Task with model `claude-opus-5-thinking-high`. Do not spawn
      `pi -p` from Cursor. `runner: cursor-task`.
-   - Pi: isolated child with this argv: `pi --mode text -p --no-session
-     --no-skills --no-extensions --no-context-files --tools read,grep
-     --append-system-prompt <hunter-template> @<patchfile>`. The prompt file is
-     the hunter template plus `Axis: Logic`, Intent, and `Standards: yes|none`.
-     Pass `--model` only when its id is not `cursor/`. Bound the run with a
-     timeout (default 600 s). Spawn failure or nonzero exit →
-     `HUNTER_SPAWN_UNAVAILABLE`; timeout → `HUNTER_TIMEOUT`. Either
-     sentinel stops the lead verdict. Record `hunter_model:` (or
-     `hunter_model: default` when `--model` is omitted). `runner: pi-child`.
+   - Pi: isolated child, `scripts/run-reviewer --runner pi --model
+     <provider>/<model> --prompt-file <brief> --patch <patchfile>` (outside
+     Etabli `~/.pi/scripts/run-reviewer`). The brief is the hunter template
+     plus `Axis: Logic`, Intent, and `Standards: yes|none`. The model is the
+     inversion route below, else the `provider` and `model` of the entry that
+     `pi_default` names in `workflow/runtime/model-routing.json`. Exit 2 or 3
+     (`REVIEWER_UNAVAILABLE`, `REVIEWER_TIMEOUT`) is a sentinel and stops the
+     lead verdict. Exit 4 (`REVIEWER_VOID`) is dispatched once more, then the
+     review is `blocked`. `hunter_model:` is the `EFFECTIVE_MODEL:` it prints.
+     `runner: pi-child`.
    Author-family inversion: when the run knows every model family that
    authored the work (`workflow/skills/adversary.md` § Cross-harness frontier
    pool, step 1), the parent picks once per review a non-author route listed
@@ -84,8 +85,8 @@ Same-session Logic self-review is forbidden.
    trust boundary (request headers, tokens, proxy chain), or a public API's
    accepted inputs or responses. Fired → dispatch **Threat hunter**
    (`workflow/templates/review-threat-hunter.md`, `Axis: Threat`) in a fresh
-   context with the same runner and model as Logic (Pi: a second child with
-   the same argv, after Logic), giving it the pinned patch, Intent, the
+   context with the same runner and model as Logic (Pi: a second child, after
+   Logic), giving it the pinned patch, Intent, the
    repository tree, and the paths of memory-vault notes on the protected asset
    when the vault selected by `workflow/skills/obvault-memory.md` has any;
    record `threat: isolated`. Not fired → `threat: n/a`.
@@ -124,21 +125,14 @@ The single review of a standard run (`workflow/skills/implementation-loop.md`
 - Shape: one Logic hunter child, then Spec in the parent recorded
   `spec: parent`, plus the Threat hunter on the same route when step 5b fires.
 - Route: the author-family inversion route of step 4 when one exists;
-  otherwise, or after a sentinel from it, the next non-author route of
+  otherwise, or when that one is unavailable, the next non-author route of
   `workflow/skills/adversary.md` § Cross-harness frontier pool, recorded
-  `runner: pool-route`: that route's own read-only command (Codex:
-  `codex exec --sandbox read-only --model <model>`) with the full hunter
-  template, the `Axis:`, Intent and `Standards:` lines and the pinned patch
-  path in the brief. Never the parent's same-family runner while an eligible
-  route is untried.
-- Deadline: a Pi child runs with `PI_REVIEW_HUNTER_TIMEOUT=1800`, so a timeout
-  meets the technical-unavailability bar of `workflow/skills/adversary.md`
-  § Code diff mode.
-- Provenance: a pool route records the effective model from the harness's own
-  record; a pool-route answer without effective-model provenance, or any
-  truncated answer, is rerun once, then `blocked`. A Pi child's requested
-  `--model` id is its provenance (`hunter_model:`; `pi --mode text` prints no
-  effective model).
+  `runner: pool-route`. Both take the brief of step 4 through
+  `scripts/run-reviewer`. Never the parent's same-family runner while an
+  eligible route is untried.
+- Exit 2, or 3 at the default deadline (1800 s), is technical unavailability
+  (`workflow/skills/adversary.md` § Code diff mode). Exit 4, an answer cut
+  short or without the proven model, is rerun once, then `blocked`.
 - Every eligible route technically unavailable → one fresh same-family Logic
   hunter labeled `same-family`, recorded `cross_model: unavailable
   (<category>)`, with a residual-risk line in the final report.

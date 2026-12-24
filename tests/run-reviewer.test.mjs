@@ -1,0 +1,310 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const SCRIPT = join(dirname(import.meta.dirname), "scripts/run-reviewer");
+const REPORT = "No findings.\n\nSTATUS: complete";
+const THREAD = "01a2a748-43b4-7df2-9970-0851b7ab0658";
+const MODELS = { codex: "gpt-6.2-sol", claude: "claude-opus-5-6", pi: "zai/glm-5.4" };
+
+const lines = (...events) => events.map((event) => `${JSON.stringify(event)}\n`).join("");
+const say = (text) => ({ type: "item.completed", item: { type: "agent_message", text } });
+const reply = (text, model = "glm-5.4", more = {}) => ({ type: "message_end", message: { role: "assistant", provider: "zai", model, stopReason: "stop", content: [{ type: "thinking", thinking: "hm" }, { type: "text", text }], ...more } });
+const think = (model, text) => ({ type: "assistant", message: { model, content: [{ type: "thinking", thinking: "hm" }, { type: "text", text }] } });
+const output = {
+	codex: (text) => lines({ type: "thread.started", thread_id: THREAD }, say("I read the patch."), say(text), { type: "item.completed", item: { type: "todo_list", text: "done" } }, { type: "turn.completed" }),
+	claude: (text, model = MODELS.claude) => lines({ type: "system" }, think(model, "I read the patch."), { type: "user" }, think(model, text), { type: "result", subtype: "success", is_error: false, result: text }),
+	pi: (text, model) => lines({ type: "session" }, { type: "message_end", message: { role: "user" } }, reply(text, model), { type: "agent_end" }),
+};
+
+/** A program named like the runner comes first on PATH: it records its call, prints `stdout`, then runs `script`. */
+function setup(t, runner, { stdout = output[runner](REPORT), script = "exit 0", codexModel = MODELS.codex, codexHome } = {}) {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "run-reviewer-test-")));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	for (const name of ["bin", "tmp", "repo", ".codex/sessions/2026/12/24"]) mkdirSync(join(dir, name), { recursive: true });
+	writeFileSync(join(dir, ".codex/sessions/2026/12/24", `rollout-2026-12-24T10-00-00-${THREAD}.jsonl`), lines({ type: "turn_context", payload: { model: MODELS.codex } }, { type: "token_usage_record", payload: { model: codexModel } }));
+	writeFileSync(join(dir, "prompt.md"), "Review.\nLast line: STATUS: complete\n");
+	writeFileSync(join(dir, "change.diff"), "+added line\n");
+	writeFileSync(join(dir, "stdout"), stdout);
+	writeFileSync(join(dir, "bin", runner), `#!/bin/sh\nprintf '%s\\n' "$@" > '${dir}/argv'\npwd > '${dir}/cwd'\ncat > '${dir}/stdin'\nprintf '%s' "$ENABLE_CLAUDEAI_MCP_SERVERS" > '${dir}/connectors'\ncat '${dir}/stdout'\n${script}\n`, { mode: 0o755 });
+	const env = { ...process.env, HOME: dir, CODEX_HOME: codexHome && join(dir, codexHome), TMPDIR: join(dir, "tmp"), PATH: `${dir}/bin:${process.env.PATH}` };
+	if (!codexHome) delete env.CODEX_HOME;
+	return {
+		dir,
+		read: (name) => readFileSync(join(dir, name), "utf8"),
+		spawn: (...args) => spawn(process.execPath, [SCRIPT, ...args], { cwd: join(dir, "repo"), env, stdio: ["ignore", "pipe", "pipe"] }),
+		run: (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: join(dir, "repo"), env, encoding: "utf8", input: "text for nobody", maxBuffer: 10_000_000, timeout: 20_000, killSignal: "SIGKILL" }),
+		args: (...more) => ["--runner", runner, "--model", MODELS[runner], "--prompt-file", `${dir}/prompt.md`, ...more],
+	};
+}
+/** The process that wrote `repo/pid` ends, within the time a loaded machine needs. */
+async function ends(place) {
+	const pid = Number(place.read("repo/pid"));
+	const until = performance.now() + 5000;
+	try {
+		while (process.kill(pid, 0) && performance.now() < until) await sleep(20);
+		return false;
+	} catch {
+		return true;
+	}
+}
+
+const ARGV = {
+	codex: () => ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--color", "never", "--json", "--model", "gpt-6.2-sol", "-c", "model_reasoning_effort=high", "-"],
+	claude: () => [
+		...["-p", "--no-session-persistence", "--permission-mode", "dontAsk", "--permission-prompts", "none", "--tools", "Read,Grep,Glob", "--disable-slash-commands", "--strict-mcp-config", "--no-chrome"],
+		...["--setting-sources", "", "--settings", '{"disableAllHooks":true}', "--output-format", "stream-json", "--verbose", "--model", "claude-opus-5-6", "--effort", "high"],
+	],
+	pi: () => [
+		...["--mode", "json", "-p", "--no-session", "--no-skills", "--no-extensions", "--no-mcp", "--no-context-files", "--tools", "read,grep", "--model", "zai/glm-5.4", "--thinking", "high"],
+		...["--append-system-prompt", "prompt.md", "@change.diff"],
+	],
+};
+
+for (const runner of ["codex", "claude", "pi"]) {
+	test(`${runner} reviews the patch in the caller's directory, read only`, (t) => {
+		const place = setup(t, runner);
+		const result = place.run(...place.args("--patch", `${place.dir}/change.diff`, "--effort", "high"));
+		assert.equal(result.stdout, `RUNNER: ${runner}\nREQUESTED_MODEL: ${MODELS[runner]}\nEFFECTIVE_MODEL: ${MODELS[runner]}\n\n${REPORT}\n`);
+		assert.equal(result.stderr, `${runner} ${MODELS[runner]} started, deadline in 1800 s\n`);
+		assert.equal(result.status, 0);
+		assert.deepEqual(place.read("argv").replaceAll(/(?<=^@?)\/.*\/etabli-reviewer-[^/]+\//gm, "").split("\n").slice(0, -1), ARGV[runner]());
+		assert.equal(place.read("stdin"), runner === "pi" ? "" : "Review.\nLast line: STATUS: complete\n\n\n## Pinned patch\n\n+added line\n");
+		assert.equal(place.read("cwd").trim(), join(place.dir, "repo"));
+		assert.equal(place.read("connectors"), "false");
+		assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
+	});
+
+	test(`${runner} answers a prompt without a patch`, (t) => {
+		const place = setup(t, runner);
+		assert.equal(place.run(...place.args()).status, 0);
+		if (runner === "pi") assert.match(place.read("argv"), /\n@.*\/etabli-reviewer-[^/]+\/prompt\.md\n$/);
+		else assert.equal(place.read("stdin"), place.read("prompt.md"));
+	});
+
+	test(`${runner} gives no report when it fails`, (t) => {
+		const failures = [
+			[{ script: "echo early >&2; echo quota exceeded >&2; printf '%s\\n' b c d e >&2; exit 1" }, /exit 1 and no answer: quota exceeded\nb\nc\nd\ne\n$/],
+			[{ stdout: "" }, /no answer/],
+			[{ stdout: output[runner]("  \n") }, /no answer/],
+			[{ stdout: "{broken\nplain text\nnull\n" }, /no answer/],
+			[{ script: "kill -KILL $$" }, /SIGKILL and no answer/],
+		];
+		for (const [fake, reason] of failures) {
+			const place = setup(t, runner, fake);
+			const result = place.run(...place.args());
+			assert.match(result.stderr, /^REVIEWER_UNAVAILABLE: /m);
+			assert.match(result.stderr, reason);
+			assert.deepEqual([result.status, result.stdout], [2, ""]);
+		}
+	});
+
+	test(`${runner} gives no report when its answer is cut short`, (t) => {
+		for (const text of ["A finding", "A finding\nSTATUS: truncated", "STATUS: complete\nmore", "**STATUS: complete**", "No STATUS: complete"]) {
+			const place = setup(t, runner, { stdout: output[runner](text) });
+			const result = place.run(...place.args());
+			assert.ok(result.stderr.endsWith(`REVIEWER_VOID: the answer does not end with "STATUS: complete". This answer is no review:\n\n${text}\n`), result.stderr);
+			assert.deepEqual([result.status, result.stdout], [4, ""]);
+		}
+	});
+}
+
+test("the reason of a failure comes from the harness", (t) => {
+	const cases = {
+		codex: [lines({ type: "error", message: "usage limit reached" }, { type: "turn.failed" }), "exit 1"],
+		claude: [lines(think(MODELS.claude, REPORT), { type: "result", subtype: "error_during_execution", is_error: true, errors: ["usage limit reached"] }), "exit 0"],
+		pi: [lines(reply("half an answer\nSTATUS: complete", "glm-5.4", { stopReason: "error", errorMessage: "usage limit reached" })), "exit 0"],
+	};
+	for (const [runner, [stdout, script]] of Object.entries(cases)) {
+		const place = setup(t, runner, { stdout, script });
+		const result = place.run(...place.args());
+		assert.match(result.stderr, /^REVIEWER_UNAVAILABLE: .*: usage limit reached$/m, runner);
+		assert.equal(result.status, 2);
+	}
+});
+
+test("a report before the end of a failed run does not count", (t) => {
+	const cases = [
+		["codex", lines({ type: "thread.started", thread_id: THREAD }, say(REPORT), { type: "turn.failed", error: { message: "stream closed" } }), /exit 0 and no answer: stream closed$/m],
+		["codex", lines({ type: "thread.started", thread_id: THREAD }, say(REPORT)), /exit 0 and no answer/],
+		["claude", lines(think(MODELS.claude, REPORT)), /exit 0 and no answer/],
+		["claude", lines(think(MODELS.claude, REPORT), { type: "result", subtype: "error_max_turns", errors: ["too long"] }), /exit 0 and no answer: too long$/m],
+		["claude", lines(think(MODELS.claude, REPORT), { type: "result", subtype: "success", is_error: true, result: "API error" }), /exit 0 and no answer: API error$/m],
+		["pi", lines(reply(REPORT, "glm-5.4", { stopReason: "aborted" })), /exit 0 and no answer: aborted$/m],
+	];
+	for (const [runner, stdout, reason] of cases) {
+		const place = setup(t, runner, { stdout });
+		const result = place.run(...place.args());
+		assert.match(result.stderr, reason);
+		assert.deepEqual([result.status, result.stdout], [2, ""]);
+	}
+});
+
+test("a claude answer resumed at the length limit keeps its first part", (t) => {
+	const place = setup(t, "claude", { stdout: lines({ type: "user" }, think(MODELS.claude, "Finding 1."), { type: "user", isSynthetic: true, message: { content: [{ type: "text", text: "Resume directly" }] } }, think(MODELS.claude, REPORT), { type: "result", subtype: "success", is_error: false, result: REPORT }) });
+	assert.ok(place.run(...place.args()).stdout.endsWith(`: claude-opus-5-6\n\nFinding 1.\n${REPORT}\n`));
+});
+
+test("a pi answer that stops at the length limit is cut short, whatever its last line", (t) => {
+	const place = setup(t, "pi", { stdout: lines(reply(REPORT, "glm-5.4", { stopReason: "length" })) });
+	const result = place.run(...place.args());
+	assert.ok(result.stderr.endsWith(`REVIEWER_VOID: the answer stops at the model's length limit. This answer is no review:\n\n${REPORT}\n`), result.stderr);
+	assert.deepEqual([result.status, result.stdout], [4, ""]);
+});
+
+test("a long answer is printed whole", (t) => {
+	const long = "finding\n".repeat(50_000);
+	const good = setup(t, "claude", { stdout: output.claude(long + REPORT) });
+	assert.ok(good.run(...good.args()).stdout.endsWith(`\n\n${long}${REPORT}\n`));
+	const cut = setup(t, "claude", { stdout: output.claude(long) });
+	assert.ok(cut.run(...cut.args()).stderr.endsWith(`\n\n${long}`));
+});
+
+test("codex may lose its connection and still answer", (t) => {
+	const place = setup(t, "codex", { stdout: lines({ type: "thread.started", thread_id: THREAD }, { type: "error", message: "Reconnecting... 1/5" }, say(REPORT), { type: "turn.completed" }) });
+	assert.equal(place.run(...place.args()).status, 0);
+});
+
+test("an answer from another model, or from an unknown one, does not count", (t) => {
+	const cases = [
+		["codex", { codexModel: "gpt-6-mini" }, "gpt-6.2-sol, gpt-6-mini"],
+		["codex", { stdout: lines(say(REPORT), { type: "turn.completed" }) }, "unknown"],
+		["claude", { stdout: output.claude(REPORT, "claude-sonnet-5-6") }, "claude-sonnet-5-6"],
+		["claude", { stdout: output.claude(REPORT, "claude-opus-5-6-preview") }, "claude-opus-5-6-preview"],
+		["claude", { stdout: output.claude(REPORT, null) }, "unknown"],
+		["pi", { stdout: output.pi(REPORT, "glm-5.4-flash") }, "zai/glm-5.4-flash"],
+		["pi", { stdout: lines(reply("", "glm-5.3"), reply(REPORT)) }, "zai/glm-5.3, zai/glm-5.4"],
+		["pi", { stdout: lines(reply(REPORT, "glm-5.4", { responseModel: "glm-5.4-flash" })) }, "zai/glm-5.4-flash"],
+	];
+	for (const [runner, fake, effective] of cases) {
+		const place = setup(t, runner, fake);
+		const result = place.run(...place.args());
+		assert.ok(result.stderr.endsWith(`REVIEWER_VOID: ${MODELS[runner]} was asked, ${effective} answered. This answer is no review:\n\n${REPORT}\n`), result.stderr);
+		assert.deepEqual([result.status, result.stdout], [4, ""]);
+	}
+});
+
+test("codex keeps its sessions under CODEX_HOME", (t) => {
+	const place = setup(t, "codex", { codexHome: "elsewhere" });
+	assert.match(place.run(...place.args()).stderr, /gpt-6\.2-sol was asked, unknown answered/);
+	mkdirSync(join(place.dir, "elsewhere"));
+	renameSync(join(place.dir, ".codex/sessions"), join(place.dir, "elsewhere/sessions"));
+	assert.equal(place.run(...place.args()).status, 0);
+});
+
+test("claude answers an alias with the full model id", (t) => {
+	const place = setup(t, "claude");
+	const [, , , , ...rest] = place.args();
+	for (const alias of ["opus", "opus[1m]"]) assert.match(place.run("--runner", "claude", "--model", alias, ...rest).stdout, /^REQUESTED_MODEL: opus.*\nEFFECTIVE_MODEL: claude-opus-5-6$/m);
+	for (const other of ["sonnet", "op"]) assert.equal(place.run("--runner", "claude", "--model", other, ...rest).status, 4);
+});
+
+test("a model answers under its dated name", (t) => {
+	const claude = setup(t, "claude", { stdout: output.claude(REPORT, "claude-opus-5-6-20261114") });
+	const [, , , , ...rest] = claude.args();
+	for (const model of [MODELS.claude, "claude-opus-5-6-20261114"]) assert.match(claude.run("--runner", "claude", "--model", model, ...rest).stdout, /^EFFECTIVE_MODEL: claude-opus-5-6-20261114$/m);
+	const pi = setup(t, "pi", { stdout: lines(reply(REPORT, "glm-5.4", { responseModel: "glm-5.4-20261114" })) });
+	assert.match(pi.run(...pi.args()).stdout, /^EFFECTIVE_MODEL: zai\/glm-5\.4-20261114$/m);
+});
+
+test("pi reads the bytes that were checked, even if the files change", (t) => {
+	const place = setup(t, "pi");
+	writeFileSync(join(place.dir, "bin/pi"), `#!/bin/sh\ncd '${place.dir}'\necho other > prompt.md\necho other > change.diff\nfor last; do :; done\ncat "\${last#@}" > seen\ncat stdout\n`, { mode: 0o755 });
+	assert.equal(place.run(...place.args("--patch", `${place.dir}/change.diff`)).status, 0);
+	assert.equal(place.read("seen"), "+added line\n");
+});
+
+const STUBBORN = `(trap '' TERM; while :; do sleep 0.1; done) &\necho $! > pid`;
+
+test("the deadline ends a reviewer that ignores TERM, and its children", async (t) => {
+	const place = setup(t, "codex", { script: `${STUBBORN}\ntrap 'echo asked > term' TERM\nwhile :; do sleep 0.1; done` });
+	const started = performance.now();
+	const result = place.run(...place.args("--timeout", "3"));
+	assert.match(result.stderr, /^REVIEWER_TIMEOUT: codex was stopped after 3 s$/m);
+	assert.deepEqual([result.status, result.stdout], [3, ""]);
+	assert.ok(performance.now() - started < 15_000);
+	assert.equal(place.read("repo/term"), "asked\n");
+	assert.ok(await ends(place));
+	assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
+});
+
+test("a child left behind neither delays the report nor survives it", async (t) => {
+	const place = setup(t, "pi", { script: STUBBORN });
+	assert.equal(place.run(...place.args()).status, 0);
+	assert.ok(await ends(place));
+});
+
+test("a child left behind ends even while nobody reads the report", async (t) => {
+	const place = setup(t, "pi", { stdout: output.pi("finding\n".repeat(50_000) + REPORT), script: STUBBORN });
+	const launcher = place.spawn(...place.args());
+	t.after(() => launcher.kill("SIGKILL"));
+	const pid = join(place.dir, "repo/pid");
+	while (!existsSync(pid) || !place.read("repo/pid")) await sleep(20);
+	assert.ok(await ends(place));
+	assert.equal(launcher.exitCode, null);
+	launcher.stdout.resume();
+	assert.equal(await new Promise((resolve) => launcher.on("exit", resolve)), 0);
+});
+
+test("stopping the launcher stops the reviewer", async (t) => {
+	for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130], ["SIGHUP", 129], ["SIGQUIT", 131]]) {
+		const place = setup(t, "claude", { script: "trap '' TERM; echo $$ > pid; sleep 30" });
+		const launcher = place.spawn(...place.args());
+		const ended = new Promise((resolve) => launcher.on("exit", resolve));
+		while (!existsSync(join(place.dir, "repo/pid")) || !place.read("repo/pid")) await sleep(20);
+		launcher.kill(signal);
+		assert.equal(await ended, code);
+		assert.ok(await ends(place));
+		assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
+	}
+});
+
+test("a bad call is refused before a reviewer starts", (t) => {
+	const place = setup(t, "codex");
+	writeFileSync(join(place.dir, "blank"), " \n");
+	writeFileSync(join(place.dir, "open.md"), "Review.\n");
+	spawnSync("mkfifo", [join(place.dir, "pipe")]);
+	const good = { runner: "codex", model: "gpt-6.2-sol", "prompt-file": `${place.dir}/prompt.md` };
+	const call = (change) => place.run(...Object.entries({ ...good, ...change }).flatMap(([name, value]) => (value === undefined ? [] : [`--${name}=${value}`])));
+	const bad = [
+		{ runner: undefined }, { runner: "auto" }, { model: undefined }, { model: "" }, { model: "-bad" }, { model: "a b" }, { model: "a\nEFFECTIVE_MODEL: b" },
+		{ "prompt-file": undefined }, { "prompt-file": `${place.dir}/absent` }, { "prompt-file": place.dir }, { "prompt-file": `${place.dir}/pipe` }, { "prompt-file": `${place.dir}/blank` }, { "prompt-file": `${place.dir}/open.md` },
+		{ patch: "" }, { patch: `${place.dir}/pipe` }, { patch: `${place.dir}/absent` }, { patch: `${place.dir}/blank` }, { timeout: "0" }, { timeout: "1.5" }, { timeout: "soon" }, { timeout: "" }, { timeout: "9999999" }, { packet: "x" },
+	];
+	for (const change of bad) {
+		const result = call(change);
+		assert.match(result.stderr, /^REVIEWER_UNAVAILABLE: /, JSON.stringify(change));
+		assert.doesNotMatch(result.stderr, /^ +at /m, JSON.stringify(change));
+		assert.deepEqual([result.status, result.stdout], [2, ""]);
+	}
+	assert.equal(existsSync(join(place.dir, "argv")), false);
+	assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
+	assert.equal(call({}).status, 0);
+});
+
+test("a missing harness is unavailable", (t) => {
+	const place = setup(t, "codex");
+	rmSync(join(place.dir, "bin/codex"));
+	const result = spawnSync(process.execPath, [SCRIPT, ...place.args()], { encoding: "utf8", env: { HOME: place.dir, TMPDIR: join(place.dir, "tmp"), PATH: join(place.dir, "bin") } });
+	assert.match(result.stderr, /^REVIEWER_UNAVAILABLE: cannot start codex: /m);
+	assert.equal(result.status, 2);
+	assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
+});
+
+test("a failure of the launcher itself is unavailable", (t) => {
+	const place = setup(t, "codex");
+	rmSync(join(place.dir, "tmp"), { recursive: true });
+	const result = place.run(...place.args());
+	assert.match(result.stderr, /^REVIEWER_UNAVAILABLE: Error: ENOENT.*etabli-reviewer-/m);
+	assert.deepEqual([result.status, result.stdout], [2, ""]);
+});
+
+test("--help prints the usage", () => {
+	const result = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });
+	assert.match(result.stdout, /^Usage: run-reviewer /);
+	assert.equal(result.status, 0);
+});

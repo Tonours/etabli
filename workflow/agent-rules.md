@@ -15,7 +15,7 @@ French chat. English code, commands and commits. Support claims and challenge as
 
 - Planned work requires a covering READY plan. Pi writes in parent only, runs skill scripts via Bash after reading `SKILL.md`. Never invent skill tools or claim Bash unavailable. Keep Pi hunters separate and read-only. Claude may delegate one READY step per `workflow/skills/implementation-loop.md`.
 - End assessments, reviews and diagnoses with findings. Otherwise act on sufficient evidence. Follow `workflow/answer-quality.md`. For resumption save state, decisions and next action in plan or distilled vault note if planless. No transcripts, raw plans or ad hoc `/tmp` handoffs. Finished one-offs need no note. At task boundaries over ~150k context hand off and propose `/clear`. Keep the session model.
-- On `basalt-local`, even without `PLAN.md`, stop or use `scripts/sota-advise` after two failures on one hypothesis or more than 12 tool turns without new evidence, verified progress or a narrower reproducer.
+- On `basalt-local`, stop after two failures on one hypothesis or more than 12 tool turns without new evidence, verified progress or a narrower reproducer. A planned run is then `blocked`. Without a plan, `scripts/run-reviewer` can ask a stronger model first.
 - Long background work uses `workflow/skills/orchestration.md`. No approval pauses. Stop only for host gates or user-only input. Never expose or commit secrets.
 
 ## Code and publication

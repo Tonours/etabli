@@ -35,7 +35,7 @@ Resolve the same path in the workspace, then the active harness home (Codex: `~/
 
 ## Runners
 
-Select the eligible family, harness and effective model per `workflow/skills/adversary.md` § Cross-harness frontier pool. Resolve the model IDs from `workflow/runtime/model-routing.json` and the pool from `workflow/runtime/adversary-model-policy.json`. Bind the read-only command to the chosen harness, e.g. `codex exec --sandbox read-only --model <model>` or `pi -p --no-session --tools read --model <provider/model>`. Requested IDs alone are insufficient evidence.
+Select the eligible family, harness and effective model per `workflow/skills/adversary.md` § Cross-harness frontier pool. Resolve the model IDs from `workflow/runtime/model-routing.json` and the pool from `workflow/runtime/adversary-model-policy.json`. Run it with `scripts/run-reviewer --runner codex|claude|pi --model <model> --prompt-file <brief>` (outside Etabli `~/.pi/scripts/run-reviewer`): read only, bounded, and it prints the effective model. Requested IDs alone are insufficient evidence.
 
 ## Procedure
 
