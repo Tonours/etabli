@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0072
 date: 2026-12-18
 tags: [workflow, pi, local-models, hybrid, routing]
 affected_components: [pi/extensions/qwen4-hybrid-router.ts, scripts/hybrid-sota-dispatch, workflow/runtime/model-routing.json, skills/shared/plan-implement/SKILL.md, skills/shared/plan-loop/SKILL.md, workflow/skills/orchestration.md]
+superseded_by: ADR-0072
 ---
 
 # Auto-route Qwen hybrid workflows to SOTA parents on explicit hybrid keywords

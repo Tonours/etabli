@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0072
 date: 2026-10-25
 tags: [tooling, security, vendor, claude, glm]
 affected_components: [vendor/sources.tsv, vendor/cloudflare, scripts/security-audit-glm, scripts/security-audit-sandbox, scripts/lib/surfaces.mjs, workflow/runtime/skill-surface.tsv, claude/settings.skill-overrides.json]
+superseded_by: ADR-0072
 ---
 
 # Run the Cloudflare security audit on GLM

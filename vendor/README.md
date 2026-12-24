@@ -35,7 +35,7 @@ Skipped on purpose, so each name has one owner:
   conventions, which etabli's vendoring replaces.
 - `domain-modeling`, `grill-with-docs`, `improve-codebase-architecture`,
   `prototype` and `wizard` → dropped by ADR-0045 (unused in the census).
-- `codebase-design` and `research` → dropped by ADR-0071, with the Cloudflare
+- `codebase-design` and `research` → dropped by ADR-0072, with the Cloudflare
   `security-audit` pack.
 
 Under etabli, suite references to skipped or dropped names resolve to the
