@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+/**
+ * Runs one external reviewer in the current directory, read only, and prints
+ * its report under the model that wrote it.
+ *
+ * Exit 0: a complete report. The other exits leave stdout empty:
+ * 2, REVIEWER_UNAVAILABLE: the reviewer gave no answer.
+ * 3, REVIEWER_TIMEOUT: it was stopped at its deadline.
+ * 4, REVIEWER_VOID: its answer is cut short, or comes from another model.
+ *    stderr shows that answer.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+const LAST_LINE = "STATUS: complete";
+const KILL_GRACE_MS = 2000;
+const USAGE = `Usage: run-reviewer --runner codex|claude|pi --model ID --prompt-file FILE
+                    [--patch FILE] [--effort LEVEL] [--timeout SECONDS]
+
+The prompt must ask for the last line "${LAST_LINE}". The default deadline
+is 1800 seconds. Exit 2: no answer. Exit 3: deadline. Exit 4: answer cut short or
+from another model.
+`;
+
+/**
+ * `answer` leaves `body` out when the reviewer failed, and `error` says why. With
+ * `cut`, the model stopped at its length limit.
+ */
+const RUNNERS = {
+	codex: {
+		args: ({ model, effort }) => [
+			...["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules"],
+			...["--color", "never", "--json", "--model", model],
+			...(effort ? ["-c", `model_reasoning_effort=${effort}`] : []),
+			"-",
+		],
+		answer: (events) => {
+			const end = events.findLast(({ type }) => type?.startsWith("turn."));
+			const models = codexModels(events.find(({ type }) => type === "thread.started")?.thread_id);
+			if (end?.type !== "turn.completed") return { models, error: end?.error?.message ?? events.findLast(({ type }) => type === "error")?.message };
+			return { body: events.findLast(({ item }) => item?.type === "agent_message")?.item.text, models };
+		},
+	},
+	claude: {
+		args: ({ model, effort }) => [
+			...["-p", "--no-session-persistence", "--permission-mode", "dontAsk", "--permission-prompts", "none"],
+			...["--tools", "Read,Grep,Glob", "--disable-slash-commands", "--strict-mcp-config", "--no-chrome"],
+			...["--setting-sources", "", "--settings", '{"disableAllHooks":true}'],
+			...["--output-format", "stream-json", "--verbose", "--model", model],
+			...(effort ? ["--effort", effort] : []),
+		],
+		/** Claude resumes an answer cut at the length limit, and `result` has its last part only. */
+		answer: (events) => {
+			const result = events.findLast(({ type }) => type === "result");
+			const models = events.filter(({ type }) => type === "assistant").map(({ message }) => message.model);
+			if (result?.subtype !== "success" || result.is_error) return { models, error: result?.result ?? result?.errors?.join("; ") };
+			const lastRead = events.findLastIndex(({ type, isSynthetic }) => type === "user" && !isSynthetic);
+			const parts = events.slice(lastRead + 1).flatMap(({ type, message }) => (type === "assistant" ? message.content : []));
+			return { body: parts.flatMap(({ text }) => text ?? []).join("\n"), models };
+		},
+	},
+	pi: {
+		args: ({ model, effort, prompt, patch }) => [
+			...["--mode", "json", "-p", "--no-session", "--no-skills", "--no-extensions", "--no-mcp", "--no-context-files"],
+			...["--tools", "read,grep", "--model", model],
+			...(effort ? ["--thinking", effort] : []),
+			...(patch ? ["--append-system-prompt", prompt, `@${patch}`] : [`@${prompt}`]),
+		],
+		answer: (events) => {
+			const replies = events.filter(({ type, message }) => type === "message_end" && message?.role === "assistant").map(({ message }) => message);
+			const last = replies.at(-1);
+			const models = replies.map(({ provider, model, responseModel }) => `${provider}/${responseModel ?? model}`);
+			if (!["stop", "length"].includes(last?.stopReason)) return { models, error: last?.errorMessage ?? last?.stopReason };
+			return { body: last.content.map(({ text }) => text).join(""), models, cut: last.stopReason === "length" };
+		},
+	},
+};
+
+/** Codex names the model of each answer in its session record only. */
+function codexModels(thread) {
+	const sessions = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+	const record = existsSync(sessions) && readdirSync(sessions, { recursive: true }).find((name) => name.endsWith(`-${thread}.jsonl`));
+	if (!record) return [];
+	return readEvents(join(sessions, record))
+		.filter(({ type }) => type === "turn_context" || type === "token_usage_record")
+		.map(({ payload }) => payload?.model);
+}
+
+function readEvents(file) {
+	return readFileSync(file, "utf8")
+		.split("\n")
+		.flatMap((line) => {
+			try {
+				return line.startsWith("{") ? [JSON.parse(line)] : [];
+			} catch {
+				return [];
+			}
+		});
+}
+
+function stop(code, message) {
+	process.stderr.write(`${message}\n`);
+	process.exit(code);
+}
+const unavailable = (reason) => stop(2, `REVIEWER_UNAVAILABLE: ${reason}`);
+
+/** Reading a named pipe would block the launcher before its deadline starts. */
+function readInput(file, name) {
+	try {
+		const text = statSync(file).isFile() ? readFileSync(file, "utf8") : "";
+		if (text.trim()) return text;
+	} catch {}
+	return unavailable(`--${name} must be a readable, non-empty file`);
+}
+
+function readOptions() {
+	try {
+		const option = { type: "string" };
+		const options = { runner: option, model: option, "prompt-file": option, patch: option, effort: option, timeout: { ...option, default: "1800" }, help: { type: "boolean", short: "h" } };
+		return parseArgs({ options }).values;
+	} catch (error) {
+		return unavailable(`${error.message}\n${USAGE}`);
+	}
+}
+
+const options = readOptions();
+if (options.help) {
+	process.stdout.write(USAGE);
+	process.exit(0);
+}
+const { model = "", effort } = options;
+const runner = RUNNERS[options.runner] ?? unavailable("--runner must be codex, claude or pi");
+if (!/^[^\s-]\S*$/.test(model)) unavailable("--model must be a model id");
+if (!/^[1-9]\d{0,5}$/.test(options.timeout)) unavailable("--timeout must be a number of seconds");
+const prompt = readInput(options["prompt-file"], "prompt-file");
+if (!prompt.includes(LAST_LINE)) unavailable(`the prompt must ask for the last line "${LAST_LINE}"`);
+const patch = options.patch === undefined ? "" : readInput(options.patch, "patch");
+
+function signalGroup(signal) {
+	try {
+		process.kill(-reviewer.pid, signal);
+	} catch {}
+}
+
+process.on("uncaughtException", (error) => unavailable(error.stack));
+for (const [signal, code] of Object.entries({ SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 })) process.on(signal, () => process.exit(code));
+const work = mkdtempSync(join(tmpdir(), "etabli-reviewer-"));
+/** Every way out ends the reviewer, with whatever it started. */
+process.on("exit", () => {
+	signalGroup("SIGKILL");
+	rmSync(work, { recursive: true, force: true });
+});
+function save(name, text) {
+	writeFileSync(join(work, name), text);
+	return join(work, name);
+}
+const [stdout, stderr] = [save("stdout", ""), save("stderr", "")];
+const input = patch ? `${prompt}\n\n## Pinned patch\n\n${patch}` : prompt;
+
+/** It leads its own process group, and reads copies: the caller's files may change. */
+const reviewer = spawn(options.runner, runner.args({ model, effort, prompt: save("prompt.md", prompt), patch: patch && save("change.diff", patch) }), {
+	detached: true,
+	env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+	stdio: [openSync(save("stdin", options.runner === "pi" ? "" : input), "r"), openSync(stdout, "w"), openSync(stderr, "w")],
+});
+reviewer.on("error", (error) => unavailable(`cannot start ${options.runner}: ${error.message}`));
+process.stderr.write(`${options.runner} ${model} started, deadline in ${options.timeout} s\n`);
+
+let late = false;
+const deadline = setTimeout(() => {
+	late = true;
+	signalGroup("SIGTERM");
+	setTimeout(() => signalGroup("SIGKILL"), KILL_GRACE_MS);
+}, Number(options.timeout) * 1000);
+
+reviewer.on("exit", (code, signal) => {
+	clearTimeout(deadline);
+	/** Now rather than on the way out: nobody may be reading the report. */
+	signalGroup("SIGKILL");
+	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s`);
+	const { body, models, error, cut } = runner.answer(readEvents(stdout));
+	if (code !== 0 || !body?.trim()) {
+		const reason = error ?? readFileSync(stderr, "utf8").trim().split("\n").slice(-5).join("\n");
+		unavailable(`${options.runner} ended with ${signal ?? `exit ${code}`} and no answer: ${reason}`);
+	}
+	const effective = [...new Set(models)].join(", ") || "unknown";
+	/** Claude takes `opus` or `claude-opus-5-6[1m]`. A model may answer under its dated name. */
+	const wanted = model.replace(/\[.*/, "");
+	const alias = options.runner === "claude" && !wanted.startsWith("claude-");
+	const proven = models.length && models.every((name) => name === wanted || (alias ? name?.includes(`-${wanted}-`) : name?.replace(/-\d{4}-?\d\d-?\d\d$/, "") === wanted));
+	const report = body.trimEnd();
+	const flaw =
+		(!proven && `${model} was asked, ${effective} answered`) ||
+		(cut && "the answer stops at the model's length limit") ||
+		(report.split("\n").at(-1).trim() !== LAST_LINE && `the answer does not end with "${LAST_LINE}"`);
+	if (!flaw) {
+		process.stdout.write(`RUNNER: ${options.runner}\nREQUESTED_MODEL: ${model}\nEFFECTIVE_MODEL: ${effective}\n\n${report}\n`);
+		return;
+	}
+	/** `process.exit` would cut a long answer. */
+	process.exitCode = 4;
+	process.stderr.write(`REVIEWER_VOID: ${flaw}. This answer is no review:\n\n${report}\n`);
+});

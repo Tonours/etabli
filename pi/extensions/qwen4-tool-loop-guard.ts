@@ -1,6 +1,6 @@
 import type { CodemodeToolDetails, ExtensionAPI, ExtensionContext, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 
-const RECOVERY = "Inspect the tool return structure, change approach, or use scripts/sota-advise or hand control back.";
+const RECOVERY = "Inspect the tool return structure, change approach, ask a stronger model with scripts/run-reviewer, or hand control back.";
 const CODEMODE_HEADER = /^Script completed\nWall time [\d.]+ seconds?\nOutput:\s*$/;
 
 function isQwen4(ctx: ExtensionContext): boolean {

@@ -73,15 +73,15 @@ plan. High-risk only, after the fresh-context review (Logic + Spec hunters, then
    tiers):**
    - **High-risk: cross-family frontier required.** Read-only, name
      `adversary_model` in the handoff.
-   - **Answered without provenance or truncated:** a route returned a
-     review, but its effective model is not proven or the output is cut
-     short: rerun once; still unproven or truncated → `blocked`, never a
-     fallback.
-   - **Technical unavailability:** the runner produced no review (launch
-     error, network, auth, quota or rate limit, or a timeout of at least 30
-     minutes fixed before launch and never shortened). Try every eligible
-     route once, with one retry on a transient error. All unavailable:
-     high-risk → `blocked`; standard → one fresh labeled `same-family` review,
+   - **Answered without provenance or truncated** (`scripts/run-reviewer`
+     exit 4): a route returned a review, but its effective model is not proven
+     or the output is cut short: rerun once; still unproven or truncated →
+     `blocked`, never a fallback.
+   - **Technical unavailability** (exit 2 or 3): the runner produced no review
+     (launch error, network, auth, quota or rate limit, or a timeout of at least 30
+     minutes fixed before launch and never shortened; 30 is its default). Try
+     every eligible route once, with one retry on a transient error. All
+     unavailable: high-risk → `blocked`; standard → one fresh labeled `same-family` review,
      recorded as `cross_model: unavailable (<category>)` with
      a residual-risk line in the final report.
      Keep each attempt's route, command, deadline, duration and result in
@@ -124,10 +124,14 @@ every author of the work, not on the harness currently driving the workflow:
    left means `blocked`;
 2. choose a configured route from the strongest available frontier pool;
 3. prefer a direct provider route over an aggregator route;
-4. record the model provenance (requested and effective model, provider,
+4. run it through `scripts/run-reviewer` (outside Etabli
+   `~/.pi/scripts/run-reviewer`), or through the host's own delegation when that
+   reports the effective model, never a bare `codex exec`, `claude -p` or
+   `pi -p`. The brief asks for the last line `STATUS: complete`;
+5. record the model provenance (requested and effective model, provider,
    family, runner) in `PLAN.md` § Review Changes, effective values copied from
    the harness's own record;
-5. treat missing effective-model provenance as `blocked`, even when the model
+6. treat missing effective-model provenance as `blocked`, even when the model
    was requested successfully.
 
 Plan mode: the pass that counts must be cross-family with provenance

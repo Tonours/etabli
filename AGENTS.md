@@ -42,8 +42,8 @@ Full layout, scopes and managed surfaces: `docs/symlink-layout.md`.
   `STATUS: complete` is void and reruns once. Record hit or miss per case
   letter in `PLAN.md` § Checks; no reachable case, or a case still void →
   `replay: unavailable (<reason>)` as residual risk.
-- Pi review hunters run through `scripts/pi-review-hunter`
-  (`PI_REVIEW_HUNTER_TIMEOUT` overrides the 600 s timeout).
+- Codex, Claude and Pi reviewers started from a shell run through
+  `scripts/run-reviewer` (ADR-0074).
 
 ## Growth
 

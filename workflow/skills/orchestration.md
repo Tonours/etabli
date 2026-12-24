@@ -22,6 +22,9 @@ Without wider evidence use `unknown`. Source alone cannot prove execution.
 A step expected to last minutes (adversary, PR review, long check group,
 remote deploy) runs in the background:
 
+- Start a Codex, Claude or Pi reviewer with `scripts/run-reviewer`
+  (`workflow/skills/adversary.md` § Cross-harness frontier pool): it sets the
+  deadline and says why no report came.
 - At launch, tell the user its log path and an ETA.
 - Confirm it started from its first output lines right away; a silent start
   is a failure to fix, not a wait.

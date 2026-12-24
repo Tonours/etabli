@@ -43,7 +43,7 @@ describe("Qwen4 tool loop guard", () => {
     expect(run.call("edit", { a: 1, b: { x: 2, y: 3 } }).preflight).toBeUndefined();
     expect(run.call("edit", { b: { y: 3, x: 2 }, a: 1 }).preflight).toBeUndefined();
     const third = run.call("edit", { a: 1, b: { x: 2, y: 3 } });
-    expect(third.preflight).toMatchObject({ block: true, reason: expect.stringContaining("sota-advise") });
+    expect(third.preflight).toMatchObject({ block: true, reason: expect.stringContaining("run-reviewer") });
     expect(run.aborts()).toBe(0);
     expect(run.call("bash", { command: "pwd" }).preflight).toMatchObject({ block: true });
     third.end();
@@ -61,7 +61,7 @@ describe("Qwen4 tool loop guard", () => {
       expect(run.aborts()).toBe(0);
       run.call(tool, args, { rejects: true }).end();
       expect(run.aborts()).toBe(1);
-      expect(run.reasons[0]).toContain("sota-advise");
+      expect(run.reasons[0]).toContain("run-reviewer");
     });
   }
 
