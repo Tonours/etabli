@@ -13,8 +13,7 @@ sync copies the upstream `LICENSE` next to it.
 
 | Vendor | Upstream | Scope | Skills |
 |---|---|---|---|
-| `mattpocock` | `mattpocock/skills` | `shared` | 3: `codebase-design`, `research` and `productivity/grilling` (below) |
-| `cloudflare` | `cloudflare/security-audit-skill` | `shared` | 1: `security-audit`, a six-phase audit with fresh verifier agents, run on GLM by `security-audit-glm` |
+| `mattpocock` | `mattpocock/skills` | `shared` | 1: `productivity/grilling` (below) |
 
 Pi gets a vendored skill only when its `workflow/runtime/skill-surface.tsv`
 row sets `pi_core=1`, and no vendored row does today. Claude visibility follows
@@ -25,9 +24,8 @@ everywhere, `work` and `personal` only where the machine declares that scope in
 
 ## mattpocock pack
 
-`codebase-design` and `research`, plus `productivity/grilling`.
-Catalog rows use the upstream path (`engineering/<name>`), and the skills
-deploy under their frontmatter names.
+`productivity/grilling` only. Its catalog row uses the upstream path, and the
+skill deploys under its frontmatter name.
 
 Skipped on purpose, so each name has one owner:
 
@@ -37,13 +35,13 @@ Skipped on purpose, so each name has one owner:
   conventions, which etabli's vendoring replaces.
 - `domain-modeling`, `grill-with-docs`, `improve-codebase-architecture`,
   `prototype` and `wizard` → dropped by ADR-0045 (unused in the census).
+- `codebase-design` and `research` → dropped by ADR-0072, with the Cloudflare
+  `security-audit` pack.
 
 Under etabli, suite references to skipped or dropped names resolve to the
 etabli equivalents, and the suite's own repo conventions fall back to Linear
-plus `workflow/`. `research` delegates reading to a background agent, and
-parent-only Pi runs it as sequential reads. The etabli routes own gating and
-evidence. Vendored skills are task-level entry points, and repo research under
-the etabli contract stays `workflow/skills/investigation.md`.
+plus `workflow/`. The etabli routes own gating and evidence, and repo research
+under the etabli contract is `workflow/skills/investigation.md`.
 
 ## Update the vendored skills
 

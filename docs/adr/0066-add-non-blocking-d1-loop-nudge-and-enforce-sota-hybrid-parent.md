@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0072
 date: 2026-12-18
 tags: [workflow, pi, local-models, guards, hybrid, classifier]
 affected_components: [workflow/runtime/d1-client.mjs, workflow/runtime/model-routing.json, pi/extensions/qwen4-tool-loop-guard.ts, scripts/local-candidate-check, workflow/skills/orchestration.md]
+superseded_by: ADR-0072
 ---
 
 # Add non-blocking d1-2b loop nudge and enforce SOTA hybrid parent

@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0072
 date: 2026-11-10
 tags: [pi, local-models, orchestration]
 affected_components: [pi/profiles/gemma-orchestrator, scripts/gemma-orchestrate-pi, pi/models.json]
+superseded_by: ADR-0072
 ---
 
 # Keep local Gemma orchestration opt-in and bind completion to execution receipts

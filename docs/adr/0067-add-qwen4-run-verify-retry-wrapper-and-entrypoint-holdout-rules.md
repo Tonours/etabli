@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0072
 date: 2026-12-18
 tags: [workflow, pi, local-models, guards, hybrid, verification]
 affected_components: [scripts/qwen4-run, tests/qwen4-run.test.mjs, workflow/skills/orchestration.md, workflow/skills/plan-loop.md, workflow/runtime/agentic-infra-checks.tsv]
+superseded_by: ADR-0072
 ---
 
 # Add qwen4-run fail-closed verify-retry wrapper and entrypoint holdout rules

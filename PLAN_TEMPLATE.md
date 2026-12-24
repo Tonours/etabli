@@ -15,8 +15,7 @@ What will the user be able to do?
 - Route:
 - Role:
 - Tier:
-- Execution: single | hybrid (plan: <sota>, impl: qwen4-local, advisory: <sota>) (optional; default `single`)
-- Author families: (optional; incremental list, e.g. `anthropic (plan), qwen (impl)`, used by cross-family review)
+- Author families: (optional; incremental list, e.g. `anthropic (plan), zai (impl)`, used by cross-family review)
 - Stop condition and iteration or time cap:
 - Required evidence:
 
@@ -31,7 +30,6 @@ What will the user be able to do?
 For changed behavior, pair the success case with a failure the check should catch. For persistent state, consider what happens when a saved identity or its name changes.
 
 ## Steps
-(In `hybrid` mode, each slice specifies exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`. Local slices list at most 3 files with `file:line`, deterministic reproduction and one exact `Verify:` command, plus a slice id; `Inputs` (every external value, tracked at the base or prepared inside the Verify or Holdout command, else `Owner: sota`); `Frozen` (public signatures and files with `file:line`); `Forbidden` (at least tests, fixtures, check files, files outside `Files / symbols`, and domain values or expected results not sourced in `Inputs`); `Stop if` (conditions that end the slice `blocked`); `Holdout` (a parent-held check outside the workspace, with its path and sha256). The parent fixes the base SHA, files, Verify, Holdout and the contract file outside the workspace before launch. The SOTA parent owns open investigation, complex Git stacks, mutation and review.)
 1.
 
 ## Checks

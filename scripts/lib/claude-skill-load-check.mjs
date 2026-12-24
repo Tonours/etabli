@@ -12,7 +12,6 @@ const warnings = [];
 const PINNED_ON = new Set([
   "adversary",
   "code-quality",
-  "codebase-design",
   "employer-backend-suite",
   "grilling",
   "implement",
@@ -21,7 +20,6 @@ const PINNED_ON = new Set([
   "plan-loop",
   "pr",
   "pr-council-review",
-  "research",
   "write-direct",
 ]);
 const skillNames = JSON.parse(process.env.SKILL_NAMES);

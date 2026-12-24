@@ -21,7 +21,6 @@
     "adr": "user-invocable-only",
     "adversary": "on",
     "code-quality": "on",
-    "codebase-design": "on",
     "employer-backend-suite": "on",
     "employer-docs-writing": "user-invocable-only",
     "grilling": "on",
@@ -32,9 +31,7 @@
     "plan-loop": "on",
     "pr": "on",
     "pr-council-review": "on",
-    "research": "on",
     "review": "user-invocable-only",
-    "security-audit": "user-invocable-only",
     "thermo-nuclear-code-quality-review": "user-invocable-only",
     "write-direct": "on"
   }

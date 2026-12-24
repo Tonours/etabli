@@ -1,3 +1,2 @@
 # vendor	repo	ref	scope	skills	subpath (optional; path prefix inside the upstream repo that holds skills/)
-mattpocock	https://github.com/mattpocock/skills.git	main	shared	engineering/codebase-design,engineering/research,productivity/grilling	
-cloudflare	https://github.com/cloudflare/security-audit-skill.git	main	shared	security-audit	
+mattpocock	https://github.com/mattpocock/skills.git	main	shared	productivity/grilling	

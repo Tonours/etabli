@@ -339,7 +339,18 @@ fi
     "$WORK_HOME_DIR/.pi/agent/skills" \
     "$WORK_HOME_DIR/.claude/skills" \
     "$WORK_HOME_DIR/.claude/scripts" \
+    "$WORK_HOME_DIR/.codex/skills" \
+    "$WORK_HOME_DIR/.local/bin" \
     "$WORK_HOME_DIR/external-skill"
+  for retired_skill in mattpocock/skills/engineering/codebase-design mattpocock/skills/engineering/research cloudflare/skills/security-audit; do
+    for surface in .claude .codex; do
+      ln -s "$ROOT_DIR/vendor/$retired_skill" "$WORK_HOME_DIR/$surface/skills/${retired_skill##*/}"
+    done
+  done
+  for retired_script in security-audit-glm gemma-orchestrate-pi deploy-workflow; do
+    ln -s "$ROOT_DIR/scripts/$retired_script" "$WORK_HOME_DIR/.local/bin/$retired_script"
+  done
+  ln -s "$TMP_DIR/personal-missing-tool" "$WORK_HOME_DIR/.local/bin/personal-missing-tool"
   ln -s "$ROOT_DIR/claude/scopes/work/scripts/retired-routine" "$WORK_HOME_DIR/.claude/scripts/retired-routine"
   ln -s "$TMP_DIR/personal-missing-script" "$WORK_HOME_DIR/.claude/scripts/personal-missing-script"
   ln -s "$ROOT_DIR/vendor/adonisjs-skills/skills/adonisjs-suite" "$WORK_HOME_DIR/.pi/agent/skills/adonisjs-suite"
@@ -348,6 +359,16 @@ fi
   ETABLI_SCOPE=work "$DEPLOY_SCRIPT" --apply --home "$WORK_HOME_DIR" >/dev/null
   assert_link "$WORK_HOME_DIR/.claude/scripts/claude-bin.sh" "$ROOT_DIR/claude/scopes/work/scripts/claude-bin.sh"
   assert_absent "$WORK_HOME_DIR/.claude/scripts/retired-routine"
+  for surface in .claude .codex; do
+    for retired_skill in codebase-design research security-audit; do
+      assert_absent "$WORK_HOME_DIR/$surface/skills/$retired_skill"
+    done
+    assert_link "$WORK_HOME_DIR/$surface/skills/grilling" "$ROOT_DIR/vendor/mattpocock/skills/productivity/grilling"
+  done
+  for retired_script in security-audit-glm gemma-orchestrate-pi deploy-workflow; do
+    assert_absent "$WORK_HOME_DIR/.local/bin/$retired_script"
+  done
+  assert_link "$WORK_HOME_DIR/.local/bin/personal-missing-tool" "$TMP_DIR/personal-missing-tool"
   assert_link "$WORK_HOME_DIR/.claude/scripts/personal-missing-script" "$TMP_DIR/personal-missing-script"
   assert_link "$WORK_HOME_DIR/.claude/scripts/pr-autoreview" "$ROOT_DIR/claude/scopes/work/scripts/pr-autoreview"
   assert_link "$WORK_HOME_DIR/.claude/skills/employer-backend-suite" "$ROOT_DIR/skills/work/employer-backend-suite"

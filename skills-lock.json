@@ -1,16 +1,6 @@
 {
   "version": 1,
   "skills": {
-    "engineering/codebase-design": {
-      "source": "local",
-      "sourceType": "repo",
-      "computedHash": "b2888e4f4e8c0af3bfd557575a64b905c44e6248c3101d72077816882b3a92b9"
-    },
-    "engineering/research": {
-      "source": "local",
-      "sourceType": "repo",
-      "computedHash": "c8c1cba327a6f824b554cd978079a3dadd7406d73174f8fb9bfef58824691970"
-    },
     "productivity/grilling": {
       "source": "local",
       "sourceType": "repo",
@@ -19,17 +9,17 @@
     "shared/plan-loop": {
       "source": "local",
       "sourceType": "repo",
-      "computedHash": "ed7a73a051b0699d76dc0728d7bb6a94355e2fb1232fc5e02087d3f34ba6e44e"
+      "computedHash": "43570f1a6165bae3e5e9d35465b0d1fb1d62973a57aa19a86bb96fd47e8ae1c7"
     },
     "shared/plan-implement": {
       "source": "local",
       "sourceType": "repo",
-      "computedHash": "7ceb78d5dafa34d0ed14c9e20501e2b031db12e0b3027c531f383dec9c6af3b5"
+      "computedHash": "e92a82997e3f7fba527c8d2f29ddf60cc7aff3287e8699c41ee766d0717169f6"
     },
     "shared/adversary": {
       "source": "local",
       "sourceType": "repo",
-      "computedHash": "4b3d71c73c874614e454b17c087555c6994e15fe68089d989f18fa279a50e6d6"
+      "computedHash": "48574cb91affe4b1369a5f9cd917236e57e72c68dd5ad6a451f955d1ec479abb"
     },
     "shared/review": {
       "source": "local",
@@ -39,7 +29,7 @@
     "shared/implement": {
       "source": "local",
       "sourceType": "repo",
-      "computedHash": "f678d410244dcf7a0bf9ff9d58ff5f81dd02004f0463b603bb29a6ce35cb5d8f"
+      "computedHash": "b65597838a98b5f083c1d96af2337de81373d3dee3aa5f882f3af36351cc6b85"
     },
     "shared/write-direct": {
       "source": "local",
@@ -70,11 +60,6 @@
       "source": "local",
       "sourceType": "repo",
       "computedHash": "b4a875f92fabe3ec82e7abd59cca68e9cd0cfab5993f5fe8858603ecf0a79471"
-    },
-    "security-audit": {
-      "source": "local",
-      "sourceType": "repo",
-      "computedHash": "98b97aad2873b3b9a8e064007c25e7827b493ba27fda8bfbdb41dab586767973"
     },
     "shared/pr": {
       "source": "local",

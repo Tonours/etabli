@@ -7,9 +7,8 @@
 # Vendor rows honour pi_core: a vendor skill links to the Pi surface only
 # when pi_core=1; Claude stays scope-governed (workflow decision 3/4/5).
 # Provenance: rows with source mattpocock (Matt Pocock) are the vendored shared
-# suite — cataloged as engineering/<name> but deployed by
-# their frontmatter names (e.g. `research`, `grilling`). Suite map and
-# collision rules: vendor/README.md.
+# suite — cataloged under the upstream path but deployed by the frontmatter
+# name (`grilling`). Suite map and collision rules: vendor/README.md.
 shared/plan-loop	etabli	1	1
 shared/plan-implement	etabli	1	1
 shared/adversary	etabli	1	1
@@ -24,7 +23,4 @@ work/linear-ticket-create	etabli	1	1
 work/employer-backend-suite	etabli	0	1
 work/employer-docs-writing	etabli	0	1
 shared/pr-council-review	etabli	1	1
-engineering/codebase-design	mattpocock	0	1
-engineering/research	mattpocock	0	1
 productivity/grilling	mattpocock	0	1
-security-audit	cloudflare	0	1

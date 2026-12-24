@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0072
 date: 2026-12-15
 tags: [workflow, models, pi, local-models, advisory]
 affected_components: [workflow/runtime/model-routing.json, scripts/sota-advise, tests/sota-advise-smoke.sh, workflow/runtime/agentic-infra-checks.tsv, workflow/spec.md, workflow/skills/plan-loop.md, workflow/skills/implementation-loop.md, workflow/skills/orchestration.md, workflow/skills/adversary.md, PLAN_TEMPLATE.md, PLAN_TEMPLATE_FULL.md, skills/shared/plan-loop/SKILL.md, skills/shared/implement/SKILL.md, skills/shared/plan-implement/SKILL.md, skills-lock.json, pi/extensions/__tests__/settings-consistency.test.ts, tests/workflow-contract-coverage-smoke.sh]
+superseded_by: ADR-0072
 ---
 
 # Support hybrid SOTA planning with local Qwen4 implementation and read-only SOTA advisory

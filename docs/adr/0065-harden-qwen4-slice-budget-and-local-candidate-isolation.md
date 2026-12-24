@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded by ADR-0072
 date: 2026-12-17
 tags: [workflow, pi, local-models, guards, hybrid]
 affected_components: [workflow/runtime/pr-body-guard.mjs, pi/extensions/qwen4-tool-loop-guard.ts, scripts/local-candidate-check, workflow/spec.md, workflow/skills/orchestration.md, workflow/skills/implementation-loop.md]
+superseded_by: ADR-0072
 ---
 
 # Harden Qwen4 slice budget and local candidate isolation

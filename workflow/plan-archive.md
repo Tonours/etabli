@@ -142,9 +142,8 @@ for the next reader.
   *new* task. The former satellite may then open its own single-repo plan; it is no
   longer the same work.
 
-Anything in `scripts/plan-cleanup` reaches a project only after `deploy-workflow`
-runs there again — the script is copied per project, not linked. In a project that
-has not been redeployed, the written discipline above is the only thing holding.
+`scripts/plan-cleanup` acts on the current project. Where a project does not ship
+it, run `~/.pi/scripts/plan-cleanup` from that project.
 
 When one archive summarizes findings from several workflow initiatives, prefix
 each such finding with `[initiative:<plan-slug>]`. The archive's `Workflow

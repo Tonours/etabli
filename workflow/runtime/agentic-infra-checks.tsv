@@ -17,16 +17,9 @@ core	shell-docs	guards-active	tests/guards-active-smoke.sh
 core	shell-docs	skill-hygiene	tests/skill-hygiene-smoke.sh
 core	shell-docs	entry-chain-budget	tests/entry-chain-budget-smoke.sh
 core	shell-docs	pr-council-review-test	tests/pr-council-review.test.mjs
-core	shell-docs	local-candidate-check-test	tests/local-candidate-check.test.mjs
-core	shell-docs	qwen4-run-test	tests/qwen4-run.test.mjs
-core	shell-docs	hybrid-sota-dispatch-test	tests/hybrid-sota-dispatch.test.mjs
 full	shell-docs	pr-review-gates-smoke	tests/pr-review-gates-smoke.sh
 full	shell-docs	pr-review-flow-smoke	tests/pr-review-flow-smoke.sh
 full	shell-docs	pr-review-signals-smoke	tests/pr-review-signals-smoke.sh
-full	shell-docs	workflow-scaffold-smoke	tests/workflow-scaffold-smoke.sh
-full	shell-docs	workflow-scaffold-check-smoke	tests/workflow-scaffold-check-smoke.sh
-full	shell-docs	workflow-scaffold-prune-smoke	tests/workflow-scaffold-prune-smoke.sh
-full	shell-docs	workflow-scaffold-prune-index-smoke	tests/workflow-scaffold-prune-index-smoke.sh
 full	shell-docs	claude-hooks-smoke	tests/claude-hooks-smoke.sh
 full	shell-docs	claude-agents-smoke	tests/claude-agents-smoke.sh
 full	shell-docs	claude-skills-smoke	tests/claude-skills-smoke.sh
@@ -47,8 +40,6 @@ full	shell-docs	claude-skill-load-check-smoke	tests/claude-skill-load-check-smok
 full	shell-docs	pi-skill-load-check-smoke	tests/pi-skill-load-check-smoke.sh
 full	shell-docs	skills-lock-coverage-smoke	tests/skills-lock-coverage-smoke.sh
 full	shell-docs	claude-statusline-smoke	tests/claude-statusline-smoke.sh
-full	shell-docs	security-audit-glm-smoke	tests/security-audit-glm-smoke.sh
-full	shell-docs	security-audit-sandbox-smoke	tests/security-audit-sandbox-smoke.sh
 full	shell-docs	mutation-probe-test	tests/mutation-probe.test.mjs
 full	shell-docs	routine-run-smoke	tests/routine-run-smoke.sh
 full	shell-docs	routine-adopt-smoke	tests/routine-adopt-smoke.sh

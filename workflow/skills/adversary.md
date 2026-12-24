@@ -50,7 +50,7 @@ Plan-mode verdicts are `READY` or `CHALLENGED`; code-diff verdicts are `GO`,
 ## Completion Evidence
 
 Adversary passes run inside the loop's BOUNDED review machine
-(`workflow/skills/review-rounds.md` T/D table): high-risk and standard hybrid T rounds use fresh hunters plus the
+(`workflow/skills/review-rounds.md` T/D table): high-risk T rounds use fresh hunters plus the
 adversary. Ordinary D rounds add the adversary after a findings round or for a
 contractual delta. Apply the narrow follow-up exception in that contract only
 after a clean cumulative review. An implementation loop can
@@ -65,13 +65,13 @@ count the adversary pass as complete only when the final handoff names:
 ## Code diff mode
 
 The same adversarial gate applies to the implementation diff, not only the
-plan. Required at high-risk and standard hybrid after fresh-context review (Logic + Spec hunters, then lead):
+plan. High-risk only, after the fresh-context review (Logic + Spec hunters, then lead):
 
 1. Input: the implementation diff against the branch base (`git diff <base>...HEAD`
    when shipping), plus the active `PLAN.md` (or acceptance criteria if archived).
 2. **Runner independence (tiered hard gate, per implementation-loop risk
    tiers):**
-   - **High-risk and standard hybrid: cross-family frontier required.** Read-only, name
+   - **High-risk: cross-family frontier required.** Read-only, name
      `adversary_model` in the handoff.
    - **Answered without provenance or truncated:** a route returned a
      review, but its effective model is not proven or the output is cut
@@ -81,7 +81,7 @@ plan. Required at high-risk and standard hybrid after fresh-context review (Logi
      error, network, auth, quota or rate limit, or a timeout of at least 30
      minutes fixed before launch and never shortened). Try every eligible
      route once, with one retry on a transient error. All unavailable:
-     high-risk and standard hybrid → `blocked`; standard single → one fresh labeled `same-family` review,
+     high-risk → `blocked`; standard → one fresh labeled `same-family` review,
      recorded as `cross_model: unavailable (<category>)` with
      a residual-risk line in the final report.
      Keep each attempt's route, command, deadline, duration and result in
@@ -91,8 +91,8 @@ plan. Required at high-risk and standard hybrid after fresh-context review (Logi
    - **Forbidden at every tier:** a single same-family pass presented as
      independent review. Stop as `blocked` (autonomous **and** supervised).
    - **Other tiers:** small skips this pass (its self-review covers it); standard
-     single and a bounded fix have their one fresh-context review instead, cross-family
-     required at standard single while a route is available, preferred for a bounded fix.
+     and a bounded fix have their one fresh-context review instead, cross-family
+     required at standard while a route is available, preferred for a bounded fix.
      A same-family one only when labeled `same-family`, never as independent:
      the only single-pass same-family exception; a high finding upgrades a bounded fix to standard.
 3. Hunt for: correctness bugs, regressions, unhandled edge cases, acceptance
@@ -103,7 +103,7 @@ plan. Required at high-risk and standard hybrid after fresh-context review (Logi
    implementations that were overlooked (same rungs as implementation-loop 12b).
 4. **Arbitration of findings:**
    - `low` / `medium`: implementer may accept or reject with concrete evidence.
-   - `high`: accept/reject via a **cross-model** pass (standard single: a cross-family
+   - `high`: accept/reject via a **cross-model** pass (standard: a cross-family
      D1 reviewer, else high-risk). The implementer alone must not close a high finding.
    - Record decisions in Decision Log / handoff.
 5. Fold accepted findings as fixes; re-run checks after any fix.
@@ -121,10 +121,7 @@ every author of the work, not on the harness currently driving the workflow:
 1. exclude every family that authored the work, a handover from another
    harness included, and keep only routes listed for each of them in
    `author_family_routes` of `workflow/runtime/model-routing.json`; no route
-   left means `blocked`. In `Execution: hybrid`, `Author families` includes
-   the SOTA planner, `qwen`, and any SOTA family that authored an `AMEND_PLAN`,
-   `ESCALATE_IMPLEMENTER`, or fallback slice; advisory passes never count as
-   independent cross-family reviews;
+   left means `blocked`;
 2. choose a configured route from the strongest available frontier pool;
 3. prefer a direct provider route over an aggregator route;
 4. record the model provenance (requested and effective model, provider,

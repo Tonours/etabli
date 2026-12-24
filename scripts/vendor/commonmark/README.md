@@ -11,5 +11,5 @@
   retained in `LICENSE`.
 
 Archive cleanup uses the parser's source positions to check that the Tier
-field belongs to the opening metadata list. The scaffold includes the bundle
-and its license so the command runs with Node.js alone.
+field belongs to the opening metadata list. The bundle is committed so the
+command runs with Node.js alone.

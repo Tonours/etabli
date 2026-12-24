@@ -417,10 +417,10 @@ function links(dir, { hidden = false, suffix } = {}) {
 
 function pruneStaleChildren(ctx, dir, managedParent, label, suffix) {
   for (const link of links(dir, { suffix })) {
-    if (existsSync(link)) continue;
-    const target = physicalPath(linkTarget(link));
-    if (!under(target, ctx.repoReal) || basename(target) !== basename(link)) continue;
-    if (managedParent.test(relative(ctx.repoReal, dirname(target)))) pruneLink(ctx, link, `${label} ${basename(link)}`);
+    const target = linkTarget(link);
+    if (target === null || lstatOrNull(target) || basename(target) !== basename(link)) continue;
+    const parent = physicalPath(dirname(target));
+    if (under(parent, ctx.repoReal) && managedParent.test(relative(ctx.repoReal, parent))) pruneLink(ctx, link, `${label} ${basename(link)}`);
   }
 }
 
@@ -550,9 +550,8 @@ function reconcilePi(ctx) {
   for (const name of repoFiles(join(repoDir, "pi/themes"), ".json")) {
     ensureLink(ctx, join(repoDir, "pi/themes", name), join(agentDir, "themes", name), `Pi theme ${name}`);
   }
-  for (const script of ["fix-links", "deploy-workflow", "security-audit-glm"]) {
-    ensureLink(ctx, join(repoDir, "scripts", script), join(homeDir, ".local/bin", script), `script ${script}`);
-  }
+  ensureLink(ctx, join(repoDir, "scripts/fix-links"), join(homeDir, ".local/bin/fix-links"), "script fix-links");
+  pruneStaleChildren(ctx, join(homeDir, ".local/bin"), /^scripts$/, "retired script");
 }
 
 // Codex reads ~/.codex/AGENTS.md and ~/.codex/skills; Pi reads neither (ADR-0043).
