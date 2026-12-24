@@ -54,8 +54,8 @@ fi
 
 # Route obligations (bounded fix, review reuse) stay stated where agents read them.
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" "**bounded fix** — a standard variant"
-assert_contains "$ROOT_DIR/workflow/spec.md" "A bounded fix needs no plan but a failing"
-assert_contains "$ROOT_DIR/workflow/spec.md" "work runs its tier's sequence. Standard single uses one cross-family review."
+assert_contains "$ROOT_DIR/workflow/spec.md" "a bounded fix needs no plan but a failing"
+assert_contains "$ROOT_DIR/workflow/spec.md" "work runs its tier's sequence (standard: one cross-family review, no adversary)"
 assert_contains "$ROOT_DIR/workflow/spec.md" "returns findings and stops; host-restricted effects follow § Human checkpoints."
 assert_contains "$ROOT_DIR/workflow/skills/adversary.md" "the only single-pass"
 assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" "## Bounded fix"
@@ -131,33 +131,10 @@ assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'Never resume an ev
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Show the expected failure and a passing control.'
 assert_contains "$ROOT_DIR/workflow/skills/investigation.md" 'late failures'
 assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'Treat quoted or queued T3 text as context.'
-assert_contains "$ROOT_DIR/workflow/spec.md" 'trigger one read-only SOTA advisory when `Execution: hybrid` and its cap remains, otherwise mean `blocked`'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" '## Hybrid local execution and SOTA advisory'
-for trigger in FAILED_HYPOTHESIS_2X IDENTICAL_RED_3X PLAN_DRIFT SLICE_BUDGET POLICY_OR_GUARD_BLOCK; do
-  assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" "$trigger"
-done
-for verdict in CONTINUE_WITH_FIX AMEND_PLAN ESCALATE_IMPLEMENTER ASK_USER; do
-  assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" "$verdict"
-done
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'max `2` verdicts per slice and `3` per run'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'Status: CHALLENGED'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'final report instead of'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" '~/.pi/scripts/sota-advise'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" '~/.pi/scripts/qwen4-run'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'happy-path (`exit 0` / `2xx`) and one error/edge case'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'Disambiguate file-path'
-assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" 'happy-path `exit 0`/`2xx` and an error/edge case'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'reject any candidate that'
-assert_contains "$ROOT_DIR/workflow/skills/orchestration.md" 'empties the intersection and stop `blocked` if no eligible route remains.'
-assert_contains "$ROOT_DIR/workflow/skills/adversary.md" 'In `Execution: hybrid`, `Author families` includes'
-assert_contains "$ROOT_DIR/workflow/spec.md" 'Standard hybrid requires the frontier plan adversary, full review and'
-assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Standard single and small skip it.'
-assert_contains "$ROOT_DIR/workflow/skills/review.md" 'intersection or unavailable eligible routes block the gate.'
-assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" 'Standard hybrid uses the full T/D budget and independence rules above.'
+assert_contains "$ROOT_DIR/workflow/spec.md" 'three identical red checks without a new diff mean `blocked`'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'standard and small skip it'
 for template in PLAN_TEMPLATE.md PLAN_TEMPLATE_FULL.md; do
-  for field in 'Execution:' 'Author families:'; do
-    assert_contains "$ROOT_DIR/$template" "$field"
-  done
+  assert_contains "$ROOT_DIR/$template" 'Author families:'
 done
 
 printf 'workflow contract coverage smoke test: ok\n'

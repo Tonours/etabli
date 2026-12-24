@@ -52,11 +52,6 @@ Same-session Logic self-review is forbidden.
      `HUNTER_SPAWN_UNAVAILABLE`; timeout → `HUNTER_TIMEOUT`. Either
      sentinel stops the lead verdict. Record `hunter_model:` (or
      `hunter_model: default` when `--model` is omitted). `runner: pi-child`.
-   Hybrid gate: when `Execution: hybrid` is active, use the cross-harness
-   frontier intersection in `workflow/skills/adversary.md` for every required
-   hunter and verify each effective model from its harness. An empty
-   intersection or unavailable eligible routes block the gate. The inversion
-   and Daily Pi fallbacks below apply outside hybrid.
    Author-family inversion: when the run knows every model family that
    authored the work (`workflow/skills/adversary.md` § Cross-harness frontier
    pool, step 1), the parent picks once per review a non-author route listed
@@ -65,12 +60,12 @@ Same-session Logic self-review is forbidden.
    `~/.pi/agent/`, then `~/.claude/`), and runs every hunter of that review
    (Logic, Spec, Threat) as a Pi child above with `--model <provider>/<model>`
    of that route, from a Claude or Pi parent; Spec and Threat are further
-   children, never the parent (a standard single run's Spec aside: § Standard review). Standards stays where step 6 runs it. An
+   children, never the parent (a standard run's Spec aside: § Standard review). Standards stays where step 6 runs it. An
    unknown author (a PR reviewed from outside the run), no such route or no
    readable routing file keeps the runner above. A sentinel from any inverted
    child moves every hunter of that review to the parent's runner above once,
    re-dispatching hunters already returned; note the fallback and its
-   sentinel under Consider. A standard single run takes neither fallback: it follows § Standard review.
+   sentinel under Consider. A standard run takes neither fallback: it follows § Standard review.
    Hunter templates are self-contained; the parent reads the rubric for
    filtering. Open deciding APIs when needed. Unresolved inspection errors
    forbid GO. Helper executions capture native JSON. An empty patch is not a
@@ -79,27 +74,9 @@ Same-session Logic self-review is forbidden.
    `Axis: Spec`) in parallel when the runtime can (Claude/Cursor), using the
    same runner and model as the Logic hunter; otherwise sequential. Daily Pi:
    Logic is the only child; after it returns, run Spec in the parent and
-   record `spec: parent`; a standard single run uses this shape on every runtime.
+   record `spec: parent`; a standard run uses this shape on every runtime.
    Accepted risk: that Spec pass shares the implementer's context (self-preference);
    Logic and the adversary stay independent.
-   **Local candidates** (`local-candidate-check protocol: 1`): when
-   `Author families` include `qwen`, a run that integrated no candidate
-   records `Registry: none` in `PLAN.md`; its commits are parent work and the
-   steps below are skipped. Otherwise, before every Spec dispatch run, from the
-   trusted install (`workflow/skills/orchestration.md` § Hybrid),
-   `local-candidate-check preflight --file` on the resolved `orchestration.md`,
-   `review.md` and `review-spec-hunter.md`, then
-   `local-candidate-check verify --repo <parent checkout> --range <run base>..<pinned head> --registry <file>`
-   with the run base and registry named in `PLAN.md`. The range always starts
-   at the run base; a delta range only serves to read the patch. A stale file,
-   a mismatch, a missing or altered record or contract, or a non-accepted
-   record makes the review `blocked`, not dispatched. Pass to the Spec hunter, under
-   `Local candidate record`, each matched record built from its verified
-   `record.json`, never `record.md`: slice, contract text,
-   `Holdout: sha256 <holdout.sha256>; exit <holdout.exit>`, Verify command and
-   exit, and the commit's own patch
-   (`git show --no-ext-diff --no-textconv --no-relative --text <commit>`); then the
-   `parent-authored` list.
 5. If neither `PLAN.md` nor PR/user intent exists, record `spec: n/a` and skip
    the Spec spawn.
 5b. **Threat trigger**: the diff adds or changes an access decision
@@ -141,7 +118,7 @@ Same-session Logic self-review is forbidden.
 
 ## Standard review
 
-The single review of a standard single run (`workflow/skills/implementation-loop.md`
+The single review of a standard run (`workflow/skills/implementation-loop.md`
 § Risk tiers) replaces steps 13 and 13b there; no code-diff adversary follows.
 
 - Shape: one Logic hunter child, then Spec in the parent recorded

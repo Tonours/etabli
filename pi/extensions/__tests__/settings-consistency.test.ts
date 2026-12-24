@@ -22,29 +22,12 @@ const modelRouting = JSON.parse(
   pi_default: string;
   models: Record<string, {
     family: string;
-    role?: string;
     harness: string;
     provider?: string;
     model: string | null;
     host_local?: boolean;
   }>;
   author_family_routes: Record<string, string[]>;
-  tasks: {
-    hybrid_plan_local_impl: {
-      plan: string;
-      implement: string;
-      advisory: string[];
-      fallback: string[];
-      triggers: string[];
-      limits: {
-        failed_attempts: number;
-        identical_red_checks: number;
-        slice_turns: number;
-        max_advisory_per_slice: number;
-        max_advisory_per_run: number;
-      };
-    };
-  };
 };
 
 const adversaryPolicy = JSON.parse(
@@ -110,13 +93,6 @@ function installCoreSkills(): string[] {
 function packageSources(): string[] {
   return settings.packages.map((entry) =>
     typeof entry === "string" ? entry : entry.source,
-  );
-}
-
-function intersectAuthorFamilyRoutes(families: [string, ...string[]]): string[] {
-  const [first, ...others] = families;
-  return modelRouting.author_family_routes[first].filter((alias) =>
-    others.every((family) => modelRouting.author_family_routes[family].includes(alias)),
   );
 }
 
@@ -240,7 +216,17 @@ describe("Pi settings consistency", () => {
     expect(actual).toHaveLength(expected.length);
   });
 
-  test("registers local Qwen with the configured cross-family review routes", () => {
+  test("pins the cross-family review routes of every author family", () => {
+    expect(modelRouting.author_family_routes).toEqual({
+      zai: ["sol", "astra", "opus"],
+      anthropic: ["sol", "astra", "glm"],
+      openai: ["opus", "glm"],
+      google: ["sol", "astra", "opus", "glm"],
+      qwen: ["sol", "astra", "opus", "glm"],
+    });
+  });
+
+  test("keeps local Qwen selectable and out of the adversary pool", () => {
     const localModel = modelRouting.models.qwen4_local;
     expect(localModel).toEqual({
       family: "qwen",
@@ -249,7 +235,6 @@ describe("Pi settings consistency", () => {
       model: "qwen4-35b-a3b-abliterated",
       host_local: true,
     });
-    expect(modelRouting.author_family_routes.qwen).toEqual(["sol", "astra", "opus", "glm"]);
     expect(adversaryPolicy.frontier_pool.some(
       ({ family, model, routes }) =>
         family === localModel.family ||
@@ -261,69 +246,6 @@ describe("Pi settings consistency", () => {
         ),
     )).toBe(false);
     expect(modelRouting.pi_enabled_models).toContain("qwen4_local");
-  });
-
-  test("isolates local d1 classifier from chat, review, and hybrid execution pools", () => {
-    const classifier = modelRouting.models.d1_local;
-    expect(classifier).toEqual({
-      family: "liquid",
-      role: "classifier",
-      harness: "pi",
-      provider: "clef-local",
-      model: "d1-2b",
-      host_local: true,
-    });
-    expect(modelRouting.pi_enabled_models).not.toContain("d1_local");
-    expect(Object.keys(modelRouting.author_family_routes)).not.toContain("liquid");
-    expect(Object.values(modelRouting.author_family_routes).flat()).not.toContain("d1_local");
-    expect(adversaryPolicy.frontier_pool.some(
-      ({ family, model, routes }) =>
-        family === classifier.family ||
-        model === classifier.model ||
-        routes.some(
-          (route) =>
-            route.model === classifier.model ||
-            route.model === `${classifier.provider}/${classifier.model}`,
-        ),
-    )).toBe(false);
-    const hybrid = modelRouting.tasks.hybrid_plan_local_impl;
-    expect([hybrid.plan, hybrid.implement, ...hybrid.advisory, ...hybrid.fallback]).not.toContain("d1_local");
-    expect(Object.keys(piModels.providers).sort()).toEqual(["basalt-local", "zai"]);
-  });
-
-  test("pins the hybrid plan and implementation routing contract", () => {
-    const { plan, implement, advisory, fallback, triggers, limits } =
-      modelRouting.tasks.hybrid_plan_local_impl;
-    expect(plan).toBe("opusplan");
-    expect(implement).toBe("qwen4_local");
-    expect(advisory).toEqual(["opus", "sol"]);
-    expect(fallback).toEqual(["sonnet", "glm"]);
-    const modelAliases = Object.keys(modelRouting.models);
-    for (const alias of [plan, implement, ...advisory, ...fallback]) {
-      expect(modelAliases).toContain(alias);
-    }
-    expect(triggers).toEqual([
-      "FAILED_HYPOTHESIS_2X",
-      "IDENTICAL_RED_3X",
-      "PLAN_DRIFT",
-      "SLICE_BUDGET",
-      "POLICY_OR_GUARD_BLOCK",
-    ]);
-    expect(limits).toEqual({
-      failed_attempts: 2,
-      identical_red_checks: 3,
-      slice_turns: 12,
-      max_advisory_per_slice: 2,
-      max_advisory_per_run: 3,
-    });
-  });
-
-  test("detects when hybrid authorship exhausts cross-family review routes", () => {
-    expect(intersectAuthorFamilyRoutes(["openai", "qwen"])).toEqual(["opus", "glm"]);
-    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen"])).toEqual(["sol", "astra", "glm"]);
-    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "openai"])).toEqual(["glm"]);
-    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "zai"])).toEqual(["sol", "astra"]);
-    expect(intersectAuthorFamilyRoutes(["anthropic", "qwen", "openai", "zai"])).toEqual([]);
   });
 
   test("registers the managed GLM default with vision and supported thinking levels", () => {

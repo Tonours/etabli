@@ -17,17 +17,17 @@ Resolve the same path in the workspace, then the active harness home (Codex: `~/
 
 - `PLAN.md` remains the only active execution artifact in plan mode.
 - Code-diff mode follows `workflow/skills/adversary.md` runner independence:
-  **high-risk** and **standard hybrid** require cross-family frontier; **small**
-  and **standard single** skip it (standard single has its one review per `workflow/skills/review.md` § Standard
+  **high-risk** requires cross-family frontier; **small** and **standard** skip it
+  (standard has its one review per `workflow/skills/review.md` § Standard
   review). An answer without provenance, or
   truncated, is rerun once; still unproven or truncated → `blocked`, never a
   fallback. The pass runs after Logic+Spec lead review; a single same-family
   pass cannot replace it.
 - Name `adversary_model`.
 - Record the pre-dispatch plan SHA-256, effective model family, verdict and deltas in Review Changes.
-- High findings: accept/reject via cross-model (standard single: a cross-family D1
+- High findings: accept/reject via cross-model (standard: a cross-family D1
   reviewer, else high-risk), not the implementer alone.
-- Plan-mode adversary is required before implementing at high-risk or standard hybrid.
+- Plan-mode adversary is required before implementing at high-risk.
 - Use `review` for the primary post-implementation code review; code-diff
   adversary is the independent second pass on the same cumulative diff.
 - The reviewer runs read-only: it judges, it never edits. The author folds

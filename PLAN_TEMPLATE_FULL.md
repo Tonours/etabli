@@ -20,8 +20,7 @@ What changes and why it matters, in 1-3 sentences.
 - Route:
 - Role:
 - Tier: small | standard | high-risk
-- Execution: single | hybrid (plan: <sota>, impl: qwen4-local, advisory: <sota>) (optional; default `single`)
-- Author families: (optional; incremental list, e.g. `anthropic (plan), qwen (impl)`, used by cross-family review)
+- Author families: (optional; incremental list, e.g. `anthropic (plan), zai (impl)`, used by cross-family review)
 - Budget (iterations/time/tools; token totals are telemetry, never a stop condition):
 - Stop condition:
 - Required evidence:
@@ -102,8 +101,6 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - Files / areas:
 - Checks:
 - Rollback point:
-- (In `hybrid` mode, specify exact `Files / symbols`, `Contract / invariants`, executable `Verify` command, and `Owner: qwen4-local | sota`.)
-- (Bounded hybrid slice: state at most 3 files with `file:line` entries, one exact `Verify` command whose reproduction is deterministic with no open investigation, and no complex Git stack; the parent runs the mutation probe and the review. A `qwen4-local` slice also states a slice id; `Inputs` (every external value, tracked at the base or prepared inside the Verify or Holdout command, else `Owner: sota`); `Frozen` (public signatures and files with `file:line`); `Forbidden` (at least tests, fixtures, check files, files outside `Files / symbols`, and domain values or expected results not sourced in `Inputs`); `Stop if` (conditions that end the slice `blocked`); `Holdout` (a parent-held check outside the workspace, with its path and sha256); the parent fixes the base SHA, files, Verify, Holdout and the contract file outside the workspace before launch.)
 
 ## Checks
 - command:
@@ -122,8 +119,8 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - YYYY-MM-DD:
 
 ## Review Changes
-- Plan adversary, high-risk or standard hybrid (model, `shasum -a 256 PLAN.md` at dispatch, verdict, deltas):
-- Code review and, at high-risk or standard hybrid, code-diff adversary (reviewers, rounds, verdicts):
+- Plan adversary, high-risk only (model, `shasum -a 256 PLAN.md` at dispatch, verdict, deltas):
+- Code review and, at high-risk, code-diff adversary (reviewers, rounds, verdicts):
 - simplify: / quality: / mutation:
 
 ## Open Questions
