@@ -81,6 +81,7 @@ for skill in implement plan-implement; do
   assert_contains "$ROOT_DIR/skills/shared/$skill/SKILL.md" 'workflow/skills/implementation-loop.md'
 done
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'mutation: N survived of M'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Mutation probe, on macOS only'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'simplify: clean'
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'quality: unavailable'
 assert_contains "$ROOT_DIR/skills/shared/implement/SKILL.md" 'READY plan must cover the requested task'
