@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: superseded by ADR-0073
 date: 2026-12-09
+superseded_by: ADR-0073
 tags: [hooks, guards, claude, read-only-agents]
 affected_components: [claude/hooks/read-only-agent-guard.mjs, workflow/runtime/read-only-bash.mjs, workflow/runtime/batch-reads-nudge.mjs, durable/src/guards.ts, claude/README.md]
 ---
