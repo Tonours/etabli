@@ -550,9 +550,7 @@ function reconcilePi(ctx) {
   for (const name of repoFiles(join(repoDir, "pi/themes"), ".json")) {
     ensureLink(ctx, join(repoDir, "pi/themes", name), join(agentDir, "themes", name), `Pi theme ${name}`);
   }
-  for (const script of ["fix-links", "deploy-workflow"]) {
-    ensureLink(ctx, join(repoDir, "scripts", script), join(homeDir, ".local/bin", script), `script ${script}`);
-  }
+  ensureLink(ctx, join(repoDir, "scripts/fix-links"), join(homeDir, ".local/bin/fix-links"), "script fix-links");
   pruneStaleChildren(ctx, join(homeDir, ".local/bin"), /^scripts$/, "retired script");
 }
 

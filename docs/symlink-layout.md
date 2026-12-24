@@ -119,7 +119,7 @@ move-aside rule. When a link leads to
 
 ## Shared links
 
-`~/.local/bin/fix-links` and `deploy-workflow` -> `scripts/`. A link there to a
+`~/.local/bin/fix-links` -> `scripts/fix-links`. A link in that directory to a
 script the repo no longer ships is removed.
 
 `agent` on your PATH stays Cursor's (`~/.local/bin/agent`). The installer

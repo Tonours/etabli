@@ -347,7 +347,7 @@ fi
       ln -s "$ROOT_DIR/vendor/$retired_skill" "$WORK_HOME_DIR/$surface/skills/${retired_skill##*/}"
     done
   done
-  for retired_script in security-audit-glm gemma-orchestrate-pi; do
+  for retired_script in security-audit-glm gemma-orchestrate-pi deploy-workflow; do
     ln -s "$ROOT_DIR/scripts/$retired_script" "$WORK_HOME_DIR/.local/bin/$retired_script"
   done
   ln -s "$TMP_DIR/personal-missing-tool" "$WORK_HOME_DIR/.local/bin/personal-missing-tool"
@@ -365,7 +365,7 @@ fi
     done
     assert_link "$WORK_HOME_DIR/$surface/skills/grilling" "$ROOT_DIR/vendor/mattpocock/skills/productivity/grilling"
   done
-  for retired_script in security-audit-glm gemma-orchestrate-pi; do
+  for retired_script in security-audit-glm gemma-orchestrate-pi deploy-workflow; do
     assert_absent "$WORK_HOME_DIR/.local/bin/$retired_script"
   done
   assert_link "$WORK_HOME_DIR/.local/bin/personal-missing-tool" "$TMP_DIR/personal-missing-tool"

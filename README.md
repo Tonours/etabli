@@ -35,8 +35,6 @@ Etabli fixes that with:
 - **One setup on every machine.** `scripts/install.sh` links everything into
   your home, and `scripts/deploy-hosts` brings your other machines to the same
   commit.
-- **Portable.** `scripts/deploy-workflow` drops the same workflow into any
-  other project.
 
 ## How it works
 
@@ -130,18 +128,6 @@ the workflow is on without asking for it. For example:
 > /review 123                                   → findings and a verdict
 ```
 
-### Add the workflow to another project
-
-```bash
-scripts/deploy-workflow /path/to/project --dry-run   # read the planned writes
-scripts/deploy-workflow /path/to/project
-```
-
-On a project that already has the scaffold, `--check` reports drift first
-(`STALE` for an older etabli copy, `EDITED` for a local change). `--help`
-covers `--force`, `--refresh-tracked` and `--prune`. A mistake an agent keeps
-making becomes a rule in that project's own tooling.
-
 ### Everyday commands
 
 ```bash
@@ -182,7 +168,6 @@ has the details and the known blind spots.
 | `skills/` | First-party skills, one tree for every runtime |
 | `vendor/`, `skills-lock.json` | Vendored skills, pinned by `UPSTREAM_SHA` and locked |
 | `extras/` | Skills tracked but not deployed |
-| `workflow-scaffold/` | Files `scripts/deploy-workflow` copies into a project |
 | `scripts/`, `tests/` | Install, deploy, validation and regression checks |
 | `.githooks/` | Pre-push secret scan |
 | `mcp/` | Sanitized MCP template, no credentials |

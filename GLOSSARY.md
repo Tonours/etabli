@@ -24,10 +24,6 @@ _Avoid_: opt-in, vendor, archive
 A location where a runtime loads skills (`~/.pi/agent/skills`, `~/.claude/skills`).
 _Avoid_: target, destination
 
-**Scaffold**:
-Workflow files copied into a project by `scripts/deploy-workflow` (spec, templates, plan scripts).
-_Avoid_: template, bootstrap
-
 **Retired surface**:
 A surface etabli no longer manages (ADR-0031); its stale links are left in place, never cleaned up.
 _Avoid_: legacy surface, old surface

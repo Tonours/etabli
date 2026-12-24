@@ -178,7 +178,7 @@ The single review of a standard single run (`workflow/skills/implementation-loop
    - `branch <base>`: diff current branch against merge-base with `<base>`;
    - `commit <sha>`: review `git show <sha>`.
 3. Read the shared rubric from `workflow/review-rubric.md`, or the harness
-   fallback rubric only outside a workflow-scaffolded project.
+   copy when the project has none.
 
 ## Review Scope
 

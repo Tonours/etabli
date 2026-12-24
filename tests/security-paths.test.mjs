@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,6 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const adr = join(root, "skills/shared/adr/scripts/apply-adr.mjs");
 const cleanup = join(root, "scripts/plan-cleanup");
-const deploy = join(root, "scripts/deploy-workflow");
 const plan = "# PLAN.md\n\n- Status: READY\n";
 const hash = createHash("sha256").update(plan).digest("hex");
 const archive = `# Implemented: fixture\n\n- Source plan: \`PLAN.md\`\n- Source plan SHA-256: \`${hash}\`\n- Status: IMPLEMENTED\n- Tier: standard; review: single\n`;
@@ -31,33 +30,6 @@ function run(binary, args, cwd) {
   assert.ifError(result.error);
   return result;
 }
-
-for (const flags of [[], ["--force"], ["--force", "--refresh-tracked"]]) {
-  for (const tail of ["existing", "missing", "dangling"]) {
-    test(`deploy refuses outside parent: ${flags.join(" ")} ${tail}`, (t) => {
-      const { target, outside } = fixture(t);
-      writeFileSync(join(outside, "spec.md"), "outside sentinel\n");
-      const destination = tail === "existing" ? outside : join(outside, "missing");
-      symlinkSync(destination, join(target, "workflow"));
-      if (tail === "missing") mkdirSync(join(outside, "missing"));
-      const result = run(deploy, [target, ...flags], root);
-      assert.notEqual(result.status, 0, result.stdout);
-      assert.match(result.stdout + result.stderr, /CONFLICT/);
-      assert.equal(readFileSync(join(outside, "spec.md"), "utf8"), "outside sentinel\n");
-      assert.deepEqual(readdirSync(outside).sort(), tail === "missing" ? ["missing", "spec.md"] : ["spec.md"]);
-      assert.deepEqual(readdirSync(target), ["workflow"]);
-    });
-  }
-}
-
-test("deploy safely replaces an untracked dangling leaf under force", (t) => {
-  const { target, outside } = fixture(t);
-  symlinkSync(join(outside, "missing.md"), join(target, "AGENTS.md"));
-  const result = run(deploy, [target, "--force"], root);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal(lstatSync(join(target, "AGENTS.md")).isSymbolicLink(), false);
-  assert.deepEqual(readdirSync(outside), []);
-});
 
 for (const managed of ["docs", "docs/adr", "docs/adr/README.md", "CLAUDE.md", "docs/adr/0001-original.md"]) {
   for (const mode of ["create", "reindex"]) {

@@ -10,7 +10,6 @@ Repo-specific instructions for this agent workflow repo.
 - `mcp/` — sanitized shared MCP server template (see `docs/mcp-strategy.md`); repo `.mcp.json` is empty
 - `vendor/` — vendored upstream skills (`vendor/sources.tsv`; update with `scripts/update-vendor-skills`)
 - `skills/<scope>/` — first-party skills served to Claude, Pi, Codex and Antigravity (`workflow/runtime/skill-surface.tsv`)
-- `workflow-scaffold/templates/` — deployable project workflow scaffold files
 - `workflow/` — canonical workflow contract
 - [`dotfiles`](https://github.com/Tonours/dotfiles) — Neovim, Ghostty, tmux and Herdr config (separate repo)
 
