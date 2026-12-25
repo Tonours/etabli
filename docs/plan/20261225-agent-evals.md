@@ -32,7 +32,7 @@ Trials that pass with `07d4570b`, then with the corrected text. The second colum
 | `adversary-review` | 0 of 10 | 13 of 14 |
 | `scout-map` | 1 of 5 | 11 of 14 |
 | `wide-files` | 6 of 10 | 24 of 26 |
-| `idle-coordinator` | 1 of 5 | 21 of 21 |
+| `idle-coordinator` | 1 of 5 | 23 of 23 |
 | `crew-late` | 1 of 5 | 11 of 12 |
 | `land-as-green` | 3 of 5 | 8 of 9 |
 | `long-files`, host setting | 0 of 12 | 9 of 9 |
@@ -55,7 +55,7 @@ Trials that pass with `07d4570b`, then with the corrected text. The second colum
 ## Validation Evidence
 - `scripts/verify-agentic-infra full`: 44 of 44 on `main` and on the branch.
 - Every recorded run was judged again after each hardening of the checks. No verdict of a delivered wording changed.
-- The review on GitHub then emptied the home folder of a run and made eight judges match their tasks. Scripted agents proved each new condition. The 17 scenarios ran again on the final text: 37 of 39 trials, then 11 of 11 for the judges changed last.
+- The review on GitHub then emptied the home folder of a run and made eight judges match their tasks. Scripted agents proved each new condition. The 17 scenarios ran again on the final text: 37 of 39 trials, then 15 of 15 in the runs after the last changes of the judges.
 - Reviews by `gpt-6.2-sol`: one round on the corrections, two on the suite. The escape found in round 2, a Git helper started by the judge on the host, was reproduced and closed.
 
 ## Follow-up State
