@@ -5,7 +5,8 @@
  *
  * Exit 0: a complete report. The other exits leave stdout empty:
  * 2, REVIEWER_UNAVAILABLE: the reviewer gave no answer.
- * 3, REVIEWER_TIMEOUT: it was stopped at its deadline.
+ * 3, REVIEWER_TIMEOUT: it was stopped at its deadline. The last thing it said
+ *    follows, such as a sign-in that it was waiting for.
  * 4, REVIEWER_VOID: its answer is cut short, or comes from another model.
  *    stderr shows that answer.
  */
@@ -39,8 +40,8 @@ const RUNNERS = {
 		],
 		answer: (events) => {
 			const end = events.findLast(({ type }) => type?.startsWith("turn."));
+			if (end?.type !== "turn.completed") return { error: end?.error?.message ?? events.findLast(({ type }) => type === "error")?.message };
 			const models = codexModels(events.find(({ type }) => type === "thread.started")?.thread_id);
-			if (end?.type !== "turn.completed") return { models, error: end?.error?.message ?? events.findLast(({ type }) => type === "error")?.message };
 			return { body: events.findLast(({ item }) => item?.type === "agent_message")?.item.text, models };
 		},
 	},
@@ -180,12 +181,11 @@ reviewer.on("exit", (code, signal) => {
 	clearTimeout(deadline);
 	/** Now rather than on the way out: nobody may be reading the report. */
 	signalGroup("SIGKILL");
-	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s`);
 	const { body, models, error, cut } = runner.answer(readEvents(stdout));
-	if (code !== 0 || !body?.trim()) {
-		const reason = error ?? readFileSync(stderr, "utf8").trim().split("\n").slice(-5).join("\n");
-		unavailable(`${options.runner} ended with ${signal ?? `exit ${code}`} and no answer: ${reason}`);
-	}
+	/** `process.exit` would cut the end of a long one. */
+	const reason = () => (error ?? readFileSync(stderr, "utf8").trim().split("\n").slice(-5).join("\n")).slice(-4000);
+	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s: ${reason() || "it said nothing"}`);
+	if (code !== 0 || !body?.trim()) unavailable(`${options.runner} ended with ${signal ?? `exit ${code}`} and no answer: ${reason()}`);
 	const effective = [...new Set(models)].join(", ") || "unknown";
 	/** Claude takes `opus` or `claude-opus-5-6[1m]`. A model may answer under its dated name. */
 	const wanted = model.replace(/\[.*/, "");
