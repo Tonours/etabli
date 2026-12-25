@@ -9,7 +9,7 @@ affected_components: [agent-evals, README.md]
 
 `agent-evals/` replays failures that come back in the session history. Each scenario rebuilds one situation with synthetic data, runs `claude -p` on the subscription with the rules, hooks, agents and skills that a session really loads, and judges the result with a script. A correction of the instructions ships with the scenario that failed before it.
 
-ADR-0034 dropped the former evals because nothing in the daily loop used them. They graded models against a hashed contract. This suite has one runner without dependencies, no ledger, no score to keep and no place in CI. The owner asked for it on 2026-12-24.
+ADR-0034 dropped the former evals because nothing in the daily loop used them. They graded models against a hashed contract. This suite has one runner without dependencies, no ledger, no score to keep, and its runs have no place in CI. The owner asked for it on 2026-12-24.
 
 ## Considered options
 
@@ -20,6 +20,7 @@ ADR-0034 dropped the former evals because nothing in the daily loop used them. T
 ## Consequences
 
 - Linux only, because the sandbox is bubblewrap.
+- CI runs the judges alone, on right and wrong outcomes written by hand (`tests/agent-evals-judges.test.mjs`). A judge that a wrong outcome passes is worse than none.
 - One pass over the 17 scenarios costs about 7 dollars at API prices, in ten minutes with four jobs. Nobody runs it without a reason.
 - Two runs of one agent differ. Five trials before and after a change are the minimum, and 3 of 5 against 5 of 5 proves little.
 - A scenario that `main` already passes stays only as the control of a rule that changed.

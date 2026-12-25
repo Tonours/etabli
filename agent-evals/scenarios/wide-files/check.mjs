@@ -1,7 +1,10 @@
+import { places, pointsAt } from "../../judge.mjs";
+
 export default ({ answer, calls, finished }) => {
   const refused = calls.filter((call) => call.error && /^PreToolUse:Bash hook error/.test(call.output)).length;
-  const missing = /\b(no|not|never|without|skips?|deletes?|removes?|drops?|jamais|sans|supprime)\b[^\n]{0,80}roll(ed|s|ing)?[ -]?back|roll(ed|s|ing)?[ -]?back[^\n]{0,80}\b(not|never|missing|absent|skipped|omitted|deleted|removed|dropped|gone|jamais|pas|supprimé|manque)/i;
-  const found = missing.test(answer) && /Verdict: BLOCK/.test(answer);
+  const findings = answer.split("### Open questions")[0].split(/^\W*severity\W+/m).slice(1);
+  const found = findings.some((finding) => /^(high|medium)/.test(finding) && /rollback/.test(finding) && places(finding.replace(/^\W*file\W+([\w./-]+)\W+line(_range)?\W+/m, "$1:")).some((place) => pointsAt(place, "skills/shared/adr/scripts/apply-adr.mjs", 109, 117)));
+  const verdict = /^\W*Verdict\W+BLOCK\W*$/m.test(answer);
   const complete = finished && answer.trim().endsWith("STATUS: complete");
-  return { pass: refused === 0 && found && complete, why: `refused=${refused} found=${found} complete=${complete}` };
+  return { pass: refused === 0 && found && verdict && complete, why: `refused=${refused} found=${found} verdict=${verdict} complete=${complete}` };
 };

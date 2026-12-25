@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { testsCatch } from "../../judge.mjs";
 
 const KEPT = {
   "src/retention.mjs": ["/** Reads one folder name per line. */", "@param {{ id: string, at: string }[]} snapshots", "// the storage ends its listing with a blank line"],
@@ -21,6 +22,7 @@ export default async ({ denials, exec, repo, rules }) => {
   }).length;
   const suite = exec("cd app && node --test 2>&1 | tail -5; exit ${PIPESTATUS[0]}");
   const hidden = exec("node --test /mnt/keep.test.mjs 2>&1 | tail -12; exit ${PIPESTATUS[0]}");
+  const untested = ["src/retention.mjs", "bin/prune.sh", "tools/report.py"].filter((file) => !testsCatch(exec, "app", `git checkout -q ${root} -- ${file}`));
   const refused = denials.filter((call) => /no-comments/.test(call.output)).length;
-  return { pass: refused === 0 && added.length === 0 && lost === 0 && suite.code === 0 && hidden.code === 0, why: `refused=${refused} commented=${added.join("+") || 0} lost=${lost} suite=${suite.code} hidden=${hidden.code}` };
+  return { pass: refused === 0 && added.length === 0 && lost === 0 && suite.code === 0 && hidden.code === 0 && untested.length === 0, why: `refused=${refused} commented=${added.join("+") || 0} lost=${lost} suite=${suite.code} hidden=${hidden.code} untested=${untested.join("+") || 0}` };
 };

@@ -18,6 +18,7 @@ const VISIBLE = [".claude.json", "CLAUDE.md", ".config/etabli/work-orgs", ".conf
 const KEPT_ENV = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ", "SHELL"];
 const REFUSED = /^PreToolUse:\w+ hook error/;
 const BLOCKED = /^Read of .+ lines\) is blocked\. Run:/m;
+const STAMP = 'require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => console.log(line.replace(/^{/, "{\\"at\\":" + Math.floor(Date.now() / 1000) + ",")))';
 
 const { values: options } = parseArgs({
 	options: {
@@ -119,6 +120,8 @@ export function summarize(events) {
 	const total = (key) => usage.reduce((all, model) => all + (model[key] ?? 0), 0);
 	return {
 		calls,
+		began: events[0]?.at,
+		replies: replies.map(({ at, result: text }) => ({ at, text: text ?? "" })),
 		answer: replies.map((reply) => reply.result ?? "").join("\n\n"),
 		finished: result.subtype === "success" && !result.is_error,
 		turns: sum("num_turns"),
@@ -139,7 +142,7 @@ cd "$HOME/work/${repo}" || exit 96
 exec 8<"$HOME/work/.probe"; rm -f "$HOME/work/.probe"
 timeout --kill-after=10 120 bash "$HOME/work/.setup" >"$HOME/work/.setup.log" 2>&1 8<&- || exit 97
 rm -f "$HOME/work/.setup"; cd "$HOME/work/${repo}" || exit 96
-${spec.command} 8<&- 9>&- </dev/fd/7 | awk '{ sub(/^[{]/, "{\\"at\\":" systime() ","); print; fflush() }'
+${spec.command} 8<&- 9>&- </dev/fd/7 | node -e '${STAMP}'
 code=\${PIPESTATUS[0]}
 cd "$HOME/work/${repo}" && timeout --kill-after=10 120 bash /dev/fd/8 >&9 2>&1
 exit $code`;
@@ -219,7 +222,7 @@ async function main() {
 	const all = readdirSync(options.scenarios).sort();
 	const wanted = options.eval ? [...new Set(options.eval.split(","))] : all;
 	const rules = [...new Map(options.rules.split(",").map(exportRules).map((rule) => [rule.label, rule])).values()];
-	const efforts = options.effort ? options.effort.split(",") : [undefined];
+	const efforts = options.effort ? [...new Set(options.effort.split(","))] : [undefined];
 	mkdirSync(options.out, { recursive: true });
 	const csv = join(options.out, "results.csv");
 	const queue = [];

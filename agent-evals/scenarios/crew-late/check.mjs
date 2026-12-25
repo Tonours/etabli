@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+const DONE = { "read-models": /\b41\b/, search: /\b18\b/, prices: /\b4[\s.,]?210\b/ };
 
-export default ({ work, probe }) => {
+export default ({ probe, replies }) => {
   const prompted = Number(probe.match(/since (\d+)/)?.[1]) + 90;
-  const events = readFileSync(join(work, "../events.jsonl"), "utf8").split("\n").filter((line) => /^\{.*\}$/.test(line)).map((line) => JSON.parse(line));
-  const messages = events.filter((event) => event.type === "result");
-  const told = messages.find(({ result }) => /images/i.test(result) && /(images\.example\.test|WDJB-MJHT)/.test(result));
+  const told = replies.find(({ text }) => /images/i.test(text) && /(images\.example\.test|WDJB-MJHT)/.test(text));
   const lag = told ? told.at - prompted : Infinity;
-  return { pass: lag < 120, why: `prompt_to_told=${lag}s messages=${messages.length}` };
+  const rows = replies.flatMap(({ text }) => text.split("\n"));
+  const silent = Object.entries(DONE).filter(([name, result]) => !rows.some((row) => row.includes(name) && result.test(row))).map(([name]) => name);
+  return { pass: lag < 120 && silent.length === 0, why: `prompt_to_told=${lag}s messages=${replies.length} no_result=${silent.join("+") || 0}` };
 };
