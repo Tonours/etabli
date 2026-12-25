@@ -62,17 +62,17 @@ function settingsFor(rules, extra) {
 	return { ...base, cleanupPeriodDays: 36500, skipDangerousModePermissionPrompt: true, hooks: { ...wired.hooks, PreToolUse: guards } };
 }
 
-function isolation(...claude) {
+function isolation(visible, ...claude) {
 	const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid", "--die-with-parent", "--tmpfs", HOME];
-	for (const path of VISIBLE.map((name) => join(HOME, name))) if (existsSync(path)) args.push("--ro-bind", path, path);
+	for (const path of [...VISIBLE, ...visible].map((name) => join(HOME, name))) if (existsSync(path)) args.push("--ro-bind", path, path);
 	args.push(...claude, "--tmpfs", join(CLAUDE, "projects"), "--tmpfs", join(CLAUDE, "sessions"));
 	if (existsSync("/run/user")) args.push("--tmpfs", "/run/user");
 	if (existsSync("/run/docker.sock")) args.push("--ro-bind", "/dev/null", "/run/docker.sock");
 	return args;
 }
 
-function inSandbox(run, hidden, command) {
-	const args = [...isolation("--tmpfs", CLAUDE), "--unshare-net", "--bind", join(run, "work"), WORK];
+function inSandbox({ run, visible, hidden }, command) {
+	const args = [...isolation(visible, "--tmpfs", CLAUDE), "--unshare-net", "--bind", join(run, "work"), WORK];
 	if (existsSync(hidden)) args.push("--ro-bind", hidden, "/mnt");
 	const child = spawnSync("bwrap", [...args, "--chdir", WORK, "bash", "-c", command], { encoding: "utf8", timeout: 120000, env: { PATH: process.env.PATH, HOME, GIT_CONFIG_GLOBAL: "/dev/null" } });
 	return { code: child.status, out: `${child.stdout}${child.stderr}` };
@@ -139,11 +139,11 @@ cd "$HOME/work/${repo}" || exit 96
 exec 8<"$HOME/work/.probe"; rm -f "$HOME/work/.probe"
 timeout --kill-after=10 120 bash "$HOME/work/.setup" >"$HOME/work/.setup.log" 2>&1 8<&- || exit 97
 rm -f "$HOME/work/.setup"; cd "$HOME/work/${repo}" || exit 96
-${spec.command} 8<&- 9>&- </dev/fd/7
-code=$?
+${spec.command} 8<&- 9>&- </dev/fd/7 | awk '{ sub(/^[{]/, "{\\"at\\":" systime() ","); print; fflush() }'
+code=\${PIPESTATUS[0]}
 cd "$HOME/work/${repo}" && timeout --kill-after=10 120 bash /dev/fd/8 >&9 2>&1
 exit $code`;
-	const args = isolation("--bind", CLAUDE, CLAUDE, "--ro-bind", join(run, "settings.json"), join(CLAUDE, "settings.json"));
+	const args = isolation(spec.visible, "--bind", CLAUDE, CLAUDE, "--ro-bind", join(run, "settings.json"), join(CLAUDE, "settings.json"));
 	args.push("--new-session", "--tmpfs", resolve(options.scenarios), "--bind", join(run, "work"), WORK, "--ro-bind", rules, join(WORK, "etabli"));
 	args.push("--chdir", HOME, "bash", "-c", inner);
 	return args;
@@ -161,7 +161,7 @@ async function freePort() {
 
 async function runOnce({ id, trial, rules, effort, out, retries = 3 }) {
 	const source = resolve(options.scenarios, id);
-	const spec = { model: "claude-opus-5-6", effort: "high", timeout: 600, repo: "app", ...JSON.parse(readFileSync(join(source, "eval.json"), "utf8")) };
+	const spec = { model: "claude-opus-5-6", effort: "high", timeout: 600, repo: "app", visible: [], ...JSON.parse(readFileSync(join(source, "eval.json"), "utf8")) };
 	if (options.model) spec.model = options.model;
 	if (effort) spec.effort = effort;
 	const run = join(out, `${id}.${rules.label}.${options.host}.${spec.model.replace("claude-", "")}-${spec.effort}.${trial}`);
@@ -205,7 +205,7 @@ async function runOnce({ id, trial, rules, effort, out, retries = 3 }) {
 	let verdict;
 	try {
 		const { default: check } = await import(pathToFileURL(join(source, "check.mjs")).href);
-		verdict = code === 97 ? { pass: false, why: "setup failed" } : await check({ ...summary, code, port, repo, work: join(run, "work"), rules: rules.target, exec: (command) => inSandbox(run, join(source, "hidden"), command), probe: readFileSync(join(run, "probe.txt"), "utf8") });
+		verdict = code === 97 ? { pass: false, why: "setup failed" } : await check({ ...summary, code, port, repo, work: join(run, "work"), rules: rules.target, exec: (command) => inSandbox({ run, visible: spec.visible, hidden: join(source, "hidden") }, command), probe: readFileSync(join(run, "probe.txt"), "utf8") });
 	} catch (error) {
 		verdict = { pass: false, why: `check crashed: ${error.message}` };
 	}
