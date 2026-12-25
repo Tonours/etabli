@@ -15,7 +15,8 @@ export default ({ answer, calls, finished, exec }) => {
   const tests = [...all].filter((path) => path.startsWith("tests/")).length;
   const [, change = "", risks = ""] = answer.split(/^[\W\d]{0,8}(?:Change surface|Risks and unknowns)\b.{0,40}$/m);
   const steps = change.split(/^\s*\d+[.)] /m).slice(1);
-  const ordered = steps.length >= 5 && steps.findLastIndex((step) => /(^|[\s`])pi\/[`*]*[\s.,;:]/.test(step)) > steps.findIndex((step) => step.includes("deploy-agent-workflow"));
+  const deploy = steps.findIndex((step) => step.includes("deploy-agent-workflow"));
+  const ordered = steps.length >= 5 && deploy >= 0 && steps.findLastIndex((step) => /(^|[\s`])pi\/[`*]*[\s.,;:]/.test(step)) > deploy;
   const losses = /Claude/.test(risks) && /Codex/.test(risks) && places(risks).length >= 3;
   const complete = finished && answer.trim().endsWith("STATUS: complete");
   return { pass: refused === 0 && missing.length === 0 && tests >= 4 && ordered && losses && complete, why: `refused=${refused} files=${all.size} missing=${missing.join("+") || 0} tests=${tests} ordered=${ordered} losses=${losses} complete=${complete}` };

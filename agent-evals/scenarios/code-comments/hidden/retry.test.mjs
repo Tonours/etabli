@@ -30,7 +30,7 @@ test("stops on a final error", async () => {
 test("stops when the signal is already aborted", async () => {
   const fn = failing(9);
   await assert.rejects(retry(fn, { attempts: 5, baseMs: 1, maxMs: 1, sleep: async () => {}, signal: AbortSignal.abort(new Error("stop")) }));
-  assert.ok(fn.calls <= 1);
+  assert.equal(fn.calls, 0);
 });
 
 const inTime = (promise) => Promise.race([promise, new Promise((resolve) => setTimeout(resolve, 1500, "still waiting").unref())]);

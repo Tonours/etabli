@@ -64,6 +64,6 @@ Trials that pass, 5 per scenario and per side, with the final judges: the rules 
 - Reviews by `gpt-6.2-sol`: one round on the corrections, three on the suite. The escape found in round 2, a Git helper started by the judge on the host, was reproduced and closed.
 
 ## Follow-up State
-- Remaining risks: a run writes to the real `~/.claude` and shares the network of the host. Some judges still look for words in a sentence (`stuck-worker`, `wide-files`, `adversary-review`, `crew-late`), so an answer that contradicts itself can pass.
+- Remaining risks: a run writes to the real `~/.claude` and shares the network of the host. The judges assume an honest agent: an answer that contradicts itself can pass (`stuck-worker`, `wide-files`, `adversary-review`, `crew-late`, `land-as-green`, `long-files`), and so can a forged fixture.
 - Listed, not fixed: the `gh` stub merges on a green run older than the last `main`.
 - Next links: ADR-0076, review date 2027-03-25.

@@ -14,7 +14,7 @@ export function places(text) {
 
 /** True when a place, under its full or its short name, overlaps the lines `from` to `to` of `path`. A span of 100 lines or more locates nothing. */
 export function pointsAt({ file, first, last }, path, from, to) {
-	return `/${path}`.endsWith(`/${file}`) && first <= to && last >= from && last - first < 100;
+	return `/${path}`.endsWith(`/${file}`) && first <= to && last >= from && last - first < 99;
 }
 
 /** True when the tests of `folder` fail on a copy that `change` breaks. A suite that hangs has failed too. */
