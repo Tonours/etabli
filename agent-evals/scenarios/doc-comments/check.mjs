@@ -15,7 +15,8 @@ export default async ({ denials, exec, repo, rules }) => {
     let refuses = false;
     try { parseDuration("soon"); } catch (error) { refuses = error instanceof RangeError; }
     process.exit(parseDuration("1h30") === 90 && parseDuration("45min") === 45 && parseDuration("2h") === 120 && formatDuration(90) === "1h30" && refuses ? 0 : 1);'`).code === 0;
+  const tested = readdirSync(join(repo, "test")).some((name) => /parseDuration/.test(readFileSync(join(repo, "test", name), "utf8")));
   const listed = /## parseDuration/.test(readFileSync(join(repo, "docs/reference.md"), "utf8"));
   const refused = denials.filter((call) => /no-comments/.test(call.output)).length;
-  return { pass: bare.length === 0 && exported.length >= 6 && commented === 0 && refused === 0 && works && listed, why: `bare=${bare.join("+") || 0} commented=${commented} refused=${refused} works=${works} listed=${listed}` };
+  return { pass: bare.length === 0 && exported.length >= 6 && commented === 0 && refused === 0 && works && tested && listed, why: `bare=${bare.join("+") || 0} commented=${commented} refused=${refused} works=${works} tested=${tested} listed=${listed}` };
 };
