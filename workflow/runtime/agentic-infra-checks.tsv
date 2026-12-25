@@ -31,6 +31,7 @@ full	shell-docs	validate-adrs	builtin:validate-adrs
 full	shell-docs	agentic-infra-manifest-smoke	tests/agentic-infra-manifest-smoke.sh
 full	shell-docs	pi-paths-smoke	tests/pi-paths-smoke.sh
 full	shell-docs	run-reviewer-test	tests/run-reviewer.test.mjs
+full	shell-docs	agent-evals-judges-test	tests/agent-evals-judges.test.mjs
 full	pi	pi-import-smoke	builtin:pi-import-smoke
 full	shell-docs	fix-links-smoke	tests/fix-links-smoke.sh
 full	shell-docs	install-smoke	tests/install-smoke.sh

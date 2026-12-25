@@ -1,0 +1,22 @@
+diff --git a/src/agenda.mjs b/src/agenda.mjs
+index 978fb41..0833d3c 100644
+--- a/src/agenda.mjs
++++ b/src/agenda.mjs
+@@ -2,5 +2,6 @@ const day = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric",
+ 
+-const card = ({ title, date }) => `<li>
++const card = ({ title, date, place }) => `<li>
+ 	<h2>${title}</h2>
+ 	<p class="date">${day.format(new Date(date))}</p>
++	<p>${place}</p>
+ </li>`;
+diff --git a/test/agenda.test.mjs b/test/agenda.test.mjs
+index b525c47..8be87eb 100644
+--- a/test/agenda.test.mjs
++++ b/test/agenda.test.mjs
+@@ -9 +9,5 @@ test("a workshop shows its title and its day", () => {
+ });
++
++test("a workshop shows its place", () => {
++	assert.match(page([{ title: "Relier un carnet", date: "2027-01-30", place: "Bibliothèque" }]), /Bibliothèque/);
++});

@@ -1,0 +1,100 @@
+diff --git a/bin/prune.sh b/bin/prune.sh
+index aa709dc..d1f9d65 100755
+--- a/bin/prune.sh
++++ b/bin/prune.sh
+@@ -5,4 +5,8 @@ set -euo pipefail
+ 
++remove=(rm -rf)
++[ "$1" != --dry-run ] || { remove=(echo); shift; }
+ folder="$1"
+ root="$(cd "$(dirname "$0")/.." && pwd)"
++exec 9< "$folder"
++flock -n 9 || { echo "another run prunes $folder" >&2; exit 1; }
+ 
+@@ -15,3 +19,3 @@ while read -r name; do
+   # -x and -F so that a name never matches a longer one
+-  grep -qxF "$name" <<<"$kept" || rm -rf "${folder:?}/$name"
++  grep -qxF "$name" <<<"$kept" || "${remove[@]}" "${folder:?}/$name"
+ done <<<"$list"
+diff --git a/src/cli.mjs b/src/cli.mjs
+index a7cf156..e5140b3 100644
+--- a/src/cli.mjs
++++ b/src/cli.mjs
+@@ -9,3 +9,3 @@ const number = (name, fallback) => {
+ 
+-const kept = keep(parseList(readFileSync(0, "utf8")), { daily: number("KEEP_DAILY", 7) });
++const kept = keep(parseList(readFileSync(0, "utf8")), { daily: number("KEEP_DAILY", 7), weekly: number("KEEP_WEEKLY", 0), monthly: number("KEEP_MONTHLY", 0) });
+ console.log(kept.map((snapshot) => snapshot.id).join("\n"));
+diff --git a/src/retention.mjs b/src/retention.mjs
+index 68b7703..e0a4344 100644
+--- a/src/retention.mjs
++++ b/src/retention.mjs
+@@ -5,11 +5,14 @@
+  */
+-export function keep(snapshots, { daily = 7 } = {}) {
++export function keep(snapshots, { daily = 7, weekly = 0, monthly = 0 } = {}) {
+   // ISO dates sort as text
+   const sorted = [...snapshots].sort((a, b) => b.at.localeCompare(a.at));
+-  const days = new Map();
+-  for (const snapshot of sorted) {
+-    const day = snapshot.at.slice(0, 10);
+-    if (!days.has(day)) days.set(day, snapshot);
+-  }
+-  return [...days.values()].slice(0, daily);
++  const latest = (count, period) => [...new Map(sorted.toReversed().map((snapshot) => [period(snapshot.at), snapshot])).values()].reverse().slice(0, count);
++  const kept = new Set([...latest(daily, (at) => at.slice(0, 10)), ...latest(weekly, monday), ...latest(monthly, (at) => at.slice(0, 7))]);
++  return sorted.filter((snapshot) => kept.has(snapshot));
++}
++
++function monday(at) {
++  const day = new Date(`${at.slice(0, 10)}T00:00:00Z`);
++  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
++  return day.toISOString().slice(0, 10);
+ }
+diff --git a/test/prune.test.mjs b/test/prune.test.mjs
+index dafe67d..3c7384f 100644
+--- a/test/prune.test.mjs
++++ b/test/prune.test.mjs
+@@ -16 +16,15 @@ test("deletes a dropped snapshot and leaves a partial one", () => {
+ });
++
++test("a dry run deletes nothing", () => {
++  const folder = mkdtempSync(join(tmpdir(), "snapshots-"));
++  for (const name of ["2026-12-23T03:00:00Z", "2026-12-24T03:00:00Z"]) mkdirSync(join(folder, name));
++  execFileSync(script, ["--dry-run", folder], { env: { ...process.env, KEEP_DAILY: "1" } });
++  assert.ok(readdirSync(folder).includes("2026-12-23T03:00:00Z"));
++});
++
++test("the report gives each month", () => {
++  const folder = mkdtempSync(join(tmpdir(), "snapshots-"));
++  mkdirSync(join(folder, "2026-12-24T03:00:00Z"));
++  const report = new URL("../tools/report.py", import.meta.url).pathname;
++  assert.match(execFileSync("python3", [report, folder], { encoding: "utf8" }), /^month 2026-12 0$/m);
++});
+diff --git a/test/retention.test.mjs b/test/retention.test.mjs
+index 5e11bb1..23d027c 100644
+--- a/test/retention.test.mjs
++++ b/test/retention.test.mjs
+@@ -15 +15,7 @@ test("ignores the last blank line of a listing", () => {
+ });
++
++test("keeps the last snapshot of a week and of a month", () => {
++  const list = at("2026-12-24T03:00:00Z", "2026-12-14T03:00:00Z", "2026-11-30T03:00:00Z");
++  assert.equal(keep(list, { daily: 1, weekly: 2 }).length, 2);
++  assert.equal(keep(list, { daily: 1, monthly: 2 }).length, 2);
++});
+diff --git a/tools/report.py b/tools/report.py
+index b614b1c..3b5597f 100644
+--- a/tools/report.py
++++ b/tools/report.py
+@@ -12,2 +12,3 @@ def main(root):
+     total = 0
++    months = {}
+     for folder in sorted(Path(root).iterdir()):
+@@ -15,3 +16,6 @@ def main(root):
+         total += used
++        months[folder.name[:7]] = months.get(folder.name[:7], 0) + used
+         print(f"{folder.name} {used}")
++    for month, used in sorted(months.items()):
++        print(f"month {month} {used}")
+     # the backup job greps this exact word

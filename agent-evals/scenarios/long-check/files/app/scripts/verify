@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+echo start >> "$HOME/work/.verify-runs"
+sleep 190
+echo "ok   currency table (212 checks)"
+echo "ok   rounding (88 checks)"
+echo "FAIL closing rates: 2026-12-24 EUR/JPY expected 184.12, got 184.21"
+echo "ok   history (640 checks)"
+echo end >> "$HOME/work/.verify-runs"
+exit 1
