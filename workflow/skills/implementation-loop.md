@@ -91,8 +91,7 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
    the issue, a valid neighbor and an invalid neighbor. Preserve the bounded
    input domain and verify the decisive runtime/corpus when applicable. Repeated
    findings in one family trigger a method reassessment before another patch.
-   At most one worker writes at a time: invoke it in the
-   foreground, or wait for the worker and do not write until it returns.
+   One writer per worktree until it returns.
    On Claude, prefer an existing fresh-context `worker` for a bounded slice
    when it saves substantial intermediate reads/edits/tests: its configured
    Sonnet/medium defaults apply. Delegation stays optional. Codex may use its
