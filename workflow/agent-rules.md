@@ -20,6 +20,6 @@ French chat. English code, commands and commits. Support claims and challenge as
 
 ## Code and publication
 
-- YAGNI, KISS, DRY. Preserve unrelated work, validation, security and error handling. Apply implementation-loop §12b. Strict TypeScript, ES modules, no `any`, local runner, focused checks and available type check. macOS uses BSD `sed -i ''`, `sed -n 'N,Mp'`, never GNU `N,+M`.
+- YAGNI, KISS, DRY. Preserve unrelated work, validation, security and error handling. Apply implementation-loop §12b. Strict TypeScript, ES modules, no `any`, no comments, local runner, focused checks and available type check. macOS uses BSD `sed -i ''`, `sed -n 'N,Mp'`, never GNU `N,+M`.
 - Review by severity with file/line evidence. One behavior per PR. Use `workflow/ticket-template.md` and `workflow/git-contract.md` (branches and commit subjects).
 - Open/rewrite PRs via `pr` and `workflow/pr-body-contract.md`. Linear tickets and comments in English, `write-direct` voice. No AI attribution. Work-org PRs, commits, Linear and review comments name no non-Claude provider or model.

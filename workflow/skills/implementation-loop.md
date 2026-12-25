@@ -161,8 +161,8 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     6. One straightforward expression or early return?
     7. Only then: the minimum that works.
 
-    Cut from this change: unrequested interfaces/factories/config, comments
-    restating the code, `any`/defensive try-catch hiding types, dead
+    Cut from this change: unrequested interfaces/factories/config, non-doc
+    comments, `any`/defensive try-catch hiding types, dead
     branches, duplicate helpers — readable beats clever. Never drop
     trust-boundary validation, data-loss handling, security, accessibility,
     or required tests.
