@@ -17,7 +17,7 @@ const CACHE = join(HOME, ".cache", "agent-evals");
 const VISIBLE = [".claude.json", "CLAUDE.md", ".config/etabli/work-orgs", ".config/mise", ".local/bin", ".local/share/claude", ".local/share/mise"];
 const KEPT_ENV = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ", "SHELL"];
 const REFUSED = /^PreToolUse:\w+ hook error/;
-const BLOCKED = /^Read of .+ lines\) is blocked\. Run: `rtk /m;
+const BLOCKED = /^Read of .+ lines\) is blocked\. Run:/m;
 
 const { values: options } = parseArgs({
 	options: {
