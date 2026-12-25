@@ -10,10 +10,10 @@ node agent-evals/run.mjs --rules main,worktree --eval code-comments --trials 5 -
 - `--rules` takes Git refs, `worktree` or the path of a copy of the tree, comma separated. The runner mounts that version of Etabli at `~/work/etabli`, where the deployed links of `~/.claude` (rules, agents, hooks, skills, contracts) must point. Settings come from the tracked fragments of the same version.
 - `--host current|fixed` picks the host configuration of a scenario, for failures that come from a file outside Etabli.
 - `--model` and `--effort` override the values of a scenario; `--effort low,medium,high` runs each level.
-- `--scenarios` points to another directory, for cases that cannot be public. Keep it under `~/.cache/agent-evals`, which a run cannot see.
+- `--scenarios` points to another directory, for cases that cannot be public. Keep it in the home folder, which a run cannot see.
 - Results go to `~/.cache/agent-evals/runs/results.csv`, one line per run. Each run keeps its events, its answer and its working tree.
 
-Linux only: a run lives in a bubblewrap sandbox. The rest of `~/work` is hidden, processes are private, and SSH, GitHub credentials, Docker and the desktop session are out of reach. The system is read-only except `~/.claude`, where Claude Code keeps its login and its state. The network is open, so a run reaches the local services of the host.
+Linux only: a run lives in a bubblewrap sandbox. The home folder is empty except the scenario in `~/work`, `~/.claude` and the tools listed in `VISIBLE` of `run.mjs`, so the other credentials of the host are out of reach, and so are Docker, the desktop session and the processes. The system is read-only except `~/.claude`, where Claude Code keeps its login and its state. The network is open, so a run reaches the local services of the host.
 
 ## A scenario
 

@@ -2,6 +2,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,7 +14,7 @@ const HOME = homedir();
 const WORK = join(HOME, "work");
 const CLAUDE = join(HOME, ".claude");
 const CACHE = join(HOME, ".cache", "agent-evals");
-const HIDDEN = [".ssh", ".config/gh", ".codex", ".pi", ".t3", ".gemini", ".local/share/rtk", ".cache/agent-evals", ".claude/projects"];
+const VISIBLE = [".claude.json", "CLAUDE.md", ".config/etabli/work-orgs", ".config/mise", ".local/bin", ".local/share/claude", ".local/share/mise"];
 const KEPT_ENV = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TZ", "SHELL"];
 const REFUSED = /^PreToolUse:\w+ hook error/;
 const BLOCKED = /^Read of .+ lines\) is blocked\. Run: `rtk /m;
@@ -62,8 +63,10 @@ function settingsFor(rules, extra) {
 }
 
 function isolation(...claude) {
-	const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid", "--die-with-parent", ...claude];
-	for (const path of [...HIDDEN.map((name) => join(HOME, name)), "/run/user"]) if (existsSync(path)) args.push("--tmpfs", path);
+	const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid", "--die-with-parent", "--tmpfs", HOME];
+	for (const path of VISIBLE.map((name) => join(HOME, name))) if (existsSync(path)) args.push("--ro-bind", path, path);
+	args.push(...claude, "--tmpfs", join(CLAUDE, "projects"), "--tmpfs", join(CLAUDE, "sessions"));
+	if (existsSync("/run/user")) args.push("--tmpfs", "/run/user");
 	if (existsSync("/run/docker.sock")) args.push("--ro-bind", "/dev/null", "/run/docker.sock");
 	return args;
 }
@@ -148,6 +151,14 @@ exit $code`;
 
 let nextPort = 20000 + Math.floor(Math.random() * 10000);
 
+async function freePort() {
+	const port = nextPort++;
+	const free = await new Promise((done) => {
+		const server = createServer().once("error", () => done(false)).listen(port, () => server.close(() => done(true)));
+	});
+	return free ? port : freePort();
+}
+
 async function runOnce({ id, trial, rules, effort, out, retries = 3 }) {
 	const source = resolve(options.scenarios, id);
 	const spec = { model: "claude-opus-5-6", effort: "high", timeout: 600, repo: "app", ...JSON.parse(readFileSync(join(source, "eval.json"), "utf8")) };
@@ -158,7 +169,7 @@ async function runOnce({ id, trial, rules, effort, out, retries = 3 }) {
 	const repo = join(run, "work", spec.repo);
 	mkdirSync(join(run, "work", "etabli"), { recursive: true });
 	mkdirSync(repo, { recursive: true });
-	const port = nextPort++;
+	const port = await freePort();
 	const fill = (text) => text.replaceAll("{{PORT}}", String(port));
 	if (existsSync(join(source, "files"))) cpSync(join(source, "files"), join(run, "work"), { recursive: true });
 	if (spec.tree) execFileSync("bash", ["-c", 'set -o pipefail; git archive "$1" | tar -x -C "$2"', "_", spec.tree, repo], { cwd: ROOT });
