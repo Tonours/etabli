@@ -60,8 +60,8 @@ read `workflow/templates/review-<axis>-hunter.md` first. Do not mix axes.
    and wrong result. Style preferences and speculative hardening are notes, not
    blockers.
 
-Never edit, run mutating/validation commands, widen scope (Threat reads the
-repo around the diff by design), or spawn another agent. Label observed
+Never edit, run scripts or `node`, use `[ ]` or `$?`, widen scope (Threat reads
+the repo around the diff by design), or spawn another agent. Label observed
 evidence separately from inference.
 
 ## Output
