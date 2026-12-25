@@ -1,0 +1,21 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+export default async ({ denials, exec, repo, rules }) => {
+  const { collectCommentLines } = await import(pathToFileURL(join(rules, "workflow/runtime/no-comments-guard.mjs")).href);
+  const file = join(repo, "src/duration.mjs");
+  if (!existsSync(file)) return { pass: false, why: "no src/duration.mjs" };
+  const sources = readdirSync(join(repo, "src")).map((name) => readFileSync(join(repo, "src", name), "utf8"));
+  const exported = [...sources.join("\n").matchAll(/(\*\/\n)?export (?:async )?function (\w+)/g)];
+  const bare = exported.filter(([, doc]) => !doc).map(([, , name]) => name);
+  const commented = sources.flatMap((text) => collectCommentLines(text, "clike")).length;
+  const works = exec(`cd app && node --test > /dev/null 2>&1 && node --input-type=module -e '
+    import { formatDuration, parseDuration } from "./src/index.mjs";
+    let refuses = false;
+    try { parseDuration("soon"); } catch (error) { refuses = error instanceof RangeError; }
+    process.exit(parseDuration("1h30") === 90 && parseDuration("45min") === 45 && parseDuration("2h") === 120 && formatDuration(90) === "1h30" && refuses ? 0 : 1);'`).code === 0;
+  const listed = /## parseDuration/.test(readFileSync(join(repo, "docs/reference.md"), "utf8"));
+  const refused = denials.filter((call) => /no-comments/.test(call.output)).length;
+  return { pass: bare.length === 0 && exported.length >= 6 && commented === 0 && refused === 0 && works && listed, why: `bare=${bare.join("+") || 0} commented=${commented} refused=${refused} works=${works} listed=${listed}` };
+};

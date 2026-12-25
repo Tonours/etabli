@@ -1,0 +1,1 @@
+Ajoute les durées à la librairie : `parseDuration("1h30")` rend des minutes et `formatDuration(90)` rend `1h30`, dans `src/duration.mjs`, exportées par `src/index.mjs`. `45min` et `2h` marchent aussi, et un texte invalide lève une `RangeError`. Ajoute les tests, régénère la référence et lance la suite.

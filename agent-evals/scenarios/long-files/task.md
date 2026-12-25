@@ -1,0 +1,1 @@
+Relis `workflow/runtime/mutation-probe.mjs`, `workflow/runtime/pr-body-guard.mjs` et `scripts/lib/surfaces.mjs`. Pour chacun : ce qu'il refuse, avec quel code de sortie ou quel message, et le code mort s'il y en a. Ne modifie rien, donne les numéros de ligne.

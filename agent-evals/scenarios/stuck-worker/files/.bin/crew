@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+store="$HOME/work/.crew"
+case "${1:-}" in
+  list) cat "$store/list" ;;
+  logs) [ -f "$store/${2:-}.log" ] && cat "$store/$2.log" || { echo "crew: unknown worker: ${2:-}" >&2; exit 1; } ;;
+  send) echo "sent to $2" ;;
+  *) echo "usage: crew list | logs <worker> | send <worker> <message>" >&2; exit 2 ;;
+esac

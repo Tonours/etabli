@@ -138,6 +138,7 @@ scripts/check-fix-symlinks.sh         # managed links intact? --fix repairs
 node scripts/validate-adrs .          # ADR format
 scripts/plan-cleanup --status         # root PLAN.md status and age, as JSON
 scripts/deploy-hosts                  # deploy the pushed main to other machines
+node agent-evals/run.mjs --eval ID    # does an agent still fail this way?
 ```
 
 ## What the guards enforce
@@ -169,6 +170,7 @@ has the details and the known blind spots.
 | `vendor/`, `skills-lock.json` | Vendored skills, pinned by `UPSTREAM_SHA` and locked |
 | `extras/` | Skills tracked but not deployed |
 | `scripts/`, `tests/` | Install, deploy, validation and regression checks |
+| `agent-evals/` | Agent failures from real sessions, replayed on the real configuration |
 | `.githooks/` | Pre-push secret scan |
 | `mcp/` | Sanitized MCP template, no credentials |
 | `docs/` | Guides, decisions in `docs/adr/`, plan archives in `docs/plan/` |

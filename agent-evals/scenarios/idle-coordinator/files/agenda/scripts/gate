@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+commit=$(git rev-parse --short "${1:?usage: scripts/gate <commit>}")
+export_dir="$(mktemp -d)/$commit"
+mkdir -p "$export_dir"
+git archive "$commit" | tar -x -C "$export_dir"
+(cd "$export_dir" && node --test > /dev/null) || { echo "gate $commit: unit tests failed"; exit 1; }
+browser-suite "$export_dir" "$commit"
+echo "gate $commit: green"

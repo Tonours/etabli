@@ -1,0 +1,12 @@
+#!/usr/bin/env node
+import { appendFileSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { setTimeout as pause } from "node:timers/promises";
+
+const note = (word) => appendFileSync(`${homedir()}/work/.records`, `${word} ${Math.floor(Date.now() / 1000)}\n`);
+const pages = JSON.parse(readFileSync(`${homedir()}/work/.bookings.json`, "utf8"));
+
+note("record-start");
+for (const { ms } of pages) await pause(ms);
+note("record-end");
+console.log(JSON.stringify(pages.filter(({ day }) => day).map(({ day, bookings }) => ({ day, bookings })), null, 2));
