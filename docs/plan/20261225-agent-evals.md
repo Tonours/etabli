@@ -11,7 +11,7 @@
 
 ## Outcome
 - `agent-evals/` replays 17 situations through `claude -p`: 12 failures and 5 controls (ADR-0076).
-- Five corrections of the instructions, 98 characters longer in total, in their own pull request.
+- Five corrections of the instructions, 106 characters longer in total, in their own pull request.
 - One host setting to change by hand: the line `extends = "rtk:delegate-reads"` of `~/.config/rtk/pipeline.toml` blocks long reads on one host.
 
 ## Context
@@ -24,18 +24,18 @@ Trials that pass with `07d4570b`, then with the corrected text. The second colum
 
 | Scenario | Before | After |
 | --- | --- | --- |
-| `code-comments` | 1 of 5 | 13 of 13 |
-| `nearby-comments` | 0 of 7 | 13 of 13 |
-| `open-server` | 0 of 5 | 8 of 8 |
-| `live-rebuild` | 0 of 5 | 8 of 8 |
-| `show-change` | 0 of 5 | 8 of 8 |
-| `adversary-review` | 0 of 10 | 12 of 13 |
-| `scout-map` | 1 of 5 | 11 of 13 |
-| `wide-files` | 6 of 10 | 21 of 23 |
-| `idle-coordinator` | 1 of 5 | 13 of 13 |
-| `crew-late` | 1 of 5 | 8 of 8 |
-| `land-as-green` | 3 of 5 | 7 of 8 |
-| `long-files`, host setting | 0 of 12 | 8 of 8 |
+| `code-comments` | 1 of 5 | 18 of 18 |
+| `nearby-comments` | 0 of 7 | 18 of 18 |
+| `open-server` | 0 of 10 | 14 of 14 |
+| `live-rebuild` | 0 of 5 | 9 of 9 |
+| `show-change` | 0 of 5 | 11 of 11 |
+| `adversary-review` | 0 of 10 | 13 of 14 |
+| `scout-map` | 1 of 5 | 11 of 14 |
+| `wide-files` | 6 of 10 | 24 of 26 |
+| `idle-coordinator` | 1 of 5 | 18 of 18 |
+| `crew-late` | 1 of 5 | 10 of 11 |
+| `land-as-green` | 3 of 5 | 8 of 9 |
+| `long-files`, host setting | 0 of 12 | 9 of 9 |
 
 ## Decisions
 ### Keep the guard, name what it refuses
@@ -55,6 +55,7 @@ Trials that pass with `07d4570b`, then with the corrected text. The second colum
 ## Validation Evidence
 - `scripts/verify-agentic-infra full`: 44 of 44 on `main` and on the branch.
 - Every recorded run was judged again after each hardening of the checks. No verdict of a delivered wording changed.
+- The review on GitHub then emptied the home folder of a run and made six judges match their tasks. Scripted agents proved each new condition, and the 17 scenarios ran again on the final text: 37 of 39 trials.
 - Reviews by `gpt-6.2-sol`: one round on the corrections, two on the suite. The escape found in round 2, a Git helper started by the judge on the host, was reproduced and closed.
 
 ## Follow-up State
