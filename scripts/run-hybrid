@@ -36,14 +36,14 @@ const USAGE = `Usage: run-hybrid [OPTIONS] ["<task description>"]
 Runs the Frontier + Local Qwen4 hybrid workflow with zero manual model switching.
 
 Options:
-  --from-plan                 Start at Phase 3 using an existing READY PLAN.md
+  --from-plan                 Start/resume at Phase 3 using an existing READY PLAN.md
   --task-file FILE            Read task prompt from FILE
   --planner RUNNER:MODEL      Frontier planner (default: claude:opus)
   --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
   --implementer MODEL         Local Pi model (default: basalt-local/qwen4-35b-a3b-abliterated)
   --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus)
-  --code-reviewer R:M         Cross-family code reviewer (default: codex:gpt-6.2-sol)
-  --effort LEVEL              Frontier reasoning effort (default: high)
+  --code-reviewer R:M         Cross-family code reviewer (default: claude:opus, fallback pi:zai/glm-5.4)
+  --effort LEVEL              Frontier reasoning effort (default: medium)
   --visual-dir DIR            Directory to scan for screenshots (default: auto-detect)
   --skip-visual               Skip the automated frontier visual verification gate
   --threat                    Force Threat review axis in addition to Logic
@@ -51,7 +51,7 @@ Options:
   --max-visual-fixes N        Max Qwen4 visual fix rounds on BLOCK (default: 1)
   --max-review-fixes N        Max Qwen4 code-review fix rounds on BLOCK (default: 1)
   --qwen-timeout SEC          Timeout per Qwen4 pass in seconds (default: 900)
-  --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 900)
+  --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 600)
   --log-dir DIR               Directory to store traces, reports and summary.json
   --dry-run                   Print planned pipeline and exit 0 without running models
   -h, --help                  Show this help
@@ -416,8 +416,8 @@ function parseCli(argv) {
 			adversary: { type: "string" },
 			implementer: { type: "string", default: "basalt-local/qwen4-35b-a3b-abliterated" },
 			"visual-reviewer": { type: "string", default: "claude:opus" },
-			"code-reviewer": { type: "string", default: "codex:gpt-6.2-sol" },
-			effort: { type: "string", default: "high" },
+			"code-reviewer": { type: "string", default: "claude:opus" },
+			effort: { type: "string", default: "medium" },
 			"visual-dir": { type: "string" },
 			"skip-visual": { type: "boolean", default: false },
 			threat: { type: "boolean", default: false },
@@ -425,7 +425,7 @@ function parseCli(argv) {
 			"max-visual-fixes": { type: "string", default: "1" },
 			"max-review-fixes": { type: "string", default: "1" },
 			"qwen-timeout": { type: "string", default: "900" },
-			"frontier-timeout": { type: "string", default: "900" },
+			"frontier-timeout": { type: "string", default: "600" },
 			"log-dir": { type: "string" },
 			"dry-run": { type: "boolean", default: false },
 			help: { type: "boolean", short: "h", default: false },
@@ -495,11 +495,12 @@ async function main() {
 
 	if (!planAlreadyReady) {
 		const planPrompt = [
-			"Write PLAN.md (Status: DRAFT) for the task below, following this small-model-ready plan contract strictly.",
+			"Write a concise, self-contained PLAN.md (Status: DRAFT) for the task below, following this small-model-ready plan contract strictly.",
 			"Rules:",
-			"- Target 1-2 files and <= ~150 changed lines per slice, with exact file paths, exported signatures, invariants, out-of-slice bounds, and one exact check command per slice.",
-			"- If this is a UI or 3D web app, require an ephemeral-port Chromium E2E test that saves PNG screenshots into `screenshots/` (multi-state, including >= 3 rows for list UIs or menu/gameplay/gameover for 3D) and asserts positive live state before cleanup.",
-			"- Write ONLY PLAN.md. Do not implement source files.",
+			"- Keep total plan size compact (<= ~260 lines) with **6 to 10 cohesive slices** (NEVER exceed 12 slices; do NOT build multi-file custom CDP/test frameworks when a single focused E2E file suffices).",
+			"- Each slice targets 1-2 files and <= ~150 changed lines, with exact file paths, exported signatures, invariants, out-of-slice bounds, and one exact check command.",
+			"- If this is a UI or 3D web app, include ONE E2E slice using ephemeral-port (`port: 0`) headless Chromium with a temp user-data-dir that saves PNG screenshots into `screenshots/` (multi-state: >= 3 rows for list UIs or menu/gameplay/gameover for 3D) and asserts positive live state before cleanup.",
+			"- Write ONLY PLAN.md. Do not implement source files or build throwaway prototypes.",
 			"",
 			"## Contract",
 			planLoopContract,
@@ -513,14 +514,14 @@ async function main() {
 
 		const advPrompt = [
 			"You are the cross-family Plan Adversary reviewing PLAN.md before a local 35B implementer (Qwen4, 64K context) runs /implement.",
-			"Challenge PLAN.md for every trap: missing coordinate/scene-graph attachment checks, weak or tautological tests, oversized slices (> ~150 lines or > 2 files), missing persistence across server restart, missing Content-Type/body limits, Chromium profile/port leaks, or missing `screenshots/` captures for UI/3D.",
-			"Fold every accepted fix directly into PLAN.md, record your adversary pass in `### Review Changes`, and mark `- Status: READY` once no blocker remains.",
+			"Be decisive and concise (finish in <= 10 tool calls). Challenge PLAN.md for real blockers: missing scene-graph attachment checks, weak or tautological tests, oversized slices (> ~150 lines or > 2 files), slice sprawl (> 10 slices), missing persistence across server restart, missing Content-Type/body limits, Chromium profile/port leaks, or missing `screenshots/` captures for UI/3D.",
+			"Fold every accepted fix directly into PLAN.md without bloating it, record your adversary pass in `### Review Changes`, and mark `- Status: READY` once no blocker remains.",
 			"Edit ONLY PLAN.md.",
 		].join("\n");
 		const p2 = await runFrontierWritePhase("02-plan-adversary", adversary, opts.effort, advPrompt, config.frontierTimeout, logDir, cwd);
 		phases.push(p2);
 		planText = readFileSync(join(cwd, "PLAN.md"), "utf8");
-		if (!/^-\s*Status:\s*READY\b/m.test(planText)) die("Plan Adversary did not mark PLAN.md as Status: READY");
+		if (p2.code !== 0 || !/^-\s*Status:\s*READY\b/m.test(planText)) die(`Plan Adversary failed (exit ${p2.code}) or did not mark PLAN.md READY`);
 	} else {
 		log("Using existing READY PLAN.md (--from-plan)");
 	}
@@ -577,49 +578,53 @@ async function main() {
 		}
 	}
 
-	// Phase 5: Cross-Family Code Review (Logic + auto Threat)
+	// Phase 5: Cross-Family Code Review (Logic + auto Threat) with automatic cross-family fallback
 	let logicVerdict = "SKIPPED";
 	let threatVerdict = "SKIPPED";
 	const changedFiles = git("diff", "--name-only", baseSha).split("\n").filter(Boolean);
 	const runThreat = opts.threat || (!opts["skip-threat"] && changedFiles.some((f) => THREAT_PATH_RE.test(f)));
+	const fallbackReviewer =
+		codeReviewer.runner === "claude"
+			? { runner: "pi", model: "zai/glm-5.4" }
+			: { runner: "claude", model: "opus" };
+
+	async function runReviewerWithFallback(name, axis, extraArgs) {
+		const primary = await runReviewerPhase(name, axis, codeReviewer, opts.effort, extraArgs, config.frontierTimeout, logDir, cwd);
+		phases.push(primary);
+		if (primary.code === 0) return primary;
+		if (primary.code === 2 || primary.code === 3) {
+			log(`  primary reviewer unavailable/timeout (exit ${primary.code}); falling back to ${fallbackReviewer.runner}/${fallbackReviewer.model}`);
+			const fb = await runReviewerPhase(`${name}-fallback`, axis, fallbackReviewer, opts.effort, extraArgs, config.frontierTimeout, logDir, cwd);
+			phases.push(fb);
+			return fb;
+		}
+		return primary;
+	}
 
 	if (changedFiles.length > 0) {
 		for (let round = 0; round <= config.maxReviewFixes; round++) {
-			const lr = await runReviewerPhase(
-				`05-logic-r${round + 1}`,
-				"logic",
-				codeReviewer,
-				opts.effort,
-				[
-					"--author-family",
-					"qwen",
-					"--diff-base",
-					baseSha,
-					"--standards",
-					"yes",
-					"--intent",
-					task || "Verify Qwen4 implementation against PLAN.md",
-				],
-				config.frontierTimeout,
-				logDir,
-				cwd,
-			);
-			phases.push(lr);
+			const lr = await runReviewerWithFallback(`05-logic-r${round + 1}`, "logic", [
+				"--author-family",
+				"qwen",
+				"--diff-base",
+				baseSha,
+				"--standards",
+				"yes",
+				"--intent",
+				task || "Verify Qwen4 implementation against PLAN.md",
+			]);
 			logicVerdict = lr.verdict;
 
 			let threatReport = "";
 			if (runThreat) {
-				const tr = await runReviewerPhase(
-					`05b-threat-r${round + 1}`,
-					"threat",
-					codeReviewer,
-					opts.effort,
-					["--author-family", "qwen", "--diff-base", baseSha, "--intent", task || "Threat review of Qwen4 API/server implementation"],
-					config.frontierTimeout,
-					logDir,
-					cwd,
-				);
-				phases.push(tr);
+				const tr = await runReviewerWithFallback(`05b-threat-r${round + 1}`, "threat", [
+					"--author-family",
+					"qwen",
+					"--diff-base",
+					baseSha,
+					"--intent",
+					task || "Threat review of Qwen4 API/server implementation",
+				]);
 				threatVerdict = tr.verdict;
 				threatReport = tr.report;
 			}
@@ -660,7 +665,8 @@ async function main() {
 	log(`If 100% Sonnet (counterf.): $${costs.counterfactual_full_sonnet_usd.toFixed(4)} -> saved $${costs.savings_vs_sonnet_usd.toFixed(4)} (${costs.savings_vs_sonnet_pct}%)`);
 	log(`Summary JSON: ${summaryPath}`);
 
-	const finalOk = visualVerdict !== "BLOCK" && logicVerdict !== "BLOCK" && threatVerdict !== "BLOCK";
+	const okVerdict = (v) => v === "GO" || v === "GO WITH NOTES" || v === "SKIPPED";
+	const finalOk = okVerdict(visualVerdict) && okVerdict(logicVerdict) && okVerdict(threatVerdict);
 	process.exit(finalOk ? 0 : 1);
 }
 
