@@ -12,15 +12,15 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const LAST_LINE = "STATUS: complete";
 const KILL_GRACE_MS = 2000;
-const USAGE = `Usage: run-reviewer --runner codex|claude|pi --model ID (--prompt-file FILE | --axis logic|threat --intent TEXT)
-                    [--patch FILE | --diff-base SHA] [--standards yes|none]
-                    [--effort LEVEL] [--timeout SECONDS]
+const USAGE = `Usage: run-reviewer --runner codex|claude|pi --model ID (--prompt-file FILE | --axis logic|threat|visual --intent TEXT)
+                    [--patch FILE | --diff-base SHA] [--images PATH[,PATH...]] [--standards yes|none]
+                    [--effort LEVEL] [--timeout SECONDS] [--usage-out FILE]
                     [--author-family FAMILY] [--same-family-fallback]
 
 The prompt must ask for the last line "${LAST_LINE}". The default deadline
@@ -28,23 +28,34 @@ is 1800 seconds. Exit 2: no answer. Exit 3: deadline. Exit 4: answer cut short o
 from another model.
 `;
 
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/i;
+
 /**
  * `answer` leaves `body` out when the reviewer failed, and `error` says why. With
  * `cut`, the model stopped at its length limit.
  */
 const RUNNERS = {
 	codex: {
-		args: ({ model, effort }) => [
+		args: ({ model, effort, images }) => [
 			...["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules"],
 			...["--color", "never", "--json", "--model", model],
 			...(effort ? ["-c", `model_reasoning_effort=${effort}`] : []),
+			...(images?.length ? images.flatMap((img) => ["--image", img]) : []),
 			"-",
 		],
 		answer: (events) => {
 			const end = events.findLast(({ type }) => type?.startsWith("turn."));
 			const models = codexModels(events.find(({ type }) => type === "thread.started")?.thread_id);
-			if (end?.type !== "turn.completed") return { models, error: end?.error?.message ?? events.findLast(({ type }) => type === "error")?.message };
-			return { body: events.findLast(({ item }) => item?.type === "agent_message")?.item.text, models };
+			const usage = end?.usage
+				? {
+						input_tokens: end.usage.input_tokens ?? 0,
+						cached_input_tokens: end.usage.cached_input_tokens ?? 0,
+						cache_creation_tokens: 0,
+						output_tokens: end.usage.output_tokens ?? 0,
+					}
+				: undefined;
+			if (end?.type !== "turn.completed") return { models, usage, error: end?.error?.message ?? events.findLast(({ type }) => type === "error")?.message };
+			return { body: events.findLast(({ item }) => item?.type === "agent_message")?.item.text, models, usage };
 		},
 	},
 	claude: {
@@ -59,25 +70,47 @@ const RUNNERS = {
 		answer: (events) => {
 			const result = events.findLast(({ type }) => type === "result");
 			const models = events.filter(({ type }) => type === "assistant").map(({ message }) => message.model);
-			if (result?.subtype !== "success" || result.is_error) return { models, error: result?.result ?? result?.errors?.join("; ") };
+			const usage = result?.usage
+				? {
+						input_tokens: result.usage.input_tokens ?? 0,
+						cached_input_tokens: result.usage.cache_read_input_tokens ?? 0,
+						cache_creation_tokens: result.usage.cache_creation_input_tokens ?? 0,
+						output_tokens: result.usage.output_tokens ?? 0,
+						cost_usd: typeof result.total_cost_usd === "number" ? result.total_cost_usd : undefined,
+					}
+				: undefined;
+			if (result?.subtype !== "success" || result.is_error) return { models, usage, error: result?.result ?? result?.errors?.join("; ") };
 			const lastRead = events.findLastIndex(({ type, isSynthetic }) => type === "user" && !isSynthetic);
 			const parts = events.slice(lastRead + 1).flatMap(({ type, message }) => (type === "assistant" ? message.content : []));
-			return { body: parts.flatMap(({ text }) => text ?? []).join("\n"), models };
+			return { body: parts.flatMap(({ text }) => text ?? []).join("\n"), models, usage };
 		},
 	},
 	pi: {
-		args: ({ model, effort, prompt, patch }) => [
+		args: ({ model, effort, prompt, patch, images }) => [
 			...["--mode", "json", "-p", "--no-session", "--no-skills", "--no-extensions", "--no-mcp", "--no-context-files"],
 			...["--tools", "read,grep", "--model", model],
 			...(effort ? ["--thinking", effort] : []),
+			...(images?.length ? images.map((img) => `@${img}`) : []),
 			...(patch ? ["--append-system-prompt", prompt, `@${patch}`] : [`@${prompt}`]),
 		],
 		answer: (events) => {
 			const replies = events.filter(({ type, message }) => type === "message_end" && message?.role === "assistant").map(({ message }) => message);
 			const last = replies.at(-1);
 			const models = replies.map(({ provider, model, responseModel }) => `${provider}/${responseModel ?? model}`);
-			if (!["stop", "length"].includes(last?.stopReason)) return { models, error: last?.errorMessage ?? last?.stopReason };
-			return { body: last.content.map(({ text }) => text).join(""), models, cut: last.stopReason === "length" };
+			const usage = replies.reduce(
+				(acc, msg) => {
+					const u = msg?.usage;
+					if (!u) return acc;
+					acc.input_tokens += u.input ?? 0;
+					acc.cached_input_tokens += u.cacheRead ?? 0;
+					acc.cache_creation_tokens += u.cacheWrite ?? 0;
+					acc.output_tokens += u.output ?? 0;
+					return acc;
+				},
+				{ input_tokens: 0, cached_input_tokens: 0, cache_creation_tokens: 0, output_tokens: 0 },
+			);
+			if (!["stop", "length"].includes(last?.stopReason)) return { models, usage, error: last?.errorMessage ?? last?.stopReason };
+			return { body: last.content.map(({ text }) => text).join(""), models, usage, cut: last.stopReason === "length" };
 		},
 	},
 };
@@ -151,8 +184,15 @@ function inferModelFamily(runnerName, modelId, routing) {
 }
 
 function loadHunterTemplate(axis) {
-	const name = axis === "logic" ? "review-logic-hunter.md" : axis === "threat" ? "review-threat-hunter.md" : null;
-	if (!name) return unavailable("--axis must be logic or threat");
+	const name =
+		axis === "logic"
+			? "review-logic-hunter.md"
+			: axis === "threat"
+				? "review-threat-hunter.md"
+				: axis === "visual"
+					? "review-visual-hunter.md"
+					: null;
+	if (!name) return unavailable("--axis must be logic, threat or visual");
 	const scriptDir = dirname(fileURLToPath(import.meta.url));
 	for (const candidate of [
 		join(scriptDir, "../workflow/templates", name),
@@ -164,6 +204,38 @@ function loadHunterTemplate(axis) {
 		} catch {}
 	}
 	return unavailable(`cannot find hunter template ${name}`);
+}
+
+function collectImages(spec) {
+	if (!spec) return [];
+	const out = [];
+	const walkDir = (dir) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				if (!["node_modules", ".git", "dist", "build"].includes(entry.name)) walkDir(full);
+			} else if (entry.isFile() && IMAGE_EXT_RE.test(entry.name)) {
+				if (statSync(full).size > 0) out.push(resolve(full));
+			}
+		}
+	};
+	for (const raw of spec.split(",").map((s) => s.trim()).filter(Boolean)) {
+		const abs = resolve(raw);
+		let st;
+		try {
+			st = statSync(abs);
+		} catch {
+			return unavailable(`--images path not found: ${raw}`);
+		}
+		if (st.isDirectory()) {
+			walkDir(abs);
+		} else if (st.isFile() && IMAGE_EXT_RE.test(abs) && st.size > 0) {
+			out.push(abs);
+		} else {
+			return unavailable(`--images entry must be a non-empty png/jpg/webp file or directory: ${raw}`);
+		}
+	}
+	return [...new Set(out)];
 }
 
 function buildDiffFromBase(baseSha) {
@@ -203,8 +275,10 @@ function readOptions() {
 			standards: { ...option, default: "none" },
 			patch: option,
 			"diff-base": option,
+			images: option,
 			effort: option,
 			timeout: { ...option, default: "1800" },
+			"usage-out": option,
 			"author-family": option,
 			"same-family-fallback": { type: "boolean", default: false },
 			help: { type: "boolean", short: "h" },
@@ -224,25 +298,36 @@ const { model = "", effort } = options;
 const runner = RUNNERS[options.runner] ?? unavailable("--runner must be codex, claude or pi");
 if (!/^[^\s-]\S*$/.test(model)) unavailable("--model must be a model id");
 if (!/^[1-9]\d{0,5}$/.test(options.timeout)) unavailable("--timeout must be a number of seconds");
+const routing = loadModelRouting();
+const reviewerFamily = inferModelFamily(options.runner, model, routing);
 if (options["author-family"] && !options["same-family-fallback"]) {
 	const authorFamily = options["author-family"].toLowerCase();
-	const routing = loadModelRouting();
-	const reviewerFamily = inferModelFamily(options.runner, model, routing);
 	if (reviewerFamily === authorFamily) {
 		const routes = routing?.author_family_routes?.[authorFamily]?.join(", ") ?? "a non-author family";
 		unavailable(`same-family reviewer (${model}, family ${reviewerFamily}) refused for author family ${authorFamily}; pick a route from [${routes}] or pass --same-family-fallback`);
 	}
 }
+const images = collectImages(options.images);
+const axis = options.axis?.toLowerCase();
+if (axis === "visual") {
+	if (reviewerFamily === "qwen" || /basalt-local\//i.test(model)) {
+		unavailable(`visual axis requires a frontier vision model, refusing local/small model ${model}`);
+	}
+	if (!images.length) unavailable("--axis visual requires --images with at least one png/jpg/webp screenshot");
+}
 let prompt;
 if (options["prompt-file"] !== undefined) {
 	prompt = readInput(options["prompt-file"], "prompt-file");
-} else if (options.axis !== undefined) {
-	const axis = options.axis.toLowerCase();
-	const axisLabel = axis === "logic" ? "Logic" : axis === "threat" ? "Threat" : unavailable("--axis must be logic or threat");
+} else if (axis !== undefined) {
+	const axisLabel =
+		axis === "logic" ? "Logic" : axis === "threat" ? "Threat" : axis === "visual" ? "Visual" : unavailable("--axis must be logic, threat or visual");
 	const template = loadHunterTemplate(axis);
 	const intent = (options.intent || "").trim();
 	const std = options.standards === "yes" ? "yes" : "none";
-	prompt = `Axis: ${axisLabel}\n\n${template.trim()}\n\n${intent ? `Intent: ${intent}\n` : ""}Standards: ${std}\n`;
+	const imageBlock = images.length
+		? `\n## Screenshots to inspect\n${options.runner === "claude" ? "Call Read on EVERY screenshot path below before writing your findings:\n" : ""}${images.map((p, idx) => `${idx + 1}. ${p}`).join("\n")}\n`
+		: "";
+	prompt = `Axis: ${axisLabel}\n\n${template.trim()}\n\n${intent ? `Intent: ${intent}\n` : ""}Standards: ${std}\n${imageBlock}`;
 } else {
 	unavailable("--prompt-file or --axis is required");
 }
@@ -275,12 +360,17 @@ function save(name, text) {
 const [stdout, stderr] = [save("stdout", ""), save("stderr", "")];
 const input = patch ? `${prompt}\n\n## Pinned patch\n\n${patch}` : prompt;
 
+const startedAt = Date.now();
 /** It leads its own process group, and reads copies: the caller's files may change. */
-const reviewer = spawn(options.runner, runner.args({ model, effort, prompt: save("prompt.md", prompt), patch: patch && save("change.diff", patch) }), {
-	detached: true,
-	env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
-	stdio: [openSync(save("stdin", options.runner === "pi" ? "" : input), "r"), openSync(stdout, "w"), openSync(stderr, "w")],
-});
+const reviewer = spawn(
+	options.runner,
+	runner.args({ model, effort, prompt: save("prompt.md", prompt), patch: patch && save("change.diff", patch), images }),
+	{
+		detached: true,
+		env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+		stdio: [openSync(save("stdin", options.runner === "pi" ? "" : input), "r"), openSync(stdout, "w"), openSync(stderr, "w")],
+	},
+);
 reviewer.on("error", (error) => unavailable(`cannot start ${options.runner}: ${error.message}`));
 process.stderr.write(`${options.runner} ${model} started, deadline in ${options.timeout} s\n`);
 
@@ -296,7 +386,26 @@ reviewer.on("exit", (code, signal) => {
 	/** Now rather than on the way out: nobody may be reading the report. */
 	signalGroup("SIGKILL");
 	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s`);
-	const { body, models, error, cut } = runner.answer(readEvents(stdout));
+	const { body, models, usage, error, cut } = runner.answer(readEvents(stdout));
+	if (options["usage-out"]) {
+		try {
+			writeFileSync(
+				options["usage-out"],
+				JSON.stringify(
+					{
+						runner: options.runner,
+						requested_model: model,
+						effective_model: [...new Set(models)].join(", ") || "unknown",
+						duration_ms: Date.now() - startedAt,
+						exit_code: code,
+						usage: usage ?? null,
+					},
+					null,
+					2,
+				),
+			);
+		} catch {}
+	}
 	if (code !== 0 || !body?.trim()) {
 		const reason = error ?? readFileSync(stderr, "utf8").trim().split("\n").slice(-5).join("\n");
 		unavailable(`${options.runner} ended with ${signal ?? `exit ${code}`} and no answer: ${reason}`);

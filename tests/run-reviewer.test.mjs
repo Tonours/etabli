@@ -334,6 +334,30 @@ test("--axis logic auto-inlines the hunter template and --diff-base builds a cle
 	assert.match(res.stdout, /EFFECTIVE_MODEL: zai\/glm-5\.4/);
 });
 
+test("--axis visual attaches images, writes --usage-out, and refuses local Qwen", (t) => {
+	const place = setup(t, "codex");
+	const shotsDir = join(place.dir, "repo/screenshots");
+	mkdirSync(shotsDir, { recursive: true });
+	writeFileSync(join(shotsDir, "01-menu.png"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+	writeFileSync(join(shotsDir, "02-play.png"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+	const refusedQwen = place.run("--axis", "visual", "--images", shotsDir, "--runner", "pi", "--model", "basalt-local/qwen4-35b-a3b-abliterated");
+	assert.equal(refusedQwen.status, 2);
+	assert.match(refusedQwen.stderr, /visual axis requires a frontier vision model/);
+	const missingImg = place.run("--axis", "visual", "--runner", "codex", "--model", MODELS.codex);
+	assert.equal(missingImg.status, 2);
+	assert.match(missingImg.stderr, /--axis visual requires --images/);
+	const usageOut = join(place.dir, "usage.json");
+	const res = place.run("--axis", "visual", "--images", shotsDir, "--intent", "Check game UI", "--usage-out", usageOut, "--runner", "codex", "--model", MODELS.codex);
+	assert.equal(res.status, 0, res.stderr);
+	const argv = place.read("argv");
+	assert.match(argv, /--image/);
+	assert.match(argv, /01-menu\.png/);
+	assert.match(argv, /02-play\.png/);
+	const usage = JSON.parse(readFileSync(usageOut, "utf8"));
+	assert.equal(usage.runner, "codex");
+	assert.equal(usage.requested_model, MODELS.codex);
+});
+
 test("--help prints the usage", () => {
 	const result = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });
 	assert.match(result.stdout, /^Usage: run-reviewer /);

@@ -71,7 +71,7 @@ assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Record four inventorie
 # A reviewer that never read its template, or stopped early, must not pass as clean.
 assert_contains "$ROOT_DIR/workflow/skills/review.md" "Every runner delivers the hunter template's full text in the brief"
 assert_contains "$ROOT_DIR/workflow/skills/adversary.md" "minutes fixed before launch and never shortened"
-for axis in logic spec threat; do
+for axis in logic spec threat visual; do
   assert_contains "$ROOT_DIR/workflow/templates/review-$axis-hunter.md" '`STATUS: complete`'
 done
 

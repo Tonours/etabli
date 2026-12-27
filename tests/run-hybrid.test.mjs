@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "../scripts/run-hybrid");
+
+test("--help prints usage", () => {
+	const res = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });
+	assert.equal(res.status, 0);
+	assert.match(res.stdout, /^Usage: run-hybrid /);
+});
+
+test("--dry-run resolves opposite-family adversary and defaults cleanly", () => {
+	const res1 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "Build demo app"], { encoding: "utf8" });
+	assert.equal(res1.status, 0, res1.stderr);
+	const out1 = JSON.parse(res1.stdout);
+	assert.equal(out1.config.planner.runner, "claude");
+	assert.equal(out1.config.adversary.runner, "codex");
+	assert.equal(out1.config.implementer, "basalt-local/qwen4-35b-a3b-abliterated");
+	assert.equal(out1.config.visualReviewer.runner, "claude");
+
+	const res2 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--planner", "codex:gpt-6.2-sol", "Build demo app"], { encoding: "utf8" });
+	assert.equal(res2.status, 0, res2.stderr);
+	const out2 = JSON.parse(res2.stdout);
+	assert.equal(out2.config.planner.runner, "codex");
+	assert.equal(out2.config.adversary.runner, "claude");
+});
+
+test("refuses missing task and --from-plan without PLAN.md", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "etabli-hybrid-test-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+	const noTask = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: "utf8" });
+	assert.equal(noTask.status, 2);
+	assert.match(noTask.stderr, /provide a task prompt/);
+
+	const noPlan = spawnSync(process.execPath, [SCRIPT, "--from-plan"], { cwd: dir, encoding: "utf8" });
+	assert.equal(noPlan.status, 2);
+	assert.match(noPlan.stderr, /requires PLAN\.md/);
+
+	writeFileSync(join(dir, "PLAN.md"), "# Demo\n- Status: READY\n");
+	const withPlan = spawnSync(process.execPath, [SCRIPT, "--from-plan", "--dry-run"], { cwd: dir, encoding: "utf8" });
+	assert.equal(withPlan.status, 0, withPlan.stderr);
+	assert.equal(JSON.parse(withPlan.stdout).config.fromPlan, true);
+});
