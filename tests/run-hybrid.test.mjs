@@ -22,6 +22,8 @@ test("--dry-run resolves opposite-family adversary and defaults cleanly", () => 
 	assert.equal(out1.config.adversary.runner, "codex");
 	assert.equal(out1.config.implementer, "basalt-local/qwen4-35b-a3b-abliterated");
 	assert.equal(out1.config.visualReviewer.runner, "claude");
+	assert.equal(out1.config.codeReviewer.runner, "claude");
+	assert.equal(out1.config.effort, "medium");
 
 	const res2 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--planner", "codex:gpt-6.2-sol", "Build demo app"], { encoding: "utf8" });
 	assert.equal(res2.status, 0, res2.stderr);

@@ -148,6 +148,45 @@ function findScreenshots(cwd, explicitDir) {
 	return [...new Set(results)].slice(0, 12);
 }
 
+function parsePlanSlices(planText) {
+	const lines = planText.split(/\r?\n/);
+	let inSteps = false;
+	let stepsStart = -1;
+	const slices = [];
+	let current = null;
+
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i];
+		if (/^##\s+/.test(line)) {
+			if (current) {
+				current.body = lines.slice(current.startLine, i).join("\n").trim();
+				slices.push(current);
+				current = null;
+			}
+			inSteps = /^##\s+(?:Steps|Slices)\b/i.test(line);
+			if (inSteps && stepsStart < 0) stepsStart = i;
+			continue;
+		}
+		if (inSteps && /^###\s+/.test(line)) {
+			if (current) {
+				current.body = lines.slice(current.startLine, i).join("\n").trim();
+				slices.push(current);
+			}
+			current = { title: line.replace(/^###\s+/, "").trim(), startLine: i, body: "" };
+		}
+	}
+	if (current) {
+		current.body = lines.slice(current.startLine).join("\n").trim();
+		slices.push(current);
+	}
+	const sharedContext = stepsStart > 0 ? lines.slice(0, stepsStart).join("\n").trim().slice(0, 6000) : "";
+	for (const s of slices) {
+		const statusLine = `${s.title}\n${s.body}`;
+		s.done = /\b`?done`?\b/i.test(s.title) || /status\s*:\s*`?done`?/i.test(statusLine);
+	}
+	return { sharedContext, slices };
+}
+
 function parseJsonLines(text) {
 	const out = [];
 	for (const line of text.split("\n")) {
@@ -411,6 +450,7 @@ function parseCli(argv) {
 		allowPositionals: true,
 		options: {
 			"from-plan": { type: "boolean", default: false },
+			"base-sha": { type: "string" },
 			"task-file": { type: "string" },
 			planner: { type: "string", default: "claude:opus" },
 			adversary: { type: "string" },
@@ -483,7 +523,7 @@ async function main() {
 		process.exit(0);
 	}
 
-	const baseSha = git("rev-parse", "HEAD");
+	const baseSha = opts["base-sha"] ? git("rev-parse", opts["base-sha"]) : git("rev-parse", "HEAD");
 	if (!baseSha) die("current directory must be a git repository with at least one commit", 2);
 
 	const phases = [];
@@ -526,19 +566,57 @@ async function main() {
 		log("Using existing READY PLAN.md (--from-plan)");
 	}
 
-	// Phase 3: Local Qwen4 /implement ($0)
-	const implPrompt = [
-		"Execute `/implement` on the READY `PLAN.md` in this workspace slice-by-slice.",
-		"Rules:",
-		"- Read ONLY the active slice from `PLAN.md` and its target files before editing.",
-		"- Never add inline comments (`no-comments` guard active) and never use bash heredocs to write code files.",
-		"- Run each slice's exact check command; NEVER weaken numeric thresholds or skip red checks.",
-		"- Commit each green slice cleanly (do NOT commit `node_modules/` or `dist/`), and flip its status to `done` with `Last run` updated in `PLAN.md`.",
-		"- For UI/3D apps, ensure PNG screenshots are saved in `screenshots/` and left on disk for the automated Frontier Visual Gate.",
-		"- Do NOT delete `PLAN.md` yet — the hybrid orchestrator runs the Frontier Visual Gate and Cross-Family Code Review next.",
-	].join("\n");
-	const p3 = await runQwenPhase("03-qwen4-implement", config.implementer, implPrompt, config.qwenTimeout, logDir, cwd);
-	phases.push(p3);
+	// Phase 3: Local Qwen4 /implement ($0) — fresh-context outer loop per pending slice
+	const initialPlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
+	const { slices: initialSlices } = parsePlanSlices(initialPlan);
+	if (initialSlices.length > 0) {
+		const maxRetriesPerSlice = 1;
+		for (let idx = 0; idx < initialSlices.length; idx++) {
+			const livePlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
+			const { sharedContext, slices: liveSlices } = parsePlanSlices(livePlan);
+			const slice = liveSlices[idx];
+			if (!slice || slice.done) continue;
+
+			for (let attempt = 0; attempt <= maxRetriesPerSlice; attempt++) {
+				const slicePrompt = [
+					`Execute ONLY this single slice from PLAN.md (slice ${idx + 1}/${liveSlices.length}${attempt > 0 ? `, retry ${attempt}` : ""}).`,
+					"Rules:",
+					"- Implement ONLY the files declared in this slice. Do NOT start later slices and do NOT delete PLAN.md.",
+					"- Never add inline comments (`no-comments` guard active) and never use bash heredocs to write code files.",
+					"- Run the slice's exact check command until green; NEVER weaken numeric thresholds or skip red checks.",
+					"- For E2E/browser slices, keep generated PNG screenshots on disk in `screenshots/` for the automated Frontier Visual Gate.",
+					"- Once green, update this slice's status from `pending` to `done` in PLAN.md (and fill `Last run` if present), commit cleanly (excluding `node_modules/` and `dist/`), then stop.",
+					...(sharedContext ? ["", "## Plan Context", sharedContext] : []),
+					"",
+					"## Active Slice",
+					slice.body,
+				].join("\n");
+				const phaseName = `03-qwen4-s${String(idx + 1).padStart(2, "0")}${attempt > 0 ? `-r${attempt}` : ""}`;
+				const pSlice = await runQwenPhase(phaseName, config.implementer, slicePrompt, Math.min(config.qwenTimeout, 360), logDir, cwd);
+				phases.push(pSlice);
+
+				const afterPlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
+				const afterSlice = parsePlanSlices(afterPlan).slices[idx];
+				if (afterSlice?.done) break;
+				if (attempt < maxRetriesPerSlice) {
+					log(`  slice ${idx + 1} still pending after pass; retrying once with a fresh Qwen4 context`);
+				}
+			}
+		}
+	} else {
+		const implPrompt = [
+			"Execute `/implement` on the READY `PLAN.md` in this workspace slice-by-slice.",
+			"Rules:",
+			"- Read ONLY the active slice from `PLAN.md` and its target files before editing.",
+			"- Never add inline comments (`no-comments` guard active) and never use bash heredocs to write code files.",
+			"- Run each slice's exact check command; NEVER weaken numeric thresholds or skip red checks.",
+			"- Commit each green slice cleanly (do NOT commit `node_modules/` or `dist/`), and flip its status to `done` with `Last run` updated in `PLAN.md`.",
+			"- For UI/3D apps, ensure PNG screenshots are saved in `screenshots/` and left on disk for the automated Frontier Visual Gate.",
+			"- Do NOT delete `PLAN.md` yet — the hybrid orchestrator runs the Frontier Visual Gate and Cross-Family Code Review next.",
+		].join("\n");
+		const p3 = await runQwenPhase("03-qwen4-implement", config.implementer, implPrompt, config.qwenTimeout, logDir, cwd);
+		phases.push(p3);
+	}
 
 	// Phase 4: Automated Frontier Visual Verification Gate (when screenshots exist)
 	let visualVerdict = "SKIPPED";
