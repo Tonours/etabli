@@ -179,10 +179,12 @@ describe("Pi settings consistency", () => {
       defaultTools?: string[];
       codemode?: { mode?: string };
       defaultThinkingLevel?: string;
+      modelThinkingLevels?: Record<string, string>;
     };
     expect(typed.defaultTools).toEqual(["+codemode"]);
     expect(typed.codemode).toEqual({ mode: "on" });
     expect(typed.defaultThinkingLevel).toBe("low");
+    expect(typed.modelThinkingLevels?.["basalt-local/qwen4-35b-a3b-abliterated"]).toBe("low");
   });
 
   test("enables the exact managed model set without retired aliases", () => {
@@ -258,14 +260,18 @@ describe("Pi settings consistency", () => {
     }));
   });
 
-  test("registers local Basalt Qwen4 with native thinking levels and drops retired providers", () => {
+  test("registers local Basalt Qwen4 with low-clamped thinking and drops retired providers", () => {
     expect(Object.keys(piModels.providers).sort()).toEqual(["basalt-local", "zai"]);
     expect(piModels.providers["basalt-local"].apiKey).toBe("$BASALT_API_KEY");
     expect(piModels.providers["basalt-local"].models).toContainEqual(expect.objectContaining({
       id: modelRouting.models.qwen4_local.model,
       input: ["text", "image"],
       contextWindow: 262_144,
-      maxTokens: 16_384,
+      maxTokens: 32_768,
+      samplingParams: expect.objectContaining({
+        temperature: 0.7,
+        presence_penalty: 0.6,
+      }),
       compat: expect.objectContaining({
         supportsReasoningEffort: true,
         thinkingFormat: "chat-template",
@@ -275,8 +281,8 @@ describe("Pi settings consistency", () => {
         minimal: null,
         low: "low",
         medium: null,
-        high: "high",
-        xhigh: "xhigh",
+        high: null,
+        xhigh: null,
         max: null,
       },
     }));

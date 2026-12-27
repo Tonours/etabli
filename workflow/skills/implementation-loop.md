@@ -68,6 +68,16 @@ never downgrade mid-run.
   No automatic clear, compaction or restart. Phase changes do not unload skills;
   do not replay old procedures as current work or erase their unresolved decisions.
 
+## Execution discipline (slice loop & anti-stall)
+
+Apply these rules throughout implementation on every model (mandatory for small/local models):
+
+- **Just-in-time context:** read only the active slice's target files and relevant line ranges (`offset`/`limit`); never preload unrelated files or dump verbose logs into context.
+- **One green slice at a time:** finish `edit → focused check green → git diff --stat scope check → commit + flip slice to done in PLAN.md` before reading files for the next slice. Never commit generated build artifacts (`dist/`, `build/`) or omit `.gitignore` for `node_modules/` and `dist/`. **Never commit or mark a slice `done` while its declared check is red, errored, or skipped** ("probably timing/flake" is a violation — fix root cause with an ephemeral free port, fresh headless profile and process teardown, or stop as `blocked`). Once the slice's check passes with its intended assertions executed, stop verifying that slice — do not spin in ad-hoc self-test scripts.
+- **Targeted edits & clean first write:** use small `edit` hunks on existing files; reserve `write` for new or small files (`<= ~150` lines). Never rewrite large existing files via `write` or shell heredocs (`cat > ... << 'EOF'`). Omit inline comments on the first pass so `no-comments` never triggers rejection loops.
+- **Anti-reward-hacking:** never weaken assertions, lower numeric AC thresholds (e.g. canvas color counts, contrast, payload bounds), replace scene geometry/backgrounds with flat bright fills, add `.skip`/`.only`, or catch/swallow errors to turn a red check green. After 2 failures on a visual/canvas check, inspect the saved PNG directly or stop for Step 10 (`plan drift detected`). If reality contradicts a READY check or criterion, stop for Step 10 (`plan drift detected`).
+- **Fail-fast recovery ladder:** a rejected or token-truncated tool call leaves the file **unchanged** — inspect actual disk state before editing again. After **2 failures** on the same file, guard, or fix hypothesis (or **3 identical red checks** without a meaningful diff change), stop retrying variations: split the slice into smaller sub-steps, change approach, escalate to a stronger reviewer/model, or stop cleanly as `blocked` naming the concrete defect and eliminated hypotheses.
+
 ## Required Sequence
 
 Steps 1–7 apply to plan routes only; the **small** tier and the **bounded fix**
@@ -85,8 +95,9 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
    using the plan handoff to avoid carrying planning exploration into code.
    Continue the current run by default; never automatically clear, compact,
    restart or impose a session transition.
-8. Implement the still-`READY` plan steps (the task, for small) in order with minimal, scoped
-   changes. A code behavior change ships with its tests per
+8. Implement the still-`READY` plan steps (the task, for small) in order per § Execution discipline,
+   keeping each slice minimal, scoped to its declared files, and green before advancing.
+   A code behavior change ships with its tests per
    `workflow/spec.md`; a bug fix starts from a failing test that reproduces
    the issue, a valid neighbor and an invalid neighbor. Preserve the bounded
    input domain and verify the decisive runtime/corpus when applicable. Repeated
@@ -107,7 +118,14 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     stop as `plan drift detected`; update `PLAN.md` and do not continue until it
     is refreshed to `READY`.
 11. For product-flow changes, exercise the affected flows through existing
-    tests or a direct run. Human-only legs stay `blocked`.
+    tests or a direct run. For persistent CLI/HTTP servers, prove persistence
+    across a real **server restart** (not only a browser reload) and close DB
+    handles on shutdown. For browser/UI/3D slices, run an ephemeral-port (`port: 0`)
+    real-browser check that clicks/drives real controls, asserts DOM/HUD state
+    across every transition (start → active → end/error/gameover → restart),
+    asserts zero `console.error`/`pageerror`, saves PNG screenshots to disk and
+    **inspects them** before review, and always closes browser pages and stops
+    the server in `finally`. Human-only legs stay `blocked`.
 12. Re-run the plan's focused checks after the product-flow check and each
     accepted fix — readiness never rests on checks predating the latest product-flow edit.
     Save verbose check output to a private artifact; capture the command's exit
@@ -143,9 +161,13 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     - `mutation: unavailable (<reason>)` when the tool cannot be resolved or
       run (no sandbox, refusal), as residual risk, never a block.
     On another system the probe cannot run: do not call it and record nothing
-    for it. There, and when mutation is unavailable or inconclusive, use an
-    existing red reproducer or a safe isolated counterexample for the critical
-    assertion where feasible. Show the expected failure and a passing control.
+    for it. There, and when mutation is unavailable or inconclusive, audit every
+    new test file for vacuous assertions (`if (...) { expect(...) }`,
+    `expect(x).toBeLessThan(x + k)`, unasserted event loops) and use an
+    existing red reproducer or a safe isolated counterexample for each core
+    invariant (e.g. one hit decrements health/shields by exactly 1 across
+    multiple ticks; entity IDs stay unique across despawn/respawn).
+    Show the expected failure and a passing control.
     Setup errors and unrelated failures prove nothing. Keep the probe label, if
     any, and residual risk, including any untested case. Never relax isolation.
 12b. Combined local pre-review pass once checks are green: run 12b+12c together,
@@ -177,6 +199,7 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     before completion; never present
     the missing pass as clean. Fix mechanical convention findings;
     report behavioral ones. Re-run focused checks if the pass edited anything.
+    Record both `simplify:` and `quality:` in `PLAN.md` before dispatching Step 13 (`run-reviewer`).
     Skip only for pure docs or plan-only changes, and say so.
 13. Review the **cumulative workspace patch that can ship** against `PLAN.md`
     per `workflow/skills/review.md` and `workflow/review-rubric.md`. Pin staged,
@@ -203,9 +226,15 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
     Review budget: two rounds per run, at every tier. Round 1 ends the review
     unless a finding blocks. After round 2 the run ships or stops on a defect it
     names, and never asks for more. `workflow/skills/review-rounds.md` says which
-    findings block and what becomes of each. Rerun the checks after any fix, and
-    record every round in `PLAN.md` § Review Changes.
-14. Archive the final implemented plan in `docs/plan/YYYYMMDD-short-slug.md`:
+    findings block and what becomes of each. Add a regression test for each
+    accepted review fix (or record a one-line waiver), rerun the checks after any
+    fix, and record every round in `PLAN.md` § Review Changes.
+14. Before archiving, verify in `PLAN.md` that zero slices or ACs remain
+    `pending`, every check has a non-empty `Last run`, and every required review
+    verdict (`logic`, applicable `threat`, and `spec: parent` with file:line
+    coverage notes) is recorded. If any item is still missing, finish or mark the
+    run `blocked` instead of archiving. Then archive the final implemented plan
+    in `docs/plan/YYYYMMDD-short-slug.md`:
     fill `workflow/templates/plan-archive.md` (convention, hash gate and
     multi-repo rules: `workflow/plan-archive.md`); distill it as memory, do
     not raw-copy `PLAN.md`.

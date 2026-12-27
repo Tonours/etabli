@@ -17,7 +17,7 @@ Resolve a missing full template at the same relative path in the active harness 
     Outcome, bounds, route, role and stop condition.
 
     ## Steps
-    Smallest changes in order. Name affected paths and cite the facts they depend on.
+    Atomic slices in execution order. Each slice names: goal, exact target files/symbols, contract & out-of-slice bounds, one focused check command (happy + failure/edge), and status (`pending` | `done`).
 
     ## Checks
     Pair each criterion with an entry point, action, expected result and a failure the check must catch. Trace checks back to criteria and flag missing coverage.
@@ -27,12 +27,23 @@ Resolve a missing full template at the same relative path in the active harness 
 
 Under Risks and decisions, use `### Decision Log` and `### Review Changes` when needed. When work must resume, use `### Notes / Handoff` there with the fields and limits in workflow/skills/implementation-loop.md § Standing rules.
 
+## Slice design (small-model & context-safe)
+
+Every plan must be executable slice-by-slice by a small local model (64K working budget) or a fresh resumed session without re-exploring the repo:
+
+- **Hard slice budget:** target **1–2 files** and **<= ~150 changed lines** per slice, with **one exact check command** that must pass before advancing.
+- **Interface-first sequencing:** split multi-concern work into sequential slices — (1) types/schema/contracts, (2) pure core logic + unit test, (3) CLI/HTTP/UI wiring, (4) integration/e2e check. Never bundle all layers into one slice.
+- **Zero-guesswork spec (hybrid-ready):** name exact file paths, exported signatures, JSON response envelopes, DOM IDs, key invariants, verified build/typecheck/test commands, and explicit **out-of-slice** boundaries so a local implementer spends zero turns on discovery or type-shim trial-and-error and uses targeted `edit` hunks.
+- **Falsifiable checks at the real boundary:** pair every behavior slice with a happy-path assertion and at least one failure/edge case; assert **positive live state before cleanup** (e.g. `scene.children.includes(group)` before `dispose()`, combo/timer still active on `tick + 1` before testing expiry, distinct single-use resolvers in async race tests). When a slice wires an entrypoint (CLI, HTTP, UI), the check must execute that real entrypoint rather than an internal import alone. For persistent web/CLI apps, default to `127.0.0.1` + a file-backed DB (never `:memory:` in the CLI entrypoint), close the DB if server bind throws, enforce `Content-Type` and payload bounds, and prove persistence across a **server restart** (not just a page reload).
+- **UI / 3D visual & state invariants:** for browser/canvas/3D slices, explicitly specify the coordinate-frame & visibility invariant (camera forward axis matches spawn sign so threats stay visible before impact, scene root and lights attached to `scene`), full state-to-DOM sync across transitions (title/start → active HUD → end/gameover overlay → restart back to active), multi-row populated views (>= 3 items + narrow viewport check for list/table UIs), and ephemeral-port (`port: 0`) browser verification with on-disk screenshot capture and visual inspection.
+- **Resumable external memory:** keep `PLAN.md` self-contained so compaction or a model switch can resume cleanly at the first `pending` slice.
+
 ## Required Sequence
 
-1. Inspect Git state and decisive sources. Separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source freshness, conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
+1. Inspect Git state and decisive sources using targeted reads (`offset`/`limit`, `grep`); separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source freshness, conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
 2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
 3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name.
-4. Verify the smallest end-to-end slice and its environment. Apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
+4. Decompose work per § Slice design, verify the smallest end-to-end slice and its environment, and apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
 
 ## Completion Evidence
 

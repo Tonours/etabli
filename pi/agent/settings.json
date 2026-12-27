@@ -20,7 +20,7 @@
   "compaction": {
     "modelOverrides": {
       "basalt-local/qwen4-35b-a3b-abliterated": {
-        "reserveTokens": 163840
+        "reserveTokens": 196608
       }
     }
   },
@@ -70,6 +70,9 @@
   "defaultModel": "glm-5.4",
   "theme": "catppuccin-mocha",
   "defaultThinkingLevel": "low",
+  "modelThinkingLevels": {
+    "basalt-local/qwen4-35b-a3b-abliterated": "low"
+  },
   "editorPaddingX": 1,
   "hideThinkingBlock": true,
   "collapseChangelog": true,

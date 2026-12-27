@@ -38,33 +38,27 @@
           "id": "qwen4-35b-a3b-abliterated",
           "name": "Qwen4 35B A3B Pi-Agent v4.2 Uncensored · Basalt megamarchy",
           "contextWindow": 262144,
-          "maxTokens": 16384,
+          "maxTokens": 32768,
           "reasoning": true,
           "input": [
             "text",
             "image"
           ],
           "samplingParams": {
-            "temperature": 1.0,
+            "temperature": 0.7,
             "top_p": 0.95,
             "top_k": 20,
-            "presence_penalty": 1.5,
+            "presence_penalty": 0.6,
             "penalty_last_n": 256
           },
           "samplingParamsByThinkingLevel": {
             "off": {
               "temperature": 0.7,
               "top_p": 0.8,
-              "presence_penalty": 1.0
+              "presence_penalty": 0.2
             },
             "low": {
               "reasoning_budget_tokens": 2048
-            },
-            "high": {
-              "reasoning_budget_tokens": 4096
-            },
-            "xhigh": {
-              "reasoning_budget_tokens": 12288
             }
           },
           "compat": {
@@ -86,8 +80,8 @@
             "minimal": null,
             "low": "low",
             "medium": null,
-            "high": "high",
-            "xhigh": "xhigh",
+            "high": null,
+            "xhigh": null,
             "max": null
           }
         }

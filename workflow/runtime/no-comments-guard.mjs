@@ -469,7 +469,7 @@ function deny(reason) {
 
 function denyReason(filePath, comments) {
 	const sample = comments[0] || "//";
-	return `no-comments: ${filePath} adds a code comment (${sample}). Cut comments that restate the code (implementation-loop 12b). Rewrite without the comment: another prefix (SAFETY:, NOTE:) is refused the same way, so put the reason in a name, a type or the commit message. Doc comments (///, //!, /** */, a shell file's leading # block) and files outside a git work tree pass.`;
+	return `no-comments: ${filePath} adds a code comment (${sample}). Cut comments that restate the code (implementation-loop 12b). Delete the comment instead of converting it to /// or /** */ (another prefix like SAFETY: or NOTE: is refused the same way; put the reason in a name, a type or the commit message). Doc comments (///, //!, /** */, a shell file's leading # block) are for public API docs only, and files outside a git work tree pass.`;
 }
 
 export function noCommentsGuardDecision(event) {

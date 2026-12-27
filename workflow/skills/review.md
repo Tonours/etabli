@@ -122,6 +122,12 @@ Same-session Logic self-review is forbidden.
 The single review of a standard run (`workflow/skills/implementation-loop.md`
 § Risk tiers) replaces steps 13 and 13b there; no code-diff adversary follows.
 
+| Rule | Exact requirement |
+| --- | --- |
+| Children | **1 Logic child ONLY** (plus Threat if 5b fires). **`spec: parent` means do Spec in your own turn — NEVER spawn a Spec child or bare `pi -p`.** |
+| Command | `scripts/run-reviewer --author-family <author_family> --axis logic --intent "<1-line intent>" --standards yes --diff-base <base-sha> --runner <codex\|claude\|pi> --model <non-author-model>` (auto-inlines the hunter template and excludes lockfiles/`dist/`). |
+| `qwen` author routes | Try cross-family first (`--runner pi --model zai/glm-5.4`, or `--runner claude --model opus`, or `--runner codex --model gpt-6.2-sol`). **NEVER** pass `basalt-local/*` unless every cross-family route returned exit 2/3 and you add `--same-family-fallback`. |
+
 - Shape: one Logic hunter child, then Spec in the parent recorded
   `spec: parent`, plus the Threat hunter on the same route when step 5b fires.
 - Route: the author-family inversion route of step 4 when one exists;

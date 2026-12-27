@@ -303,6 +303,37 @@ test("a failure of the launcher itself is unavailable", (t) => {
 	assert.deepEqual([result.status, result.stdout], [2, ""]);
 });
 
+test("--author-family refuses same-family reviewers unless --same-family-fallback is set", (t) => {
+	const place = setup(t, "pi");
+	const refused = place.run("--author-family", "qwen", "--runner", "pi", "--model", "basalt-local/qwen4-35b-a3b-abliterated", "--prompt-file", `${place.dir}/prompt.md`);
+	assert.equal(refused.status, 2);
+	assert.match(refused.stderr, /^REVIEWER_UNAVAILABLE: same-family reviewer .* refused for author family qwen/m);
+	assert.equal(existsSync(join(place.dir, "argv")), false);
+	const cross = place.run("--author-family", "qwen", ...place.args());
+	assert.equal(cross.status, 0);
+});
+
+test("--axis logic auto-inlines the hunter template and --diff-base builds a clean patch", (t) => {
+	const place = setup(t, "pi");
+	const repo = join(place.dir, "repo");
+	spawnSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+	spawnSync("git", ["config", "user.email", "t@local"], { cwd: repo });
+	spawnSync("git", ["config", "user.name", "Test"], { cwd: repo });
+	writeFileSync(join(repo, "app.ts"), "export const v = 1;\n");
+	spawnSync("git", ["add", "app.ts"], { cwd: repo });
+	spawnSync("git", ["commit", "-q", "-m", "init"], { cwd: repo });
+	const baseSha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
+	writeFileSync(join(repo, "app.ts"), "export const v = 2;\n");
+	mkdirSync(join(repo, "dist"), { recursive: true });
+	writeFileSync(join(repo, "dist/bundle.js"), "console.log('noise');\n");
+	writeFileSync(join(repo, "bun.lock"), "lock noise\n");
+	spawnSync("git", ["add", "app.ts", "dist/bundle.js", "bun.lock"], { cwd: repo });
+	spawnSync("git", ["commit", "-q", "-m", "change"], { cwd: repo });
+	const res = place.run("--author-family", "qwen", "--axis", "logic", "--intent", "Bump v", "--standards", "yes", "--diff-base", baseSha, "--runner", "pi", "--model", MODELS.pi);
+	assert.equal(res.status, 0, res.stderr);
+	assert.match(res.stdout, /EFFECTIVE_MODEL: zai\/glm-5\.4/);
+});
+
 test("--help prints the usage", () => {
 	const result = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });
 	assert.match(result.stdout, /^Usage: run-reviewer /);

@@ -9,16 +9,19 @@
  * 4, REVIEWER_VOID: its answer is cut short, or comes from another model.
  *    stderr shows that answer.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const LAST_LINE = "STATUS: complete";
 const KILL_GRACE_MS = 2000;
-const USAGE = `Usage: run-reviewer --runner codex|claude|pi --model ID --prompt-file FILE
-                    [--patch FILE] [--effort LEVEL] [--timeout SECONDS]
+const USAGE = `Usage: run-reviewer --runner codex|claude|pi --model ID (--prompt-file FILE | --axis logic|threat --intent TEXT)
+                    [--patch FILE | --diff-base SHA] [--standards yes|none]
+                    [--effort LEVEL] [--timeout SECONDS]
+                    [--author-family FAMILY] [--same-family-fallback]
 
 The prompt must ask for the last line "${LAST_LINE}". The default deadline
 is 1800 seconds. Exit 2: no answer. Exit 3: deadline. Exit 4: answer cut short or
@@ -116,10 +119,96 @@ function readInput(file, name) {
 	return unavailable(`--${name} must be a readable, non-empty file`);
 }
 
+function loadModelRouting() {
+	const scriptDir = dirname(fileURLToPath(import.meta.url));
+	for (const candidate of [
+		join(scriptDir, "../workflow/runtime/model-routing.json"),
+		join(homedir(), ".pi/agent/workflow/runtime/model-routing.json"),
+		join(homedir(), ".claude/workflow/runtime/model-routing.json"),
+	]) {
+		try {
+			if (existsSync(candidate)) return JSON.parse(readFileSync(candidate, "utf8"));
+		} catch {}
+	}
+	return null;
+}
+
+function inferModelFamily(runnerName, modelId, routing) {
+	const bare = modelId.replace(/\[.*/, "");
+	if (routing?.models) {
+		for (const entry of Object.values(routing.models)) {
+			if (!entry?.model) continue;
+			const qualified = entry.provider ? `${entry.provider}/${entry.model}` : entry.model;
+			if (bare === entry.model || bare === qualified) return entry.family;
+		}
+	}
+	if (/qwen|basalt-local\//i.test(bare)) return "qwen";
+	if (/claude|opus|sonnet|haiku/i.test(bare) || runnerName === "claude") return "anthropic";
+	if (/gpt-|codex|o[134]/i.test(bare) || runnerName === "codex") return "openai";
+	if (/glm|zai\//i.test(bare)) return "zai";
+	if (/gemini/i.test(bare)) return "google";
+	return null;
+}
+
+function loadHunterTemplate(axis) {
+	const name = axis === "logic" ? "review-logic-hunter.md" : axis === "threat" ? "review-threat-hunter.md" : null;
+	if (!name) return unavailable("--axis must be logic or threat");
+	const scriptDir = dirname(fileURLToPath(import.meta.url));
+	for (const candidate of [
+		join(scriptDir, "../workflow/templates", name),
+		join(homedir(), ".pi/agent/workflow/templates", name),
+		join(homedir(), ".claude/workflow/templates", name),
+	]) {
+		try {
+			if (existsSync(candidate)) return readFileSync(candidate, "utf8");
+		} catch {}
+	}
+	return unavailable(`cannot find hunter template ${name}`);
+}
+
+function buildDiffFromBase(baseSha) {
+	try {
+		const out = execFileSync(
+			"git",
+			[
+				"diff",
+				baseSha,
+				"--",
+				".",
+				":(exclude)dist/**",
+				":(exclude)build/**",
+				":(exclude)bun.lock",
+				":(exclude)package-lock.json",
+				":(exclude)pnpm-lock.yaml",
+				":(exclude)yarn.lock",
+			],
+			{ encoding: "utf8", maxBuffer: 20_000_000 },
+		);
+		if (out.trim()) return out;
+	} catch (error) {
+		return unavailable(`--diff-base failed: ${error.message}`);
+	}
+	return unavailable(`--diff-base ${baseSha} produced an empty diff`);
+}
+
 function readOptions() {
 	try {
 		const option = { type: "string" };
-		const options = { runner: option, model: option, "prompt-file": option, patch: option, effort: option, timeout: { ...option, default: "1800" }, help: { type: "boolean", short: "h" } };
+		const options = {
+			runner: option,
+			model: option,
+			"prompt-file": option,
+			axis: option,
+			intent: option,
+			standards: { ...option, default: "none" },
+			patch: option,
+			"diff-base": option,
+			effort: option,
+			timeout: { ...option, default: "1800" },
+			"author-family": option,
+			"same-family-fallback": { type: "boolean", default: false },
+			help: { type: "boolean", short: "h" },
+		};
 		return parseArgs({ options }).values;
 	} catch (error) {
 		return unavailable(`${error.message}\n${USAGE}`);
@@ -135,9 +224,35 @@ const { model = "", effort } = options;
 const runner = RUNNERS[options.runner] ?? unavailable("--runner must be codex, claude or pi");
 if (!/^[^\s-]\S*$/.test(model)) unavailable("--model must be a model id");
 if (!/^[1-9]\d{0,5}$/.test(options.timeout)) unavailable("--timeout must be a number of seconds");
-const prompt = readInput(options["prompt-file"], "prompt-file");
+if (options["author-family"] && !options["same-family-fallback"]) {
+	const authorFamily = options["author-family"].toLowerCase();
+	const routing = loadModelRouting();
+	const reviewerFamily = inferModelFamily(options.runner, model, routing);
+	if (reviewerFamily === authorFamily) {
+		const routes = routing?.author_family_routes?.[authorFamily]?.join(", ") ?? "a non-author family";
+		unavailable(`same-family reviewer (${model}, family ${reviewerFamily}) refused for author family ${authorFamily}; pick a route from [${routes}] or pass --same-family-fallback`);
+	}
+}
+let prompt;
+if (options["prompt-file"] !== undefined) {
+	prompt = readInput(options["prompt-file"], "prompt-file");
+} else if (options.axis !== undefined) {
+	const axis = options.axis.toLowerCase();
+	const axisLabel = axis === "logic" ? "Logic" : axis === "threat" ? "Threat" : unavailable("--axis must be logic or threat");
+	const template = loadHunterTemplate(axis);
+	const intent = (options.intent || "").trim();
+	const std = options.standards === "yes" ? "yes" : "none";
+	prompt = `Axis: ${axisLabel}\n\n${template.trim()}\n\n${intent ? `Intent: ${intent}\n` : ""}Standards: ${std}\n`;
+} else {
+	unavailable("--prompt-file or --axis is required");
+}
 if (!prompt.includes(LAST_LINE)) unavailable(`the prompt must ask for the last line "${LAST_LINE}"`);
-const patch = options.patch === undefined ? "" : readInput(options.patch, "patch");
+const patch =
+	options.patch !== undefined
+		? readInput(options.patch, "patch")
+		: options["diff-base"] !== undefined
+			? buildDiffFromBase(options["diff-base"])
+			: "";
 
 function signalGroup(signal) {
 	try {

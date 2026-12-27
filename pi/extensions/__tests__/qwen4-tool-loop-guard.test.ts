@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { clampThinkingLevel } from "../../node_modules/@earendil-works/pi-ai/dist/models.js";
 import { SettingsManager } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/settings-manager.js";
 import { shouldCompact } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/compaction/compaction.js";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -23,7 +24,7 @@ function fixture(model = "qwen4-35b-a3b-abliterated") {
   } as unknown as ExtensionAPI);
   const emit = (name: string, data = {}) => events.get(name)?.(data, ctx);
   function call(toolName: string, args: unknown, options: { nested?: boolean; rejects?: boolean } = {}) {
-    const event = { toolName, toolCallId: String(++id), args, parentToolCallId: options.nested ? "parent" : undefined };
+    const event = { toolName, toolCallId: String(++id), args, input: args, parentToolCallId: options.nested ? "parent" : undefined };
     emit("tool_execution_start", event);
     return {
       preflight: options.rejects ? undefined : emit("tool_call", event),
@@ -105,6 +106,149 @@ describe("Qwen4 tool loop guard", () => {
       expect(run.call(tool, { code: code++ }).result([...content], isError)).toBeUndefined();
     }
     expect(run.aborts()).toBe(0);
+  });
+
+  test("stops three consecutive no-comments rejections on the same file even when args change", () => {
+    const run = fixture();
+    const deny = (path: string, comment: string) => [{ type: "text", text: `no-comments: ${path} adds a code comment (${comment}).` }];
+    expect(run.call("write", { path: "src/main.ts", content: "// one" }).result(deny("src/main.ts", "// one"), true)).toBeUndefined();
+    expect(run.call("write", { path: "src/main.ts", content: "// two" }).result(deny("src/main.ts", "// two"), true)).toBeUndefined();
+    const third = run.call("write", { path: "src/main.ts", content: "// three" });
+    expect(third.result(deny("src/main.ts", "// three"), true)).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining("three no-comments rejections on src/main.ts") }],
+    });
+    expect(run.aborts()).toBe(0);
+    third.end();
+    expect(run.aborts()).toBe(1);
+  });
+
+  test("blocks bash heredoc/redirection bypass on a no-comments denied file and on code files", () => {
+    const run = fixture();
+    const deny = [{ type: "text", text: "no-comments: src/main.ts adds a code comment (// bad)." }];
+    run.call("write", { path: "src/main.ts", content: "// bad" }).result(deny, true);
+    const bypass = run.call("bash", { command: "cat > src/main.ts << 'EOF'\nconst x = 1;\nEOF" });
+    expect(bypass.preflight).toMatchObject({ block: true, reason: expect.stringContaining("bash write bypass on src/main.ts") });
+    const genericHeredoc = run.call("bash", { command: "cat > src/other.ts << 'EOF'\nexport const a = 1;\nEOF" });
+    expect(genericHeredoc.preflight).toMatchObject({ block: true, reason: expect.stringContaining("heredoc write to a code file") });
+    const normalBash = run.call("bash", { command: "bun test" });
+    expect(normalBash.preflight).toBeUndefined();
+  });
+
+  test("stops three consecutive output-token-limit truncations and resets on normal results", () => {
+    const run = fixture();
+    const truncated = [{ type: "text", text: 'Tool call "write" was not executed: the response hit the output token limit, so its arguments may be truncated.' }];
+    expect(run.call("write", { path: "a.ts", content: "1" }).result(truncated, true)).toBeUndefined();
+    expect(run.call("write", { path: "a.ts", content: "2" }).result(truncated, true)).toBeUndefined();
+    expect(run.call("read", { path: "a.ts" }).result([{ type: "text", text: "ok" }], false)).toBeUndefined();
+    expect(run.call("write", { path: "a.ts", content: "3" }).result(truncated, true)).toBeUndefined();
+    expect(run.call("write", { path: "a.ts", content: "4" }).result(truncated, true)).toBeUndefined();
+    const third = run.call("write", { path: "a.ts", content: "5" });
+    expect(third.result(truncated, true)).toMatchObject({
+      isError: true,
+      content: [{ type: "text", text: expect.stringContaining("three output-token-limit truncations") }],
+    });
+    third.end();
+    expect(run.aborts()).toBe(1);
+  });
+
+  test("forces thinking off during Qwen4 compaction and leaves other models alone", async () => {
+    const events = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    register({
+      on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => events.set(name, handler),
+      appendEntry: () => {},
+    } as unknown as ExtensionAPI);
+    const handler = events.get("session_before_compact");
+    expect(handler).toBeDefined();
+
+    const nonQwen = await handler!({}, { model: { provider: "zai", id: "glm-5.4" } });
+    expect(nonQwen).toBeUndefined();
+
+    const captured: Record<string, unknown>[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        captured.push(await req.json() as Record<string, unknown>);
+        const chunk = {
+          choices: [{ index: 0, delta: { content: "## Goal\nCompacted cleanly." }, finish_reason: "stop" }],
+        };
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      },
+    });
+    const planDir = await mkdtemp(join(tmpdir(), "qwen4-compact-plan-"));
+    try {
+      await writeFile(join(planDir, "PLAN.md"), [
+        "# DeployDeck",
+        "- Status: READY",
+        "- Branch: main",
+        "## Steps",
+        "### Slice 1 — Schema (status: done)",
+        "### Slice 2 — Store (status: pending)",
+        "## Checks",
+        "| AC-1 | POST /api/flags | 201 | pending |",
+        "## Review",
+        "Run `~/.pi/scripts/run-reviewer --author-family qwen --axis logic --diff-base HEAD~3`",
+      ].join("\n"));
+      const qwenModel = {
+        id: MODEL,
+        name: "Qwen4 fixture",
+        api: "openai-completions",
+        provider: "basalt-local",
+        baseUrl: `http://127.0.0.1:${server.port}/v1`,
+        reasoning: true,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 262144,
+        maxTokens: 32768,
+        samplingParams: { temperature: 1.0, top_p: 0.95, top_k: 20, presence_penalty: 0.6, penalty_last_n: 256 },
+        samplingParamsByThinkingLevel: {
+          off: { temperature: 0.7, top_p: 0.8, presence_penalty: 0.2 },
+          high: { reasoning_budget_tokens: 4096 },
+        },
+        compat: {
+          supportsReasoningEffort: true,
+          thinkingFormat: "chat-template",
+          chatTemplateKwargs: {
+            enable_thinking: { $var: "thinking.enabled" },
+            reasoning_effort: { $var: "thinking.effort", omitWhenOff: true },
+          },
+        },
+        thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", xhigh: "xhigh", max: null },
+      };
+      const result = await handler!({
+        preparation: {
+          firstKeptEntryId: "entry-keep-1",
+          messagesToSummarize: [{ role: "user", content: [{ type: "text", text: "Fix bug" }], timestamp: 1 }],
+          turnPrefixMessages: [],
+          isSplitTurn: false,
+          tokensBefore: 100000,
+          fileOps: { read: new Set<string>(), written: new Set<string>(), edited: new Set<string>() },
+          settings: { enabled: true, reserveTokens: 163840, keepRecentTokens: 20000 },
+        },
+        signal: new AbortController().signal,
+      }, {
+        cwd: planDir,
+        model: qwenModel,
+        modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "test-key" }) },
+      }) as { compaction?: { summary: string; firstKeptEntryId: string; tokensBefore: number } };
+
+      expect(captured).toHaveLength(1);
+      expect(captured[0]?.chat_template_kwargs).toEqual({ enable_thinking: false });
+      expect(captured[0]?.presence_penalty).toBe(0.2);
+      expect(captured[0]?.reasoning_budget_tokens).toBeUndefined();
+      expect(result?.compaction?.summary).toContain("Compacted cleanly.");
+      expect(result?.compaction?.summary).toContain("## Authoritative PLAN.md State (preserved verbatim)");
+      expect(result?.compaction?.summary).toContain("### Slice 2 — Store (status: pending)");
+      expect(result?.compaction?.summary).toContain("~/.pi/scripts/run-reviewer --author-family qwen --axis logic");
+      expect(result?.compaction?.firstKeptEntryId).toBe("entry-keep-1");
+      expect(result?.compaction?.tokensBefore).toBe(100000);
+    } finally {
+      server.stop(true);
+      await rm(planDir, { recursive: true, force: true });
+    }
   });
 
   test("leaves other models alone and clears state on session and model changes", () => {
@@ -274,13 +418,22 @@ test("Pi keeps no-comments active inside Code Mode", async () => {
   expect(result.trace).toContain("no-comments: denied.ts adds");
 }, 15000);
 
-test("Pi applies the exact Qwen4 compaction threshold and preserves the GLM fallback", async () => {
+test("Pi applies the exact Qwen4 64K compaction threshold, clamps thinking to low, and preserves the GLM fallback", async () => {
   const settings = SettingsManager.inMemory(
     await Bun.file(new URL("../../agent/settings.json", import.meta.url)).json(),
   );
+  const models = await Bun.file(new URL("../../models.json", import.meta.url)).json() as {
+    providers: { "basalt-local": { models: Array<{ id: string; reasoning: boolean; thinkingLevelMap: Record<string, string | null> }> } };
+  };
+  const qwenModel = models.providers["basalt-local"].models.find((m) => m.id === MODEL)!;
+  expect(clampThinkingLevel(qwenModel as never, "off")).toBe("off");
+  expect(clampThinkingLevel(qwenModel as never, "low")).toBe("low");
+  expect(clampThinkingLevel(qwenModel as never, "high")).toBe("low");
+  expect(clampThinkingLevel(qwenModel as never, "xhigh")).toBe("low");
+
   const qwen = settings.getCompactionSettings({ provider: "basalt-local", id: MODEL });
   const glm = settings.getCompactionSettings({ provider: "zai", id: "glm-5.4" });
-  expect(shouldCompact(98304, 262144, qwen)).toBe(false);
-  expect(shouldCompact(98305, 262144, qwen)).toBe(true);
+  expect(shouldCompact(65536, 262144, qwen)).toBe(false);
+  expect(shouldCompact(65537, 262144, qwen)).toBe(true);
   expect(glm.reserveTokens).toBe(16384);
 });

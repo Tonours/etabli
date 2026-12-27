@@ -142,6 +142,12 @@ assert_contains "$ROOT_DIR/workflow/spec.md" 'three identical red checks without
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'standard and small skip it'
 for template in PLAN_TEMPLATE.md PLAN_TEMPLATE_FULL.md; do
   assert_contains "$ROOT_DIR/$template" 'Author families:'
+  assert_contains "$ROOT_DIR/$template" 'Check (happy + failure/edge):'
 done
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" '## Slice design (small-model & context-safe)'
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" 'Interface-first sequencing:'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" '## Execution discipline (slice loop & anti-stall)'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Anti-reward-hacking:'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Fail-fast recovery ladder:'
 
 printf 'workflow contract coverage smoke test: ok\n'
