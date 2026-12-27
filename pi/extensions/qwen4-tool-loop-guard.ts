@@ -8,6 +8,8 @@ const NO_COMMENTS_RE = /^no-comments: (\S+) adds\b/;
 const TOKEN_LIMIT_RE = /hit the output token limit/i;
 const SHELL_HEREDOC_CODE_RE = /(?:cat\s+[^|\n]*>|tee\s+)[^\n]*\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|css|html)\b[^\n]*<<|<<\s*['"]?[A-Za-z_]\w*['"]?[^\n]*>\s*[^\s;&|]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rs|css|html)\b/;
 const SHELL_WRITE_OP_RE = /(?:>>?|\btee\b|<<|writeFileSync|Bun\.write|fs\.write)/;
+const SHELL_BG_OP_RE = /(?:^|[^&>|])&(?![&>])/;
+const SHELL_STDIO_CLOSED_RE = /(?:>\/dev\/null\s+2>&1|&>\/dev\/null|2>&1\s*>\/dev\/null|>\s*\S+\s+2>&1)/;
 
 const MAX_PLAN_SNAPSHOT_CHARS = 1800;
 
@@ -177,6 +179,12 @@ export default function qwen4ToolLoopGuard(pi: ExtensionAPI): void {
         return {
           block: true,
           reason: "Qwen4 loop guard blocked shell heredoc write to a code file. Use targeted edit/write tools without inline comments instead.",
+        };
+      }
+      if (SHELL_BG_OP_RE.test(command) && !SHELL_STDIO_CLOSED_RE.test(command)) {
+        return {
+          block: true,
+          reason: "Qwen4 loop guard blocked backgrounded bash command (`&`) without redirected stdio (`>/dev/null 2>&1`), which hangs the bash tool until timeout. Redirect stdio and kill the PID in a trap, or spawn/stop the server inside a test script.",
         };
       }
     }

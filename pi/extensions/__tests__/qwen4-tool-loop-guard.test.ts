@@ -133,6 +133,12 @@ describe("Qwen4 tool loop guard", () => {
     expect(genericHeredoc.preflight).toMatchObject({ block: true, reason: expect.stringContaining("heredoc write to a code file") });
     const normalBash = run.call("bash", { command: "bun test" });
     expect(normalBash.preflight).toBeUndefined();
+    const chainedBash = run.call("bash", { command: "bun run typecheck && bun test" });
+    expect(chainedBash.preflight).toBeUndefined();
+    const leakyBg = run.call("bash", { command: "bun run src/server.ts --port 4567 & sleep 1; curl http://127.0.0.1:4567" });
+    expect(leakyBg.preflight).toMatchObject({ block: true, reason: expect.stringContaining("backgrounded bash command") });
+    const cleanBg = run.call("bash", { command: "bun run src/server.ts >/dev/null 2>&1 & PID=$!; trap 'kill $PID 2>/dev/null' EXIT; sleep 1" });
+    expect(cleanBg.preflight).toBeUndefined();
   });
 
   test("stops three consecutive output-token-limit truncations and resets on normal results", () => {

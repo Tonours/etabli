@@ -37,21 +37,24 @@ Runs the Frontier + Local Qwen4 hybrid workflow with zero manual model switching
 
 Options:
   --from-plan                 Start/resume at Phase 3 using an existing READY PLAN.md
+  --base-sha SHA              Base git SHA for cumulative review diff (default: HEAD at start)
   --task-file FILE            Read task prompt from FILE
   --planner RUNNER:MODEL      Frontier planner (default: claude:opus)
   --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
   --implementer MODEL         Local Pi model (default: basalt-local/qwen4-35b-a3b-abliterated)
+  --escalate RUNNER:MODEL     Frontier fallback for a single stuck slice (default: claude:sonnet, "none" to disable)
   --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus)
-  --code-reviewer R:M         Cross-family code reviewer (default: claude:opus, fallback pi:zai/glm-5.4)
+  --code-reviewer R:M         Cross-family code reviewer (default: claude:sonnet, fallback pi:zai/glm-5.4)
   --effort LEVEL              Frontier reasoning effort (default: medium)
   --visual-dir DIR            Directory to scan for screenshots (default: auto-detect)
   --skip-visual               Skip the automated frontier visual verification gate
   --threat                    Force Threat review axis in addition to Logic
   --skip-threat               Never run Threat review axis
+  --no-archive                Keep root PLAN.md instead of auto-archiving on pass
   --max-visual-fixes N        Max Qwen4 visual fix rounds on BLOCK (default: 1)
   --max-review-fixes N        Max Qwen4 code-review fix rounds on BLOCK (default: 1)
-  --qwen-timeout SEC          Timeout per Qwen4 pass in seconds (default: 900)
-  --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 600)
+  --qwen-timeout SEC          Timeout per Qwen4 pass in seconds (default: 360)
+  --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 480)
   --log-dir DIR               Directory to store traces, reports and summary.json
   --dry-run                   Print planned pipeline and exit 0 without running models
   -h, --help                  Show this help
@@ -146,6 +149,49 @@ function findScreenshots(cwd, explicitDir) {
 	};
 	for (const root of scanDirs) walk(root, 0);
 	return [...new Set(results)].slice(0, 12);
+}
+
+function isVisualProject(cwd) {
+	if (existsSync(join(cwd, "public")) || existsSync(join(cwd, "index.html"))) return true;
+	try {
+		const pkg = readFileSync(join(cwd, "package.json"), "utf8");
+		return /"three"|"vite"|"react"|"svelte"|"vue"|"astro"/.test(pkg);
+	} catch {
+		return false;
+	}
+}
+
+function archivePlan(cwd, summary) {
+	const planPath = join(cwd, "PLAN.md");
+	if (!existsSync(planPath)) return null;
+	const planText = readFileSync(planPath, "utf8");
+	const title = planText.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? "hybrid-run";
+	const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "hybrid-run";
+	const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+	const archiveDir = join(cwd, "docs/plan");
+	mkdirSync(archiveDir, { recursive: true });
+	const archiveRel = `docs/plan/${date}-${slug}.md`;
+	const archivePath = join(cwd, archiveRel);
+	const { slices } = parsePlanSlices(planText);
+	const body = [
+		`# ${title}`,
+		"",
+		`- Archived: ${new Date().toISOString().slice(0, 10)}`,
+		`- Base SHA: ${summary.base_sha}`,
+		`- Head SHA: ${summary.head_sha}`,
+		`- Verdicts: visual=${summary.visual_verdict} | logic=${summary.logic_verdict} | threat=${summary.threat_verdict}`,
+		`- Hybrid actual cost: $${summary.costs.hybrid_actual_usd.toFixed(4)} (saved $${summary.costs.savings_vs_opus_usd.toFixed(4)} / ${summary.costs.savings_vs_opus_pct}% vs 100% Opus)`,
+		"",
+		"## Completed slices",
+		...slices.map((s) => `- ${s.title}`),
+		"",
+	].join("\n");
+	writeFileSync(archivePath, body);
+	execFileSync("rm", ["-f", planPath]);
+	git("add", archiveRel);
+	if (git("ls-files", "PLAN.md")) git("rm", "-f", "PLAN.md");
+	git("commit", "-m", `docs(plan): archive ${slug}`);
+	return archiveRel;
 }
 
 function parsePlanSlices(planText) {
@@ -301,9 +347,9 @@ async function runFrontierWritePhase(name, route, effort, prompt, timeoutSec, lo
 			"-p",
 			"--no-session-persistence",
 			"--permission-mode",
-			"acceptEdits",
+			"bypassPermissions",
 			"--allowedTools",
-			"Read,Write,Edit,Glob,Grep",
+			name.startsWith("01-") || name.startsWith("02-") ? "Read,Write,Edit,Glob,Grep" : "Read,Write,Edit,Glob,Grep,Bash",
 			"--disable-slash-commands",
 			"--strict-mcp-config",
 			"--no-chrome",
@@ -455,17 +501,19 @@ function parseCli(argv) {
 			planner: { type: "string", default: "claude:opus" },
 			adversary: { type: "string" },
 			implementer: { type: "string", default: "basalt-local/qwen4-35b-a3b-abliterated" },
+			escalate: { type: "string", default: "claude:sonnet" },
 			"visual-reviewer": { type: "string", default: "claude:opus" },
-			"code-reviewer": { type: "string", default: "claude:opus" },
+			"code-reviewer": { type: "string", default: "claude:sonnet" },
 			effort: { type: "string", default: "medium" },
 			"visual-dir": { type: "string" },
 			"skip-visual": { type: "boolean", default: false },
 			threat: { type: "boolean", default: false },
 			"skip-threat": { type: "boolean", default: false },
+			"no-archive": { type: "boolean", default: false },
 			"max-visual-fixes": { type: "string", default: "1" },
 			"max-review-fixes": { type: "string", default: "1" },
-			"qwen-timeout": { type: "string", default: "900" },
-			"frontier-timeout": { type: "string", default: "600" },
+			"qwen-timeout": { type: "string", default: "360" },
+			"frontier-timeout": { type: "string", default: "480" },
 			"log-dir": { type: "string" },
 			"dry-run": { type: "boolean", default: false },
 			help: { type: "boolean", short: "h", default: false },
@@ -490,6 +538,7 @@ async function main() {
 	const cwd = process.cwd();
 	const planner = parseRoute(opts.planner, "--planner");
 	const adversary = opts.adversary ? parseRoute(opts.adversary, "--adversary") : defaultAdversaryFor(planner);
+	const escalate = opts.escalate.toLowerCase() === "none" ? null : parseRoute(opts.escalate, "--escalate");
 	const visualReviewer = parseRoute(opts["visual-reviewer"], "--visual-reviewer");
 	const codeReviewer = parseRoute(opts["code-reviewer"], "--code-reviewer");
 	const task = opts["task-file"] ? readFileSync(opts["task-file"], "utf8").trim() : positionals.join(" ").trim();
@@ -507,11 +556,13 @@ async function main() {
 		planner,
 		adversary,
 		implementer: opts.implementer,
+		escalate,
 		visualReviewer,
 		codeReviewer,
 		effort: opts.effort,
 		visualDir: opts["visual-dir"] ?? null,
 		skipVisual: opts["skip-visual"],
+		archive: !opts["no-archive"],
 		maxVisualFixes: Number(opts["max-visual-fixes"]),
 		maxReviewFixes: Number(opts["max-review-fixes"]),
 		qwenTimeout: Number(opts["qwen-timeout"]),
@@ -577,12 +628,14 @@ async function main() {
 			const slice = liveSlices[idx];
 			if (!slice || slice.done) continue;
 
+			let sliceDone = false;
 			for (let attempt = 0; attempt <= maxRetriesPerSlice; attempt++) {
 				const slicePrompt = [
 					`Execute ONLY this single slice from PLAN.md (slice ${idx + 1}/${liveSlices.length}${attempt > 0 ? `, retry ${attempt}` : ""}).`,
 					"Rules:",
 					"- Implement ONLY the files declared in this slice. Do NOT start later slices and do NOT delete PLAN.md.",
 					"- Never add inline comments (`no-comments` guard active) and never use bash heredocs to write code files.",
+					"- Never background a server with bare `&` in bash (it hangs); spawn and close servers inside test scripts with `try/finally`.",
 					"- Run the slice's exact check command until green; NEVER weaken numeric thresholds or skip red checks.",
 					"- For E2E/browser slices, keep generated PNG screenshots on disk in `screenshots/` for the automated Frontier Visual Gate.",
 					"- Once green, update this slice's status from `pending` to `done` in PLAN.md (and fill `Last run` if present), commit cleanly (excluding `node_modules/` and `dist/`), then stop.",
@@ -597,10 +650,28 @@ async function main() {
 
 				const afterPlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
 				const afterSlice = parsePlanSlices(afterPlan).slices[idx];
-				if (afterSlice?.done) break;
+				if (afterSlice?.done) {
+					sliceDone = true;
+					break;
+				}
 				if (attempt < maxRetriesPerSlice) {
 					log(`  slice ${idx + 1} still pending after pass; retrying once with a fresh Qwen4 context`);
 				}
+			}
+			if (!sliceDone && config.escalate) {
+				log(`  slice ${idx + 1} remained pending after Qwen4 retry; escalating this slice only to ${config.escalate.runner}/${config.escalate.model}`);
+				const escPrompt = [
+					`Qwen4 got stuck on slice ${idx + 1}/${liveSlices.length} of PLAN.md. Finish ONLY this single slice cleanly.`,
+					"Rules:",
+					"- Inspect current files/git diff, fix the remaining issue in this slice, run its exact check command until green (never weaken assertions).",
+					"- Mark this slice `done` in PLAN.md, commit cleanly (excluding node_modules/ and dist/), and stop. Do NOT start later slices or delete PLAN.md.",
+					...(sharedContext ? ["", "## Plan Context", sharedContext] : []),
+					"",
+					"## Active Slice",
+					slice.body,
+				].join("\n");
+				const pEsc = await runFrontierWritePhase(`03e-escalate-s${String(idx + 1).padStart(2, "0")}`, config.escalate, opts.effort, escPrompt, config.frontierTimeout, logDir, cwd);
+				phases.push(pEsc);
 			}
 		}
 	} else {
@@ -618,45 +689,64 @@ async function main() {
 		phases.push(p3);
 	}
 
-	// Phase 4: Automated Frontier Visual Verification Gate (when screenshots exist)
+	// Phase 4: Automated Frontier Visual Verification Gate (mandatory for UI/3D repos)
 	let visualVerdict = "SKIPPED";
-	if (!config.skipVisual) {
+	const visualExpected = isVisualProject(cwd);
+	async function runVisualGatePass(tag) {
 		let shots = findScreenshots(cwd, config.visualDir);
-		if (shots.length > 0) {
-			log(`Found ${shots.length} screenshot(s) for Frontier Visual Gate: ${shots.map((s) => s.replace(`${cwd}/`, "")).join(", ")}`);
-			for (let round = 0; round <= config.maxVisualFixes; round++) {
-				const vr = await runReviewerPhase(
-					`04-visual-r${round + 1}`,
-					"visual",
-					visualReviewer,
-					opts.effort,
-					["--images", shots.join(","), "--intent", task || "Verify rendered UI/3D screenshots against PLAN.md"],
-					config.frontierTimeout,
-					logDir,
-					cwd,
-				);
-				phases.push(vr);
-				visualVerdict = vr.verdict;
-				if (vr.verdict !== "BLOCK" || round === config.maxVisualFixes) break;
-
-				const fixPrompt = [
-					"The Frontier Visual Verification Gate returned BLOCK on the rendered screenshots.",
-					"Fix EVERY `high` (and straightforward `medium`) visual defect below at its exact source root cause, re-run the project's typecheck/tests/E2E screenshot generator so fresh PNGs overwrite `screenshots/`, verify all tests pass without weakening any thresholds, and commit the fix.",
-					"Do NOT add inline comments and do NOT delete PLAN.md.",
-					"",
-					"## Visual Gate Report",
-					vr.report,
-				].join("\n");
-				const vf = await runQwenPhase(`04b-qwen4-visual-fix-r${round + 1}`, config.implementer, fixPrompt, config.qwenTimeout, logDir, cwd);
-				phases.push(vf);
-				shots = findScreenshots(cwd, config.visualDir);
+		if (shots.length === 0 && visualExpected) {
+			log("Visual project has no screenshots yet; running `bun test` once to generate captures...");
+			await spawnCaptured("bun", ["test"], { timeoutSec: 120, cwd });
+			shots = findScreenshots(cwd, config.visualDir);
+		}
+		if (shots.length === 0) {
+			if (visualExpected) {
+				log("ERROR: UI/3D project produced zero screenshots for Frontier Visual Gate.");
+				return { verdict: "MISSING_SCREENSHOTS", report: "", shots: [] };
 			}
-		} else {
 			log("No PNG/JPG/WEBP screenshots found; skipping Frontier Visual Gate.");
+			return { verdict: "SKIPPED", report: "", shots: [] };
+		}
+		log(`Found ${shots.length} screenshot(s) for Frontier Visual Gate (${tag}): ${shots.map((s) => s.replace(`${cwd}/`, "")).join(", ")}`);
+		const vr = await runReviewerPhase(
+			tag,
+			"visual",
+			visualReviewer,
+			opts.effort,
+			["--images", shots.join(","), "--intent", task || "Verify rendered UI/3D screenshots against PLAN.md"],
+			config.frontierTimeout,
+			logDir,
+			cwd,
+		);
+		phases.push(vr);
+		return { verdict: vr.verdict, report: vr.report, shots };
+	}
+
+	if (!config.skipVisual) {
+		for (let round = 0; round <= config.maxVisualFixes; round++) {
+			const vr = await runVisualGatePass(`04-visual-r${round + 1}`);
+			visualVerdict = vr.verdict;
+			if (vr.verdict !== "BLOCK" || round === config.maxVisualFixes) break;
+
+			const fixPrompt = [
+				"The Frontier Visual Verification Gate returned BLOCK on the rendered screenshots.",
+				"Fix EVERY `high` (and straightforward `medium`) visual defect below at its exact source root cause, rebuild (`bun run build`), re-run tests/E2E so FRESH PNGs overwrite `screenshots/`, verify all tests pass without weakening any thresholds, and commit the fix.",
+				"Do NOT add inline comments, do NOT background servers with bare `&`, and do NOT delete PLAN.md.",
+				"",
+				"## Visual Gate Report",
+				vr.report,
+			].join("\n");
+			const vf = await runQwenPhase(`04b-qwen4-visual-fix-r${round + 1}`, config.implementer, fixPrompt, config.qwenTimeout, logDir, cwd);
+			phases.push(vf);
+			if (vf.code !== 0 && config.escalate) {
+				log(`  Qwen4 visual fix did not finish cleanly (exit ${vf.code}); escalating visual fix to ${config.escalate.runner}/${config.escalate.model}`);
+				const escFix = await runFrontierWritePhase(`04c-escalate-visual-fix-r${round + 1}`, config.escalate, opts.effort, fixPrompt, config.frontierTimeout, logDir, cwd);
+				phases.push(escFix);
+			}
 		}
 	}
 
-	// Phase 5: Cross-Family Code Review (Logic + auto Threat) with automatic cross-family fallback
+	// Phase 5: Cross-Family Code Review (Logic + auto Threat in parallel) with fallback
 	let logicVerdict = "SKIPPED";
 	let threatVerdict = "SKIPPED";
 	const changedFiles = git("diff", "--name-only", baseSha).split("\n").filter(Boolean);
@@ -664,7 +754,7 @@ async function main() {
 	const fallbackReviewer =
 		codeReviewer.runner === "claude"
 			? { runner: "pi", model: "zai/glm-5.4" }
-			: { runner: "claude", model: "opus" };
+			: { runner: "claude", model: "sonnet" };
 
 	async function runReviewerWithFallback(name, axis, extraArgs) {
 		const primary = await runReviewerPhase(name, axis, codeReviewer, opts.effort, extraArgs, config.frontierTimeout, logDir, cwd);
@@ -681,7 +771,7 @@ async function main() {
 
 	if (changedFiles.length > 0) {
 		for (let round = 0; round <= config.maxReviewFixes; round++) {
-			const lr = await runReviewerWithFallback(`05-logic-r${round + 1}`, "logic", [
+			const logicPromise = runReviewerWithFallback(`05-logic-r${round + 1}`, "logic", [
 				"--author-family",
 				"qwen",
 				"--diff-base",
@@ -691,28 +781,28 @@ async function main() {
 				"--intent",
 				task || "Verify Qwen4 implementation against PLAN.md",
 			]);
-			logicVerdict = lr.verdict;
+			const threatPromise = runThreat
+				? runReviewerWithFallback(`05b-threat-r${round + 1}`, "threat", [
+						"--author-family",
+						"qwen",
+						"--diff-base",
+						baseSha,
+						"--intent",
+						task || "Threat review of Qwen4 API/server implementation",
+					])
+				: Promise.resolve(null);
 
-			let threatReport = "";
-			if (runThreat) {
-				const tr = await runReviewerWithFallback(`05b-threat-r${round + 1}`, "threat", [
-					"--author-family",
-					"qwen",
-					"--diff-base",
-					baseSha,
-					"--intent",
-					task || "Threat review of Qwen4 API/server implementation",
-				]);
-				threatVerdict = tr.verdict;
-				threatReport = tr.report;
-			}
+			const [lr, tr] = await Promise.all([logicPromise, threatPromise]);
+			logicVerdict = lr.verdict;
+			const threatReport = tr ? tr.report : "";
+			if (tr) threatVerdict = tr.verdict;
 
 			const blocked = lr.verdict === "BLOCK" || threatVerdict === "BLOCK";
 			if (!blocked || round === config.maxReviewFixes) break;
 
 			const reviewFixPrompt = [
 				"The Cross-Family Code Review returned BLOCK. Fix every `high` finding, add a regression test for each fix, re-run all tests + typecheck + build (and refresh screenshots if UI/3D changed), and commit cleanly.",
-				"Do NOT add inline comments.",
+				"Do NOT add inline comments and do NOT background servers with bare `&`.",
 				"",
 				"## Logic Review",
 				lr.report,
@@ -720,31 +810,52 @@ async function main() {
 			].join("\n");
 			const rf = await runQwenPhase(`05c-qwen4-review-fix-r${round + 1}`, config.implementer, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
 			phases.push(rf);
+			if (rf.code !== 0 && config.escalate) {
+				log(`  Qwen4 review fix did not finish cleanly (exit ${rf.code}); escalating review fix to ${config.escalate.runner}/${config.escalate.model}`);
+				const escRf = await runFrontierWritePhase(`05d-escalate-review-fix-r${round + 1}`, config.escalate, opts.effort, reviewFixPrompt, config.frontierTimeout, logDir, cwd);
+				phases.push(escRf);
+			}
+			// If visual was previously BLOCK and review-fix refreshed the UI/screenshots, re-check Visual Gate once!
+			if (!config.skipVisual && visualVerdict === "BLOCK") {
+				const reVis = await runVisualGatePass(`04-visual-post-review-r${round + 1}`);
+				visualVerdict = reVis.verdict;
+			}
 		}
 	}
 
 	const costs = summarizeCosts(phases);
+	const okVerdict = (v) => v === "GO" || v === "GO WITH NOTES" || v === "SKIPPED";
+	const pendingSlices = existsSync(join(cwd, "PLAN.md"))
+		? parsePlanSlices(readFileSync(join(cwd, "PLAN.md"), "utf8")).slices.filter((s) => !s.done).length
+		: 0;
+	const finalOk = okVerdict(visualVerdict) && okVerdict(logicVerdict) && okVerdict(threatVerdict) && pendingSlices === 0;
+
 	const summary = {
 		base_sha: baseSha,
 		head_sha: git("rev-parse", "HEAD"),
+		pending_slices: pendingSlices,
 		visual_verdict: visualVerdict,
 		logic_verdict: logicVerdict,
 		threat_verdict: threatVerdict,
+		archived_plan: null,
 		costs,
 		phases: phases.map(({ report: _r, stderr: _s, ...rest }) => rest),
 	};
+	if (finalOk && config.archive) {
+		summary.archived_plan = archivePlan(cwd, summary);
+		summary.head_sha = git("rev-parse", "HEAD");
+	}
 	const summaryPath = join(logDir, "summary.json");
 	writeFileSync(summaryPath, JSON.stringify(summary, null, 2));
 
 	log("=== Hybrid Run Summary ===");
-	log(`Verdicts: visual=${visualVerdict} | logic=${logicVerdict} | threat=${threatVerdict}`);
+	log(`Verdicts: visual=${visualVerdict} | logic=${logicVerdict} | threat=${threatVerdict} | pending_slices=${pendingSlices}`);
+	if (summary.archived_plan) log(`Archived plan: ${summary.archived_plan}`);
 	log(`Frontier actual cost:       $${costs.hybrid_actual_usd.toFixed(4)}`);
 	log(`If 100% Opus (counterfact): $${costs.counterfactual_full_opus_usd.toFixed(4)} -> saved $${costs.savings_vs_opus_usd.toFixed(4)} (${costs.savings_vs_opus_pct}%)`);
 	log(`If 100% Sonnet (counterf.): $${costs.counterfactual_full_sonnet_usd.toFixed(4)} -> saved $${costs.savings_vs_sonnet_usd.toFixed(4)} (${costs.savings_vs_sonnet_pct}%)`);
 	log(`Summary JSON: ${summaryPath}`);
 
-	const okVerdict = (v) => v === "GO" || v === "GO WITH NOTES" || v === "SKIPPED";
-	const finalOk = okVerdict(visualVerdict) && okVerdict(logicVerdict) && okVerdict(threatVerdict);
 	process.exit(finalOk ? 0 : 1);
 }
 
