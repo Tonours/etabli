@@ -382,7 +382,7 @@ const answered = (findings, questions = "None.", verdict = "Verdict: GO") => `\n
 test("--report-out tells a program what was reviewed, by whom, and what was found", (t) => {
 	const cases = [
 		["No findings.", "None.", "GO", [], []],
-		["severity: high  \nfile: `a.rs`  \nissue: It breaks.\n\nseverity: low\nfile: b.rs", "- **Potential low.** Maybe.\n- Something else.", "BLOCK", [["high", /It breaks\.$/], ["low", /b\.rs$/]], ["low", "high"]],
+		["severity: high  \nfile: `a.rs`  \nissue: It breaks.\n\nseverity: low\nfile: b.rs", "- **Potential low.** Maybe.\n- Something else.\n- A low limit loses writes. Potential severity: high.", "BLOCK", [["high", /It breaks\.$/], ["low", /b\.rs$/]], ["low", "high", "high"]],
 		["medium / `a.rs` / 3 / Wrong / Bad / Why / Fix\n\n**high** / b.rs / 4 / Worse", "None.", "GO WITH NOTES", [["medium", /Fix$/], ["high", /Worse$/]], []],
 	];
 	for (const [findings, questions, verdict, wanted, open] of cases) {
@@ -403,6 +403,15 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 	}
 });
 
+test("a clean Threat report keeps its paragraph on the attacker", (t) => {
+	const text = "Findings\n\nNo findings.\n\nThe protected asset is the queue. A caller controls its name.\n\n### Deciding inputs\n\n| a | b |\n\nVerdict: GO\nSTATUS: complete";
+	const place = reportSetup(t, "pi", { stdout: output.pi(text) });
+	assert.equal(place.run(...place.args({ axis: "threat" })).status, 0);
+	assert.deepEqual([place.report().status, place.report().findings], ["complete", []]);
+	assert.equal(place.run(...place.args()).status, 0);
+	assert.equal(place.report().status, "incomplete");
+});
+
 test("a report is incomplete unless the review ended, from the model asked, in a form that is read", async (t) => {
 	const cases = [
 		[{ stdout: output.pi(answered("No findings."), "glm-5.4-flash") }, 4, /was asked, zai\/glm-5\.4-flash answered/],
@@ -413,6 +422,8 @@ test("a report is incomplete unless the review ended, from the model asked, in a
 		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\n\nSeverity — High\nfile: b.rs")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\nissue: x\n\n2. Another one\nfile: b.rs\nissue: y")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("low / a.rs / 1 / x / y\n\ncritical / b.rs / 2 / x / y")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("No findings.\n\n### Additional findings\n\nseverity: high\nfile: b.rs")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("No findings.\n\nseverity: high\nfile: b.rs")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.\n\nExcept in b.rs, which loses data.")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.", "None.", "Verdict: GO\n\nVerdict: maybe")) }, 0, /does not end with a verdict/],
 		[{ stdout: output.pi(answered("No findings.", "None.", "")) }, 0, /does not end with a verdict/],
@@ -432,8 +443,8 @@ test("a report is incomplete unless the review ended, from the model asked, in a
 	writeFileSync(stopped.file, '{"status":"complete"}');
 	const launcher = stopped.spawn(...stopped.args());
 	const ended = new Promise((resolve) => launcher.on("exit", resolve));
-	while (launcher.exitCode === null && (!existsSync(join(stopped.cwd, "pid")) || !stopped.read("repo/pid"))) await sleep(20);
-	assert.equal(launcher.exitCode, null);
+	while (launcher.exitCode === null && launcher.signalCode === null && (!existsSync(join(stopped.cwd, "pid")) || !stopped.read("repo/pid"))) await sleep(20);
+	assert.deepEqual([launcher.exitCode, launcher.signalCode], [null, null]);
 	launcher.kill("SIGKILL");
 	await ended;
 	process.kill(Number(stopped.read("repo/pid")), "SIGKILL");
@@ -453,6 +464,9 @@ test("--report-out refuses a review that no commit or author pins", (t) => {
 	mkdirSync(join(place.cwd, "sub"));
 	const below = spawnSync(process.execPath, [SCRIPT, ...place.args()], { cwd: join(place.cwd, "sub"), encoding: "utf8" });
 	assert.match(below.stderr, /from the top of the repository/);
+	assert.match(place.run(...place.args({ "usage-out": place.file })).stderr, /need two files/);
+	spawnSync("mkfifo", [join(place.dir, "pipe")]);
+	assert.match(place.run(...place.args({ "report-out": join(place.dir, "pipe") })).stderr, /not a regular file/);
 	writeFileSync(join(place.cwd, "app.ts"), "export const v = 3;\n");
 	assert.match(place.run(...place.args()).stderr, /commit the change first/);
 	assert.match(place.run(...place.args({ "report-out": join(place.dir, "absent/report.json") })).stderr, /^REVIEWER_UNAVAILABLE: --report-out cannot be written/m);
