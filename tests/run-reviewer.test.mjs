@@ -37,6 +37,7 @@ function setup(t, runner, { stdout = output[runner](REPORT), script = "exit 0", 
 		dir,
 		read: (name) => readFileSync(join(dir, name), "utf8"),
 		spawn: (...args) => spawn(process.execPath, [SCRIPT, ...args], { cwd: join(dir, "repo"), env, stdio: ["ignore", "pipe", "pipe"] }),
+		env,
 		run: (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: join(dir, "repo"), env, encoding: "utf8", input: "text for nobody", maxBuffer: 10_000_000, timeout: 20_000, killSignal: "SIGKILL" }),
 		args: (...more) => ["--runner", runner, "--model", MODELS[runner], "--prompt-file", `${dir}/prompt.md`, ...more],
 	};
@@ -396,7 +397,7 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 			[report.schema_version, report.status, report.reason, report.runner, report.axis, report.requested_model, report.effective_model, report.reviewer_family, report.author_family],
 			[1, "complete", null, "pi", "logic", MODELS.pi, MODELS.pi, "zai", "anthropic"],
 		);
-		assert.deepEqual([report.base, report.head, report.not_reviewed, report.verdict], [place.base, place.head, ["bun.lock"], verdict]);
+		assert.deepEqual([report.base, report.head, report.not_reviewed, report.verdict], [place.base, place.head, ["bun.lock", "notes.md"], verdict]);
 		assert.deepEqual(report.findings.map(({ severity }) => severity), wanted.map(([severity]) => severity));
 		wanted.forEach(([, text], index) => assert.match(report.findings[index].text, text));
 		assert.deepEqual(report.open_questions.map(({ severity }) => severity), open);
@@ -421,6 +422,7 @@ test("a report is incomplete unless the review ended, from the model asked, in a
 		[{ script: "exit 1", stdout: "" }, 2, /^REVIEWER_UNAVAILABLE/],
 		[{ stdout: output.pi(answered("The code looks wrong in a.rs.")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\n\nSeverity — High\nfile: b.rs")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\nissue: x\nhigh severity: b.rs loses data")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\nissue: x\n\n2. Another one\nfile: b.rs\nissue: y")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("low / a.rs / 1 / x / y\n\ncritical / b.rs / 2 / x / y")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.\n\n### Additional findings\n\nseverity: high\nfile: b.rs")) }, 0, /findings are in a form/],
@@ -462,6 +464,14 @@ test("--report-out refuses a review that no commit or author pins", (t) => {
 	writeFileSync(place.file, '{"status":"complete"}');
 	assert.equal(place.run(...place.args(), "--packet=x").status, 2);
 	assert.equal(place.report().status, "incomplete", "a call that cannot be parsed leaves no earlier report");
+	for (const nameless of [["--report-out="], ["--report-out"]]) {
+		const result = place.run(...place.args({ "report-out": undefined }), ...nameless);
+		assert.deepEqual([result.status, result.stdout], [2, ""], nameless[0]);
+	}
+	const closed = reportSetup(t, "pi", { stdout: output.pi(answered(`No findings.\n`, "x".repeat(2_000_000))) });
+	const early = spawnSync("bash", ["-c", 'set -o pipefail; "$@" | head -c 0', "_", process.execPath, SCRIPT, ...closed.args()], { cwd: closed.cwd, env: closed.env, encoding: "utf8" });
+	assert.match(early.stderr, /REVIEWER_UNAVAILABLE: .*EPIPE/);
+	assert.equal(closed.report().status, "incomplete", "an answer nobody could read is no success");
 	mkdirSync(join(place.cwd, "sub"));
 	const below = spawnSync(process.execPath, [SCRIPT, ...place.args()], { cwd: join(place.cwd, "sub"), encoding: "utf8" });
 	assert.match(below.stderr, /from the top of the repository/);

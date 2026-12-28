@@ -125,7 +125,7 @@ The single review of a standard run (`workflow/skills/implementation-loop.md`
 | Rule | Exact requirement |
 | --- | --- |
 | Children | **1 Logic child ONLY** (plus Threat if 5b fires). **`spec: parent` means do Spec in your own turn — NEVER spawn a Spec child or bare `pi -p`.** |
-| Command | `scripts/run-reviewer --author-family <author_family> --axis logic --intent "<1-line intent>" --standards yes --diff-base <base-sha> --runner <codex\|claude\|pi> --model <non-author-model>` (auto-inlines the hunter template and excludes lockfiles/`dist/`). On a Fleet order, commit first and add `--report-out <file>`. |
+| Command | `scripts/run-reviewer --author-family <author_family> --axis logic --intent "<1-line intent>" --standards yes --diff-base <base-sha> --runner <codex\|claude\|pi> --model <non-author-model>` (auto-inlines the hunter template and excludes lockfiles/`dist/`). A program that must check the review commits first and adds `--report-out <file>`, once with `--axis logic` and, when 5b fires, once with `--axis threat`: a hunter brief (`--prompt-file`, `--patch`) gives no report. |
 | `qwen` author routes | Try cross-family first (`--runner pi --model zai/glm-5.4`, or `--runner claude --model opus`, or `--runner codex --model gpt-6.2-sol`). **NEVER** pass `basalt-local/*` unless every cross-family route returned exit 2/3 and you add `--same-family-fallback`. |
 | Visual gate (UI/3D) | Whenever a UI or 3D run saves PNG/JPG/WEBP screenshots, verify them with a **frontier vision model** via `scripts/run-reviewer --axis visual --images screenshots/ --runner claude --model opus` (or `codex`/`glm-5.4`; local Qwen is refused). |
 

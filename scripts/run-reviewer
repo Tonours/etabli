@@ -158,7 +158,7 @@ function writeReport(change) {
 
 function stop(code, message) {
 	process.stderr.write(`${message}\n`);
-	writeReport({ reason: message });
+	writeReport({ status: "incomplete", reason: message });
 	process.exit(code);
 }
 const unavailable = (reason) => stop(2, `REVIEWER_UNAVAILABLE: ${reason}`);
@@ -268,10 +268,11 @@ function pinCommits(baseSha) {
 		if (git("status", "--porcelain", "--untracked-files=no").trim()) return unavailable("--report-out reviews commits: commit the change first");
 		const names = (...paths) => git("diff", "--name-only", "-z", baseSha, "--", ...paths).split("\0").filter(Boolean);
 		const reviewed = new Set(names(...REVIEWED));
+		const untracked = git("ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
 		return {
 			base: git("rev-parse", "--verify", `${baseSha}^{commit}`).trim(),
 			head: git("rev-parse", "HEAD").trim(),
-			not_reviewed: names(".").filter((name) => !reviewed.has(name)),
+			not_reviewed: [...names(".").filter((name) => !reviewed.has(name)), ...untracked],
 		};
 	} catch (error) {
 		return unavailable(`--report-out cannot read the commits: ${error.message}`);
@@ -281,7 +282,7 @@ function pinCommits(baseSha) {
 const SEVERITY_LINE = /^[\s>*_\-\d.]*(?:\**severity\**\s*[:/][\s*_`]*(high|medium|low)\b|(high|medium|low)[*_`]*\s*\/)/i;
 
 /** A line that starts a finding in another form, or a finding without a severity line this reads. */
-const OTHER_START = /^\W*(?:severity|critical|high|medium|low)\b(?!\s+\w)|^(?:[^/]*\s\/\s){3}/i;
+const OTHER_START = /^\W*(?:severity|critical|high|medium|low)\b(?!\s+(?!severity\b|priority\b|impact\b|risk\b)\w)|^(?:[^/]*\s\/\s){3}/i;
 
 /** Each finding is its severity line and what follows. `undefined` when a line may start a finding this does not read. */
 function readFindings(text, axis) {
@@ -355,7 +356,8 @@ function readOptions() {
 }
 
 const asked = parseArgs({ options: { "report-out": { type: "string" } }, strict: false }).values["report-out"];
-if (typeof asked === "string" && asked) {
+if (asked === "" || asked === true) unavailable("--report-out needs a file");
+if (asked) {
 	reportFile = asked;
 	report = { schema_version: 1, status: "incomplete", reason: "the review has not ended" };
 	writeReport();
