@@ -30,11 +30,20 @@ test("--dry-run resolves opposite-family adversary and defaults cleanly", () => 
 	assert.equal(out1.config.archive, true);
 	assert.equal(out1.config.effort, "medium");
 
-	const res2 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--planner", "codex:gpt-6.2-sol", "Build demo app"], { encoding: "utf8" });
+	const res2 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--planner", "codex:gpt-6.2-sol", "--implementer", "glimmer", "Build demo app"], { encoding: "utf8" });
 	assert.equal(res2.status, 0, res2.stderr);
 	const out2 = JSON.parse(res2.stdout);
 	assert.equal(out2.config.planner.runner, "codex");
 	assert.equal(out2.config.adversary.runner, "claude");
+	assert.equal(out2.config.implementer, "basalt-local/muse-glimmer-1.5");
+	assert.equal(out2.config.implementerFamily, "meta");
+
+	const res3 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--implementer", "nano", "--switch-local", "Build demo app"], { encoding: "utf8" });
+	assert.equal(res3.status, 0, res3.stderr);
+	const out3 = JSON.parse(res3.stdout);
+	assert.equal(out3.config.implementer, "basalt-nano/mistral-5-nano");
+	assert.equal(out3.config.implementerFamily, "mistral");
+	assert.equal(out3.config.switchLocal, "nano");
 });
 
 test("refuses missing task and --from-plan without PLAN.md", (t) => {

@@ -438,8 +438,12 @@ test("Pi applies the exact Qwen4 64K compaction threshold, clamps thinking to lo
   expect(clampThinkingLevel(qwenModel as never, "xhigh")).toBe("low");
 
   const qwen = settings.getCompactionSettings({ provider: "basalt-local", id: MODEL });
+  const glimmer = settings.getCompactionSettings({ provider: "basalt-local", id: "muse-glimmer-1.5" });
+  const nano = settings.getCompactionSettings({ provider: "basalt-nano", id: "mistral-5-nano" });
   const glm = settings.getCompactionSettings({ provider: "zai", id: "glm-5.4" });
   expect(shouldCompact(65536, 262144, qwen)).toBe(false);
   expect(shouldCompact(65537, 262144, qwen)).toBe(true);
+  expect(shouldCompact(65537, 262144, glimmer)).toBe(true);
+  expect(shouldCompact(65537, 262144, nano)).toBe(true);
   expect(glm.reserveTokens).toBe(16384);
 });

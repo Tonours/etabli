@@ -31,9 +31,24 @@ const PRICING_PER_M = {
 	qwen_local: { input: 0, cached: 0, cache_write: 0, output: 0 },
 };
 
+const LOCAL_ALIASES = {
+	qwen4: { model: "basalt-local/qwen4-35b-a3b-abliterated", family: "qwen", switchName: "qwen4" },
+	glimmer: { model: "basalt-local/muse-glimmer-1.5", family: "meta", switchName: "glimmer" },
+	nano: { model: "basalt-nano/mistral-5-nano", family: "mistral", switchName: "nano" },
+};
+
+function resolveImplementer(spec) {
+	const key = spec.trim().toLowerCase();
+	if (LOCAL_ALIASES[key]) return LOCAL_ALIASES[key];
+	if (/muse-glimmer/i.test(spec)) return { model: spec, family: "meta", switchName: "glimmer" };
+	if (/mistral-5-nano|basalt-nano/i.test(spec)) return { model: spec, family: "mistral", switchName: "nano" };
+	if (/qwen|basalt-local/i.test(spec)) return { model: spec, family: "qwen", switchName: "qwen4" };
+	return { model: spec, family: "qwen", switchName: null };
+}
+
 const USAGE = `Usage: run-hybrid [OPTIONS] ["<task description>"]
 
-Runs the Frontier + Local Qwen4 hybrid workflow with zero manual model switching.
+Runs the Frontier + Local GPU (Qwen4 / Glimmer / Nano) hybrid workflow with zero manual model switching.
 
 Options:
   --from-plan                 Start/resume at Phase 3 using an existing READY PLAN.md
@@ -41,7 +56,8 @@ Options:
   --task-file FILE            Read task prompt from FILE
   --planner RUNNER:MODEL      Frontier planner (default: claude:opus)
   --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
-  --implementer MODEL         Local Pi model (default: basalt-local/qwen4-35b-a3b-abliterated)
+  --implementer MODEL|ALIAS   Local Pi model or alias: qwen4|glimmer|nano (default: qwen4)
+  --switch-local              Auto-switch local GPU model via ~/basalt/basalt-mode before Phase 3
   --escalate RUNNER:MODEL     Frontier fallback for a single stuck slice (default: claude:sonnet, "none" to disable)
   --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus)
   --code-reviewer R:M         Cross-family code reviewer (default: claude:sonnet, fallback pi:zai/glm-5.4)
@@ -51,9 +67,9 @@ Options:
   --threat                    Force Threat review axis in addition to Logic
   --skip-threat               Never run Threat review axis
   --no-archive                Keep root PLAN.md instead of auto-archiving on pass
-  --max-visual-fixes N        Max Qwen4 visual fix rounds on BLOCK (default: 1)
-  --max-review-fixes N        Max Qwen4 code-review fix rounds on BLOCK (default: 1)
-  --qwen-timeout SEC          Timeout per Qwen4 pass in seconds (default: 360)
+  --max-visual-fixes N        Max local visual fix rounds on BLOCK (default: 1)
+  --max-review-fixes N        Max local code-review fix rounds on BLOCK (default: 1)
+  --qwen-timeout SEC          Timeout per local pass in seconds (default: 360)
   --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 480)
   --log-dir DIR               Directory to store traces, reports and summary.json
   --dry-run                   Print planned pipeline and exit 0 without running models
@@ -84,7 +100,7 @@ function defaultAdversaryFor(planner) {
 }
 
 function pricingBucket(runner, model) {
-	if (/basalt-local|qwen/i.test(model)) return PRICING_PER_M.qwen_local;
+	if (/basalt-(?:local|nano)|qwen|muse-glimmer|mistral-5-nano/i.test(model)) return PRICING_PER_M.qwen_local;
 	if (/opus/i.test(model)) return PRICING_PER_M.opus;
 	if (/sonnet/i.test(model)) return PRICING_PER_M.sonnet;
 	if (runner === "codex" || /gpt-|codex/i.test(model)) return PRICING_PER_M.codex;
@@ -335,7 +351,9 @@ function extractUsage(runner, stdout) {
 	);
 	const turns = replies.length;
 	const compactions = events.filter((e) => e.type === "compaction_end" || e.type === "auto_compaction_end").length;
-	return { effectiveModel: replies.at(-1)?.model ?? "qwen4", usage, turns, compactions };
+	const lastStop = replies.at(-1)?.stopReason ?? "unknown";
+	const hadError = lastStop === "error" || (turns <= 1 && usage.output_tokens === 0);
+	return { effectiveModel: replies.at(-1)?.model ?? "local", usage, turns, compactions, hadError, lastStop };
 }
 
 async function runFrontierWritePhase(name, route, effort, prompt, timeoutSec, logDir, cwd) {
@@ -393,17 +411,19 @@ async function runQwenPhase(name, model, prompt, timeoutSec, logDir, cwd) {
 	const args = ["--mode", "json", "-p", "--no-session", "--model", model, "--thinking", "low", prompt];
 	const res = await spawnCaptured("pi", args, { timeoutSec, cwd, logFile });
 	const parsed = extractUsage("pi", res.stdout);
-	log(`  done in ${(res.durationMs / 1000).toFixed(1)}s (exit ${res.code}, turns=${parsed.turns ?? 0}, compactions=${parsed.compactions ?? 0}, $0.00)`);
+	const effectiveCode = res.code === 0 && parsed.hadError ? 70 : res.code;
+	log(`  done in ${(res.durationMs / 1000).toFixed(1)}s (exit ${effectiveCode}, turns=${parsed.turns ?? 0}, compactions=${parsed.compactions ?? 0}, $0.00)`);
 	return {
 		name,
 		role: "local_qwen",
 		runner: "pi",
 		model,
 		effectiveModel: parsed.effectiveModel,
-		code: res.code,
+		code: effectiveCode,
 		durationMs: res.durationMs,
 		turns: parsed.turns ?? 0,
 		compactions: parsed.compactions ?? 0,
+		hadError: parsed.hadError ?? false,
 		usage: parsed.usage,
 		costUsd: 0,
 	};
@@ -500,7 +520,8 @@ function parseCli(argv) {
 			"task-file": { type: "string" },
 			planner: { type: "string", default: "claude:opus" },
 			adversary: { type: "string" },
-			implementer: { type: "string", default: "basalt-local/qwen4-35b-a3b-abliterated" },
+			implementer: { type: "string", default: "qwen4" },
+			"switch-local": { type: "boolean", default: false },
 			escalate: { type: "string", default: "claude:sonnet" },
 			"visual-reviewer": { type: "string", default: "claude:opus" },
 			"code-reviewer": { type: "string", default: "claude:sonnet" },
@@ -538,6 +559,7 @@ async function main() {
 	const cwd = process.cwd();
 	const planner = parseRoute(opts.planner, "--planner");
 	const adversary = opts.adversary ? parseRoute(opts.adversary, "--adversary") : defaultAdversaryFor(planner);
+	const implInfo = resolveImplementer(opts.implementer);
 	const escalate = opts.escalate.toLowerCase() === "none" ? null : parseRoute(opts.escalate, "--escalate");
 	const visualReviewer = parseRoute(opts["visual-reviewer"], "--visual-reviewer");
 	const codeReviewer = parseRoute(opts["code-reviewer"], "--code-reviewer");
@@ -555,7 +577,9 @@ async function main() {
 		fromPlan: opts["from-plan"],
 		planner,
 		adversary,
-		implementer: opts.implementer,
+		implementer: implInfo.model,
+		implementerFamily: implInfo.family,
+		switchLocal: opts["switch-local"] ? implInfo.switchName : null,
 		escalate,
 		visualReviewer,
 		codeReviewer,
@@ -617,7 +641,15 @@ async function main() {
 		log("Using existing READY PLAN.md (--from-plan)");
 	}
 
-	// Phase 3: Local Qwen4 /implement ($0) — fresh-context outer loop per pending slice
+	if (config.switchLocal) {
+		const switcher = join(homedir(), "basalt/basalt-mode");
+		if (existsSync(switcher)) {
+			log(`Switching local GPU model to ${config.switchLocal} via ${switcher}...`);
+			execFileSync(switcher, [config.switchLocal], { stdio: "inherit", timeout: 300_000 });
+		}
+	}
+
+	// Phase 3: Local GPU /implement ($0) — fresh-context outer loop per pending slice
 	const initialPlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
 	const { slices: initialSlices } = parsePlanSlices(initialPlan);
 	if (initialSlices.length > 0) {
@@ -736,10 +768,17 @@ async function main() {
 				"## Visual Gate Report",
 				vr.report,
 			].join("\n");
-			const vf = await runQwenPhase(`04b-qwen4-visual-fix-r${round + 1}`, config.implementer, fixPrompt, config.qwenTimeout, logDir, cwd);
+			const headBeforeVis = git("rev-parse", "HEAD");
+			let vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}`, config.implementer, fixPrompt, config.qwenTimeout, logDir, cwd);
 			phases.push(vf);
-			if (vf.code !== 0 && config.escalate) {
-				log(`  Qwen4 visual fix did not finish cleanly (exit ${vf.code}); escalating visual fix to ${config.escalate.runner}/${config.escalate.model}`);
+			if (vf.hadError) {
+				log("  local visual fix hit a transient error; retrying once locally...");
+				vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}-retry`, config.implementer, fixPrompt, config.qwenTimeout, logDir, cwd);
+				phases.push(vf);
+			}
+			const visNoOp = git("rev-parse", "HEAD") === headBeforeVis && !git("status", "--porcelain");
+			if ((vf.code !== 0 || visNoOp) && config.escalate) {
+				log(`  local visual fix did not land changes (exit ${vf.code}, noop=${visNoOp}); escalating visual fix to ${config.escalate.runner}/${config.escalate.model}`);
 				const escFix = await runFrontierWritePhase(`04c-escalate-visual-fix-r${round + 1}`, config.escalate, opts.effort, fixPrompt, config.frontierTimeout, logDir, cwd);
 				phases.push(escFix);
 			}
@@ -773,22 +812,22 @@ async function main() {
 		for (let round = 0; round <= config.maxReviewFixes; round++) {
 			const logicPromise = runReviewerWithFallback(`05-logic-r${round + 1}`, "logic", [
 				"--author-family",
-				"qwen",
+				config.implementerFamily,
 				"--diff-base",
 				baseSha,
 				"--standards",
 				"yes",
 				"--intent",
-				task || "Verify Qwen4 implementation against PLAN.md",
+				task || "Verify local implementation against PLAN.md",
 			]);
 			const threatPromise = runThreat
 				? runReviewerWithFallback(`05b-threat-r${round + 1}`, "threat", [
 						"--author-family",
-						"qwen",
+						config.implementerFamily,
 						"--diff-base",
 						baseSha,
 						"--intent",
-						task || "Threat review of Qwen4 API/server implementation",
+						task || "Threat review of local API/server implementation",
 					])
 				: Promise.resolve(null);
 
@@ -801,17 +840,24 @@ async function main() {
 			if (!blocked || round === config.maxReviewFixes) break;
 
 			const reviewFixPrompt = [
-				"The Cross-Family Code Review returned BLOCK. Fix every `high` finding, add a regression test for each fix, re-run all tests + typecheck + build (and refresh screenshots if UI/3D changed), and commit cleanly.",
+				"The Cross-Family Code Review returned BLOCK. Fix every `high` (and actionable `medium`) finding, add a regression test for each fix, re-run all tests + typecheck + build (and refresh screenshots if UI/3D changed), and commit cleanly.",
 				"Do NOT add inline comments and do NOT background servers with bare `&`.",
 				"",
 				"## Logic Review",
 				lr.report,
 				...(threatReport ? ["", "## Threat Review", threatReport] : []),
 			].join("\n");
-			const rf = await runQwenPhase(`05c-qwen4-review-fix-r${round + 1}`, config.implementer, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
+			const headBeforeRev = git("rev-parse", "HEAD");
+			let rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}`, config.implementer, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
 			phases.push(rf);
-			if (rf.code !== 0 && config.escalate) {
-				log(`  Qwen4 review fix did not finish cleanly (exit ${rf.code}); escalating review fix to ${config.escalate.runner}/${config.escalate.model}`);
+			if (rf.hadError) {
+				log("  local review fix hit a transient error; retrying once locally...");
+				rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}-retry`, config.implementer, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
+				phases.push(rf);
+			}
+			const revNoOp = git("rev-parse", "HEAD") === headBeforeRev && !git("status", "--porcelain");
+			if ((rf.code !== 0 || revNoOp) && config.escalate) {
+				log(`  local review fix did not land changes (exit ${rf.code}, noop=${revNoOp}); escalating review fix to ${config.escalate.runner}/${config.escalate.model}`);
 				const escRf = await runFrontierWritePhase(`05d-escalate-review-fix-r${round + 1}`, config.escalate, opts.effort, reviewFixPrompt, config.frontierTimeout, logDir, cwd);
 				phases.push(escRf);
 			}

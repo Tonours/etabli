@@ -310,7 +310,7 @@ if (options["author-family"] && !options["same-family-fallback"]) {
 const images = collectImages(options.images);
 const axis = options.axis?.toLowerCase();
 if (axis === "visual") {
-	if (reviewerFamily === "qwen" || /basalt-local\//i.test(model)) {
+	if (reviewerFamily === "qwen" || /^basalt-(?:local|nano)\//i.test(model)) {
 		unavailable(`visual axis requires a frontier vision model, refusing local/small model ${model}`);
 	}
 	if (!images.length) unavailable("--axis visual requires --images with at least one png/jpg/webp screenshot");

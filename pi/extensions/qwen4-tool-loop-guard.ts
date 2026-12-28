@@ -54,8 +54,19 @@ async function readPlanSnapshot(cwd: unknown): Promise<string | undefined> {
   ].join("\n");
 }
 
+const GUARDED_LOCAL_PROVIDERS = new Set(["basalt-local", "basalt-nano"]);
+const GUARDED_LOCAL_IDS = new Set([
+  "qwen4-35b-a3b-abliterated",
+  "muse-glimmer-1.5",
+  "mistral-5-nano",
+  "inkling-2-mini",
+  "gemma-4-26b-a4b",
+]);
+
 function isQwen4(ctx: ExtensionContext): boolean {
-  return ctx.model?.provider === "basalt-local" && ctx.model.id === "qwen4-35b-a3b-abliterated";
+  const provider = ctx.model?.provider;
+  const id = ctx.model?.id;
+  return typeof provider === "string" && typeof id === "string" && GUARDED_LOCAL_PROVIDERS.has(provider) && GUARDED_LOCAL_IDS.has(id);
 }
 
 function baseName(path: string): string {
