@@ -358,6 +358,95 @@ test("--axis visual attaches images, writes --usage-out, and refuses local Qwen"
 	assert.equal(usage.requested_model, MODELS.codex);
 });
 
+/** A repository with one commit to review, and `run-reviewer --report-out` on it. */
+function reportSetup(t, runner = "pi", fake) {
+	const place = setup(t, runner, fake);
+	const cwd = join(place.dir, "repo");
+	const git = (...args) => spawnSync("git", ["-c", "user.email=t@local", "-c", "user.name=Test", ...args], { cwd, encoding: "utf8" }).stdout.trim();
+	const commit = (files) => {
+		for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
+		git("add", ".");
+		git("commit", "-q", "-m", "change");
+		return git("rev-parse", "HEAD");
+	};
+	git("init", "-q", "-b", "main");
+	const base = commit({ "app.ts": "export const v = 1;\n" });
+	const head = commit({ "app.ts": "export const v = 2;\n", "bun.lock": "lock\n" });
+	const file = join(place.dir, "report.json");
+	const args = (change = {}) =>
+		Object.entries({ runner, model: MODELS[runner], axis: "logic", "diff-base": base, "author-family": runner === "claude" ? "openai" : "anthropic", "report-out": file, ...change }).flatMap(([name, value]) => (value === undefined ? [] : [`--${name}=${value}`]));
+	return { ...place, cwd, base, head, file, args, report: () => JSON.parse(readFileSync(file, "utf8")) };
+}
+const answered = (findings, questions = "None.", verdict = "Verdict: GO") => `Findings\n\n${findings}\n\n### Open questions\n\n${questions}\n\n### Lens table\n\n| Lens | Checked | Found |\n| high / a | b | c |\n\nExtra-lens: no\n\n${verdict}\nSTATUS: complete`;
+
+test("--report-out tells a program what was reviewed, by whom, and what was found", (t) => {
+	const cases = [
+		["No findings.", "None.", "GO", [], []],
+		["severity: high  \nfile: `a.rs`  \nissue: It breaks.\n\nseverity: low\nfile: b.rs", "- **Potential low.** Maybe.\n- Something else.", "BLOCK", [["high", /It breaks\.$/], ["low", /b\.rs$/]], ["low", "high"]],
+		["medium / `a.rs` / 3 / Wrong / Bad / Why / Fix\n\n**high** / b.rs / 4 / Worse", "None.", "GO WITH NOTES", [["medium", /Fix$/], ["high", /Worse$/]], []],
+	];
+	for (const [findings, questions, verdict, wanted, open] of cases) {
+		const place = reportSetup(t, "pi", { stdout: output.pi(answered(findings, questions, `Verdict: ${verdict}  `)) });
+		writeFileSync(join(place.cwd, "notes.md"), "untracked\n");
+		const result = place.run(...place.args());
+		assert.equal(result.status, 0, result.stderr);
+		const report = place.report();
+		assert.deepEqual(
+			[report.schema_version, report.status, report.reason, report.runner, report.axis, report.requested_model, report.effective_model, report.reviewer_family, report.author_family],
+			[1, "complete", null, "pi", "logic", MODELS.pi, MODELS.pi, "zai", "anthropic"],
+		);
+		assert.deepEqual([report.base, report.head, report.not_reviewed, report.verdict], [place.base, place.head, ["bun.lock"], verdict]);
+		assert.deepEqual(report.findings.map(({ severity }) => severity), wanted.map(([severity]) => severity));
+		wanted.forEach(([, text], index) => assert.match(report.findings[index].text, text));
+		assert.deepEqual(report.open_questions.map(({ severity }) => severity), open);
+		assert.ok(result.stdout.endsWith(`\n\n${report.answer}\n`));
+	}
+});
+
+test("a report is incomplete unless the review ended, from the model asked, in a form that is read", async (t) => {
+	const cases = [
+		[{ stdout: output.pi(answered("No findings."), "glm-5.4-flash") }, 4, /was asked, zai\/glm-5\.4-flash answered/],
+		[{ stdout: lines(reply(answered("No findings."), "glm-5.4", { stopReason: "length" })) }, 4, /length limit/],
+		[{ stdout: output.pi("Findings\n\nNo findings.\nSTATUS: truncated") }, 4, /does not end with/],
+		[{ script: "exit 1", stdout: "" }, 2, /^REVIEWER_UNAVAILABLE/],
+		[{ stdout: output.pi(answered("The code looks wrong in a.rs.")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("No findings.", "None.", "")) }, 0, /no verdict/],
+	];
+	for (const [fake, status, reason] of cases) {
+		const place = reportSetup(t, "pi", fake);
+		writeFileSync(place.file, '{"status":"complete"}');
+		assert.equal(place.run(...place.args()).status, status);
+		assert.equal(place.report().status, "incomplete");
+		assert.match(place.report().reason, reason);
+	}
+	const place = reportSetup(t, "codex", { stdout: lines(say(answered("No findings.")), { type: "turn.completed" }) });
+	assert.equal(place.run(...place.args()).status, 4);
+	assert.deepEqual([place.report().status, place.report().effective_model], ["incomplete", "unknown"]);
+
+	const stopped = reportSetup(t, "pi", { script: "echo $$ > pid; sleep 30" });
+	writeFileSync(stopped.file, '{"status":"complete"}');
+	const launcher = stopped.spawn(...stopped.args());
+	const ended = new Promise((resolve) => launcher.on("exit", resolve));
+	while (!existsSync(join(stopped.cwd, "pid")) || !stopped.read("repo/pid")) await sleep(20);
+	launcher.kill("SIGKILL");
+	await ended;
+	process.kill(Number(stopped.read("repo/pid")), "SIGKILL");
+	assert.deepEqual([stopped.report().status, stopped.report().reason], ["incomplete", "the review has not ended"]);
+});
+
+test("--report-out refuses a review that no commit or author pins", (t) => {
+	const place = reportSetup(t);
+	for (const change of [{ axis: undefined, "prompt-file": join(place.dir, "prompt.md") }, { axis: "visual" }, { "prompt-file": join(place.dir, "prompt.md") }, { "diff-base": undefined }, { patch: join(place.dir, "change.diff") }, { "author-family": undefined }, { "author-family": "claude" }, { "diff-base": "absent" }]) {
+		const result = place.run(...place.args(change));
+		assert.deepEqual([result.status, result.stdout], [2, ""], JSON.stringify(change));
+		assert.equal(place.report().status, "incomplete");
+	}
+	writeFileSync(join(place.cwd, "app.ts"), "export const v = 3;\n");
+	assert.match(place.run(...place.args()).stderr, /commit the change first/);
+	assert.match(place.run(...place.args({ "report-out": join(place.dir, "absent/report.json") })).stderr, /^REVIEWER_UNAVAILABLE: --report-out cannot be written/m);
+	assert.equal(existsSync(join(place.dir, "argv")), false);
+});
+
 test("--help prints the usage", () => {
 	const result = spawnSync(process.execPath, [SCRIPT, "--help"], { encoding: "utf8" });
 	assert.match(result.stdout, /^Usage: run-reviewer /);
