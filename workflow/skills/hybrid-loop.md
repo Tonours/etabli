@@ -1,7 +1,8 @@
-# Hybrid Loop Contract (Frontier Plan & Gates + Local Qwen4 Implement)
+# Hybrid Loop Contract (Frontier Plan & Gates + Local GPU Implement)
 
 Zero-manual-model-switching route combining frontier planning, cross-family
-verification, and free local implementation (`basalt-local/qwen4-35b-a3b-abliterated`).
+verification, and free local implementation (default: `basalt-local/muse-glimmer-1.5`,
+selectable via `--implementer glimmer|qwen4|nano`).
 
 ## When to use
 

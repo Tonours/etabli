@@ -56,7 +56,7 @@ Options:
   --task-file FILE            Read task prompt from FILE
   --planner RUNNER:MODEL      Frontier planner (default: claude:opus)
   --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
-  --implementer MODEL|ALIAS   Local Pi model or alias: qwen4|glimmer|nano (default: qwen4)
+  --implementer MODEL|ALIAS   Local Pi model or alias: glimmer|qwen4|nano (default: glimmer)
   --switch-local              Auto-switch local GPU model via ~/basalt/basalt-mode before Phase 3
   --escalate RUNNER:MODEL     Frontier fallback for a single stuck slice (default: claude:sonnet, "none" to disable)
   --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus)
@@ -520,7 +520,7 @@ function parseCli(argv) {
 			"task-file": { type: "string" },
 			planner: { type: "string", default: "claude:opus" },
 			adversary: { type: "string" },
-			implementer: { type: "string", default: "qwen4" },
+			implementer: { type: "string", default: "glimmer" },
 			"switch-local": { type: "boolean", default: false },
 			escalate: { type: "string", default: "claude:sonnet" },
 			"visual-reviewer": { type: "string", default: "claude:opus" },
