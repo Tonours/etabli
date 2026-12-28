@@ -27,6 +27,7 @@ affected_components: [scripts/run-reviewer, tests/run-reviewer.test.mjs, workflo
 
 - The caller names the harness and the model. Nothing is chosen for it.
 - Exit 2 means no answer, 3 the deadline, 4 an answer that is cut short or not proven to come from the requested model. That answer goes to stderr, and stdout stays empty.
+- `--report-out FILE` writes a Logic or Threat review as JSON for a program, such as Fleet on an order: commits, families, effective model, verdict, findings with their severity. It says `incomplete` for every exit but 0, and when findings are in a form the runner cannot read. The exit codes and the printed report stay the same.
 - The session record of Codex is read in `CODEX_HOME`, else in `~/.codex`. A desktop that switches Codex accounts must set `CODEX_HOME` for the runner too, or every answer is exit 4.
 - A model may answer under its dated name. When Pi records the model that its provider reports, that name counts.
 - `SIGHUP`, `SIGINT`, `SIGQUIT` and `SIGTERM` on the runner end the reviewer too. After any other signal, `SIGKILL` included, the reviewer keeps running without a deadline.

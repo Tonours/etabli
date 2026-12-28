@@ -10,9 +10,9 @@
  *    stderr shows that answer.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -21,11 +21,15 @@ const KILL_GRACE_MS = 2000;
 const USAGE = `Usage: run-reviewer --runner codex|claude|pi --model ID (--prompt-file FILE | --axis logic|threat|visual --intent TEXT)
                     [--patch FILE | --diff-base SHA] [--images PATH[,PATH...]] [--standards yes|none]
                     [--effort LEVEL] [--timeout SECONDS] [--usage-out FILE]
-                    [--author-family FAMILY] [--same-family-fallback]
+                    [--author-family FAMILY] [--same-family-fallback] [--report-out FILE]
 
 The prompt must ask for the last line "${LAST_LINE}". The default deadline
 is 1800 seconds. Exit 2: no answer. Exit 3: deadline. Exit 4: answer cut short or
 from another model.
+--report-out writes the review as JSON for a program: it needs --axis logic or
+threat, --diff-base, --author-family and committed work. Its status is
+"incomplete" for every exit but 0, and for findings the runner cannot read.
+Run it from the top of the repository. An open question counts at its severity.
 `;
 
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/i;
@@ -137,8 +141,24 @@ function readEvents(file) {
 		});
 }
 
+/** Starts incomplete, so a run that ends in any way leaves no review that looks done. */
+let report;
+let reportFile;
+function writeReport(change) {
+	if (!report) return;
+	Object.assign(report, change);
+	try {
+		if (statSync(reportFile, { throwIfNoEntry: false })?.isFile() === false) throw new Error("it is not a regular file");
+		writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
+	} catch (error) {
+		report = undefined;
+		unavailable(`--report-out cannot be written: ${error.message}`);
+	}
+}
+
 function stop(code, message) {
 	process.stderr.write(`${message}\n`);
+	writeReport({ status: "incomplete", reason: message });
 	process.exit(code);
 }
 const unavailable = (reason) => stop(2, `REVIEWER_UNAVAILABLE: ${reason}`);
@@ -238,24 +258,73 @@ function collectImages(spec) {
 	return [...new Set(out)];
 }
 
+const REVIEWED = [".", ":(exclude)dist/**", ":(exclude)build/**", ":(exclude)bun.lock", ":(exclude)package-lock.json", ":(exclude)pnpm-lock.yaml", ":(exclude)yarn.lock"];
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 20_000_000 });
+
+/** The commits a report is about. The patch is read from the working tree, so that must hold nothing more. */
+function pinCommits(baseSha) {
+	try {
+		if (git("rev-parse", "--show-prefix").trim()) return unavailable("--report-out covers the whole commit: run it from the top of the repository");
+		const own = relative(realpathSync(git("rev-parse", "--show-toplevel").trimEnd()), realpathSync(reportFile));
+		if (git("status", "--porcelain", "-z", "--untracked-files=all").split("\0").some((entry) => entry && entry !== `?? ${own}`)) return unavailable("--report-out reviews commits: commit the change first, and commit, ignore or move every new file");
+		const names = (...paths) => git("diff", "--name-only", "-z", baseSha, "--", ...paths).split("\0").filter(Boolean);
+		const reviewed = new Set(names(...REVIEWED));
+		return {
+			base: git("rev-parse", "--verify", `${baseSha}^{commit}`).trim(),
+			head: git("rev-parse", "HEAD").trim(),
+			not_reviewed: names(".").filter((name) => !reviewed.has(name)),
+		};
+	} catch (error) {
+		return unavailable(`--report-out cannot read the commits: ${error.message}`);
+	}
+}
+
+const SEVERITY_LINE = /^[\s>*_\-\d.]*(?:\**severity\**\s*[:/][\s*_`]*(high|medium|low)\b|(high|medium|low)[*_`]*\s*\/)/i;
+
+/** A line that starts a finding in another form, or a finding without a severity line this reads. */
+const OTHER_START = /^\s*\d+[.)]\s|^\W*(?:severity|critical|high|medium|low)\b(?!\s+(?!severity\b|priority\b|impact\b|risk\b)\w)|^(?:[^/]*\s\/\s){3}/i;
+
+/** Each finding is its severity line and what follows. `undefined` when a line may start a finding this does not read. */
+function readFindings(text, axis) {
+	const start = text.search(/^[^\w\n]*findings[^\w\n]*$/im);
+	const rest = start < 0 ? text : text.slice(start).replace(/^.*\n?/, "");
+	const end = rest.match(/^(?:#.*|\|.*|(?:Extra-lens|Verdict)\s*:.*)$/m);
+	if (end?.[0].startsWith("#") && !/open questions|deciding inputs|lens table/i.test(end[0])) return undefined;
+	const section = rest.slice(0, end?.index).trim();
+	/** A Threat report puts its paragraph on the attacker right after its findings. */
+	const none = axis === "threat" ? /^\W*no findings\W*(?:\n|$)/i : /^\W*no findings\W*$/i;
+	const findings = [];
+	for (const line of section.split("\n")) {
+		const found = line.match(SEVERITY_LINE);
+		if (found) findings.push({ severity: (found[1] ?? found[2]).toLowerCase(), text: line.trim() });
+		else if (OTHER_START.test(line)) return undefined;
+		else if (!findings.length) {
+			if (!none.test(section)) return undefined;
+		}
+		else findings.at(-1).text += `\n${line.trimEnd()}`;
+	}
+	if (findings.length && none.test(section)) return undefined;
+	if (findings.some(({ text: body }) => body.match(/^\W*(?:file|issue)\W*[:/]/gim)?.length > 2)) return undefined;
+	return findings.map(({ severity, text: body }) => ({ severity, text: body.trim() }));
+}
+
+/** What the brief of each axis asks for besides the findings. An answer without one of them looked at less than it was asked. */
+const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table", "Extra-lens"], threat: ["Deciding inputs", "Reused guards", "Deferrals", "Entry-point inventory", "Rollout", "Attack tests"] };
+const missingSection = (text, axis) => SECTIONS[axis].find((name) => !new RegExp(`^[#*\\s]*${name}\\b`, "im").test(text));
+
+/** An open question counts at the highest severity it names, and at high when it names none. */
+function readOpenQuestions(text) {
+	const section = text.match(/^#+\s*open questions\W*$([\s\S]*?)(?=^#+\s|^Verdict\s*:|(?![\s\S]))/im)?.[1].trim() ?? "";
+	if (!section || /^\W*none\b\W*$/i.test(section)) return [];
+	return section
+		.split(/\n(?=\s*(?:[-*]|\d+[.)])\s)/)
+		.filter((question) => question.trim())
+		.map((question) => ({ severity: ["high", "medium", "low"].find((level) => new RegExp(`\\b${level}\\b`, "i").test(question)) ?? "high", text: question.trim() }));
+}
+
 function buildDiffFromBase(baseSha) {
 	try {
-		const out = execFileSync(
-			"git",
-			[
-				"diff",
-				baseSha,
-				"--",
-				".",
-				":(exclude)dist/**",
-				":(exclude)build/**",
-				":(exclude)bun.lock",
-				":(exclude)package-lock.json",
-				":(exclude)pnpm-lock.yaml",
-				":(exclude)yarn.lock",
-			],
-			{ encoding: "utf8", maxBuffer: 20_000_000 },
-		);
+		const out = git("diff", ...(report ? [report.base, report.head] : [baseSha]), "--", ...REVIEWED);
 		if (out.trim()) return out;
 	} catch (error) {
 		return unavailable(`--diff-base failed: ${error.message}`);
@@ -281,6 +350,7 @@ function readOptions() {
 			"usage-out": option,
 			"author-family": option,
 			"same-family-fallback": { type: "boolean", default: false },
+			"report-out": option,
 			help: { type: "boolean", short: "h" },
 		};
 		return parseArgs({ options }).values;
@@ -289,6 +359,14 @@ function readOptions() {
 	}
 }
 
+const asked = parseArgs({ options: { "report-out": { type: "string" } }, strict: false }).values["report-out"];
+/** No file is named, so there is no earlier report to find: the exit code is the whole answer. */
+if (asked === "" || asked === true) unavailable("--report-out needs a file");
+if (asked) {
+	reportFile = asked;
+	report = { schema_version: 1, status: "incomplete", reason: "the review has not ended" };
+	writeReport();
+}
 const options = readOptions();
 if (options.help) {
 	process.stdout.write(USAGE);
@@ -309,6 +387,22 @@ if (options["author-family"] && !options["same-family-fallback"]) {
 }
 const images = collectImages(options.images);
 const axis = options.axis?.toLowerCase();
+if (report) {
+	if (!["logic", "threat"].includes(axis) || options["prompt-file"] !== undefined) unavailable("--report-out needs --axis logic or threat");
+	if (options["usage-out"] && resolve(options["usage-out"]) === resolve(reportFile)) unavailable("--report-out and --usage-out need two files");
+	if (!options["diff-base"] || options.patch !== undefined) unavailable("--report-out needs --diff-base, without --patch");
+	const families = Object.keys(routing?.author_family_routes ?? {});
+	if (!families.includes(options["author-family"]?.toLowerCase())) unavailable(`--report-out needs --author-family, one of ${families.join(", ")}`);
+	if (!reviewerFamily) unavailable(`--report-out needs a reviewer of a known family, and ${model} has none`);
+	writeReport({
+		runner: options.runner,
+		requested_model: model,
+		axis,
+		author_family: options["author-family"].toLowerCase(),
+		reviewer_family: reviewerFamily,
+		...pinCommits(options["diff-base"]),
+	});
+}
 if (axis === "visual") {
 	if (reviewerFamily === "qwen" || /^basalt-(?:local|nano)\//i.test(model)) {
 		unavailable(`visual axis requires a frontier vision model, refusing local/small model ${model}`);
@@ -387,6 +481,8 @@ reviewer.on("exit", (code, signal) => {
 	signalGroup("SIGKILL");
 	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s`);
 	const { body, models, usage, error, cut } = runner.answer(readEvents(stdout));
+	const effective = [...new Set(models)].join(", ") || "unknown";
+	writeReport({ effective_model: effective, duration_ms: Date.now() - startedAt, usage: usage ?? null });
 	if (options["usage-out"]) {
 		try {
 			writeFileSync(
@@ -395,7 +491,7 @@ reviewer.on("exit", (code, signal) => {
 					{
 						runner: options.runner,
 						requested_model: model,
-						effective_model: [...new Set(models)].join(", ") || "unknown",
+						effective_model: effective,
 						duration_ms: Date.now() - startedAt,
 						exit_code: code,
 						usage: usage ?? null,
@@ -410,21 +506,33 @@ reviewer.on("exit", (code, signal) => {
 		const reason = error ?? readFileSync(stderr, "utf8").trim().split("\n").slice(-5).join("\n");
 		unavailable(`${options.runner} ended with ${signal ?? `exit ${code}`} and no answer: ${reason}`);
 	}
-	const effective = [...new Set(models)].join(", ") || "unknown";
 	/** Claude takes `opus` or `claude-opus-5-6[1m]`. A model may answer under its dated name. */
 	const wanted = model.replace(/\[.*/, "");
 	const alias = options.runner === "claude" && !wanted.startsWith("claude-");
 	const proven = models.length && models.every((name) => name === wanted || (alias ? name?.includes(`-${wanted}-`) : name?.replace(/-\d{4}-?\d\d-?\d\d$/, "") === wanted));
-	const report = body.trimEnd();
+	const answer = body.trimEnd();
 	const flaw =
 		(!proven && `${model} was asked, ${effective} answered`) ||
 		(cut && "the answer stops at the model's length limit") ||
-		(report.split("\n").at(-1).trim() !== LAST_LINE && `the answer does not end with "${LAST_LINE}"`);
+		(answer.split("\n").at(-1).trim() !== LAST_LINE && `the answer does not end with "${LAST_LINE}"`);
 	if (!flaw) {
-		process.stdout.write(`RUNNER: ${options.runner}\nREQUESTED_MODEL: ${model}\nEFFECTIVE_MODEL: ${effective}\n\n${report}\n`);
+		const beforeStatus = answer.split("\n").filter((line) => line.trim()).at(-2);
+		const verdict = beforeStatus?.match(/^\W*Verdict\W*:\W*(GO WITH NOTES|GO|BLOCK)\W*$/i)?.[1].toUpperCase();
+		const findings = readFindings(answer, axis);
+		const absent = report && missingSection(answer, axis);
+		const unread = (absent && `it has no "${absent}"`) || (!findings && "its findings are in a form the runner does not read") || (!verdict && "it does not end with a verdict");
+		writeReport({
+			...(unread ? { reason: `the review is complete, but ${unread}` } : { status: "complete", reason: null }),
+			verdict: verdict ?? null,
+			findings: findings ?? null,
+			open_questions: readOpenQuestions(answer),
+			answer,
+		});
+		process.stdout.write(`RUNNER: ${options.runner}\nREQUESTED_MODEL: ${model}\nEFFECTIVE_MODEL: ${effective}\n\n${answer}\n`);
 		return;
 	}
 	/** `process.exit` would cut a long answer. */
 	process.exitCode = 4;
-	process.stderr.write(`REVIEWER_VOID: ${flaw}. This answer is no review:\n\n${report}\n`);
+	writeReport({ reason: `REVIEWER_VOID: ${flaw}` });
+	process.stderr.write(`REVIEWER_VOID: ${flaw}. This answer is no review:\n\n${answer}\n`);
 });
