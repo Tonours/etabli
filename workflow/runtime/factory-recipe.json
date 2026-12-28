@@ -9,6 +9,7 @@
         { "name": "review.logic", "from": "reviewer" },
         { "name": "review.spec", "from": "author" },
         { "name": "review.threat", "from": "reviewer", "when": "threat-trigger" },
+        { "name": "review.attack_tests", "from": "author", "when": "threat-lists-tests" },
         { "name": "plan.archived", "from": "repository" }
       ],
       "review_rounds_max": 2,
@@ -18,16 +19,21 @@
       }
     }
   },
-  "tier_floors": [
-    { "path_part": ".claude", "tier": "high-risk" },
-    { "path_part": ".codex", "tier": "high-risk" },
-    { "path_part": ".github", "tier": "high-risk" },
-    { "path_part": ".mcp.json", "tier": "high-risk" },
-    { "path_part": ".pi", "tier": "high-risk" },
-    { "path_part": "agents.md", "tier": "high-risk" },
-    { "path_part": "claude.md", "tier": "high-risk" },
-    { "path_part": "scripts", "tier": "high-risk" },
-    { "path_part": "skills", "tier": "high-risk" },
-    { "path_part": "workflow", "tier": "high-risk" }
-  ]
+  "tier_floors": {
+    "match": "whole-path-part-any-depth-ignore-case",
+    "high-risk": [
+      ".claude",
+      ".codex",
+      ".githooks",
+      ".github",
+      ".husky",
+      ".mcp.json",
+      ".pi",
+      "agents.md",
+      "claude.md",
+      "scripts",
+      "skills",
+      "workflow"
+    ]
+  }
 }

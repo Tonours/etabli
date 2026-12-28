@@ -218,7 +218,7 @@ policy and how to report a leaked credential.
   which task.
 - [`factory-recipe.json`](workflow/runtime/factory-recipe.json): the evidence a
   Fleet order owes before it ships, who produces each piece, and the paths that
-  raise its tier. A path part matches in any case and at any depth. An order
-  builds with no approval, so these floors are stricter than the tiers of an
-  interactive run.
+  raise its tier. An order builds with no approval, so these floors are stricter
+  than the tiers of an interactive run. They hold names common to every
+  repository: one whose guards live elsewhere, like this one, takes no order.
 - [`GLOSSARY.md`](GLOSSARY.md): the terms the contracts use.
