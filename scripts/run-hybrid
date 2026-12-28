@@ -54,12 +54,12 @@ Options:
   --from-plan                 Start/resume at Phase 3 using an existing READY PLAN.md
   --base-sha SHA              Base git SHA for cumulative review diff (default: HEAD at start)
   --task-file FILE            Read task prompt from FILE
-  --planner RUNNER:MODEL      Frontier planner (default: codex:gpt-6.3-astra)
+  --planner RUNNER:MODEL      Frontier planner (default: claude:opus, fallback codex:gpt-6.3-astra)
   --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
   --implementer MODEL|ALIAS   Local Pi model or alias: glimmer|qwen4|nano (default: glimmer)
   --switch-local              Auto-switch local GPU model via ~/basalt/basalt-mode before Phase 3
   --escalate RUNNER:MODEL     Frontier fallback for a single stuck slice (default: claude:sonnet, "none" to disable)
-  --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus)
+  --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus, fallback codex:gpt-6.3-astra)
   --code-reviewer R:M         Cross-family code reviewer (default: claude:opus, fallback codex:gpt-6.3-astra)
   --effort LEVEL              Frontier reasoning effort (default: high)
   --visual-dir DIR            Directory to scan for screenshots (default: auto-detect)
@@ -95,8 +95,8 @@ function parseRoute(spec, flag) {
 	return { runner, model };
 }
 
-function defaultAdversaryFor(planner) {
-	return planner.runner === "claude" ? { runner: "codex", model: "gpt-6.3-astra" } : { runner: "claude", model: "opus" };
+function oppositeRoute(route) {
+	return route.runner === "claude" ? { runner: "codex", model: "gpt-6.3-astra" } : { runner: "claude", model: "opus" };
 }
 
 function pricingBucket(runner, model) {
@@ -518,7 +518,7 @@ function parseCli(argv) {
 			"from-plan": { type: "boolean", default: false },
 			"base-sha": { type: "string" },
 			"task-file": { type: "string" },
-			planner: { type: "string", default: "codex:gpt-6.3-astra" },
+			planner: { type: "string", default: "claude:opus" },
 			adversary: { type: "string" },
 			implementer: { type: "string", default: "glimmer" },
 			"switch-local": { type: "boolean", default: false },
@@ -558,7 +558,8 @@ async function main() {
 
 	const cwd = process.cwd();
 	const planner = parseRoute(opts.planner, "--planner");
-	const adversary = opts.adversary ? parseRoute(opts.adversary, "--adversary") : defaultAdversaryFor(planner);
+	const plannerFallback = oppositeRoute(planner);
+	const adversary = opts.adversary ? parseRoute(opts.adversary, "--adversary") : oppositeRoute(planner);
 	const implInfo = resolveImplementer(opts.implementer);
 	const escalate = opts.escalate.toLowerCase() === "none" ? null : parseRoute(opts.escalate, "--escalate");
 	const visualReviewer = parseRoute(opts["visual-reviewer"], "--visual-reviewer");
@@ -576,6 +577,7 @@ async function main() {
 		logDir,
 		fromPlan: opts["from-plan"],
 		planner,
+		plannerFallback,
 		adversary,
 		implementer: implInfo.model,
 		implementerFamily: implInfo.family,
@@ -623,9 +625,14 @@ async function main() {
 			"## Task",
 			task,
 		].join("\n");
-		const p1 = await runFrontierWritePhase("01-plan", planner, opts.effort, planPrompt, config.frontierTimeout, logDir, cwd);
+		let p1 = await runFrontierWritePhase("01-plan", planner, opts.effort, planPrompt, config.frontierTimeout, logDir, cwd);
 		phases.push(p1);
-		if (p1.code !== 0 || !existsSync(join(cwd, "PLAN.md"))) die(`Planner failed (exit ${p1.code}) or did not write PLAN.md`);
+		if (p1.code !== 0 || !existsSync(join(cwd, "PLAN.md"))) {
+			log(`  primary planner failed (exit ${p1.code}); falling back to ${plannerFallback.runner}/${plannerFallback.model}`);
+			p1 = await runFrontierWritePhase("01-plan-fallback", plannerFallback, opts.effort, planPrompt, config.frontierTimeout, logDir, cwd);
+			phases.push(p1);
+			if (p1.code !== 0 || !existsSync(join(cwd, "PLAN.md"))) die(`Planner fallback failed (exit ${p1.code}) or did not write PLAN.md`);
+		}
 
 		const advPrompt = [
 			"You are the cross-family Plan Adversary reviewing PLAN.md before a local 35B implementer (Qwen4, 64K context) runs /implement.",
@@ -740,17 +747,15 @@ async function main() {
 			return { verdict: "SKIPPED", report: "", shots: [] };
 		}
 		log(`Found ${shots.length} screenshot(s) for Frontier Visual Gate (${tag}): ${shots.map((s) => s.replace(`${cwd}/`, "")).join(", ")}`);
-		const vr = await runReviewerPhase(
-			tag,
-			"visual",
-			visualReviewer,
-			opts.effort,
-			["--images", shots.join(","), "--intent", task || "Verify rendered UI/3D screenshots against PLAN.md"],
-			config.frontierTimeout,
-			logDir,
-			cwd,
-		);
+		const visArgs = ["--images", shots.join(","), "--intent", task || "Verify rendered UI/3D screenshots against PLAN.md"];
+		let vr = await runReviewerPhase(tag, "visual", visualReviewer, opts.effort, visArgs, config.frontierTimeout, logDir, cwd);
 		phases.push(vr);
+		if (vr.code === 2 || vr.code === 3) {
+			const visualFallback = oppositeRoute(visualReviewer);
+			log(`  primary visual reviewer unavailable/timeout (exit ${vr.code}); falling back to ${visualFallback.runner}/${visualFallback.model}`);
+			vr = await runReviewerPhase(`${tag}-fallback`, "visual", visualFallback, opts.effort, visArgs, config.frontierTimeout, logDir, cwd);
+			phases.push(vr);
+		}
 		return { verdict: vr.verdict, report: vr.report, shots };
 	}
 
@@ -790,10 +795,7 @@ async function main() {
 	let threatVerdict = "SKIPPED";
 	const changedFiles = git("diff", "--name-only", baseSha).split("\n").filter(Boolean);
 	const runThreat = opts.threat || (!opts["skip-threat"] && changedFiles.some((f) => THREAT_PATH_RE.test(f)));
-	const fallbackReviewer =
-		codeReviewer.runner === "claude"
-			? { runner: "codex", model: "gpt-6.3-astra" }
-			: { runner: "claude", model: "opus" };
+	const fallbackReviewer = oppositeRoute(codeReviewer);
 
 	async function runReviewerWithFallback(name, axis, extraArgs) {
 		const primary = await runReviewerPhase(name, axis, codeReviewer, opts.effort, extraArgs, config.frontierTimeout, logDir, cwd);

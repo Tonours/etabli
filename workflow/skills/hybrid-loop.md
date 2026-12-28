@@ -13,11 +13,12 @@ while offloading bulk slice coding and test iteration to local Qwen4 (`$0`).
 ## Sequence
 
 1. **Frontier Plan (`DRAFT`)**: current frontier session (or `run-hybrid`
-   default `codex:gpt-6.3-astra`, `effort=high`) writes `PLAN.md` per
+   default `claude:opus`, `effort=high`, automatic fallback to
+   `codex:gpt-6.3-astra` `high` on failure/unavailability) writes `PLAN.md` per
    `workflow/skills/plan-loop.md` § Slice design (`1–2 files`, `<= ~150 lines`
    per slice, exact contracts, mandatory `screenshots/` capture for UI/3D).
 2. **Cross-Family Plan Adversary (`DRAFT → READY`)**: opposite frontier family
-   (`claude:opus` against Codex, or `codex:gpt-6.3-astra` against Claude,
+   (`codex:gpt-6.3-astra` against Claude, or `claude:opus` against Codex,
    `effort=high`) challenges `PLAN.md`, folds blocking fixes, and marks
    `Status: READY`.
 3. **Local GPU `/implement` (`$0`)**: `scripts/run-hybrid --from-plan`
@@ -25,8 +26,8 @@ while offloading bulk slice coding and test iteration to local Qwen4 (`$0`).
    model (`glimmer` by default, or `qwen4` / `nano`) without manual switching.
 4. **Automated Frontier Visual Verification Gate**: whenever PNG/JPG/WEBP
    screenshots exist (in `screenshots/` or `--visual-dir`), `run-hybrid` calls
-   `scripts/run-reviewer --axis visual --images <files>` on a frontier vision
-   model (`claude:opus` or `codex:gpt-6.3-astra`, `effort=high`; local models
+   `scripts/run-reviewer --axis visual --images <files>` on `claude:opus`
+   (`effort=high`, automatic fallback `codex:gpt-6.3-astra` `high`; local models
    are refused). On `BLOCK`, exact `file:line` visual findings are sent back to
    the local model (`$0`) for a targeted fix + screenshot refresh + re-check.
 5. **Cross-Family Code Review**: `scripts/run-reviewer --author-family <local>
