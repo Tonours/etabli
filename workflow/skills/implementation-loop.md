@@ -248,4 +248,4 @@ follow their journey in Risk tiers instead (no plan file, no plan adversary, no 
 
 ## Completion Evidence
 
-Record the files or patch, tier, checks, review and adversary verdicts, reviewer provenance, deciding-code completeness, and applicable mutation, simplify and quality results. Preserve this evidence in the archive for planned work. For plan-free work the final report carries it directly. `workflow/runtime/factory-recipe.json` lists what a standard run owes, for programs that check it. This contract wins when they differ; change both together.
+Record the files or patch, tier, checks, review and adversary verdicts, reviewer provenance, deciding-code completeness, and applicable mutation, simplify and quality results. Preserve this evidence in the archive for planned work. For plan-free work the final report carries it directly. `workflow/runtime/factory-recipe.json` names the part of it a program checks on a Fleet order. This contract wins when they differ; change both together.
