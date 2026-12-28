@@ -29,6 +29,7 @@ from another model.
 --report-out writes the review as JSON for a program: it needs --axis logic or
 threat, --diff-base, --author-family and committed work. Its status is
 "incomplete" for every exit but 0, and for findings the runner cannot read.
+Run it from the top of the repository. An open question counts at its severity.
 `;
 
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/i;
@@ -142,11 +143,12 @@ function readEvents(file) {
 
 /** Starts incomplete, so a run that ends in any way leaves no review that looks done. */
 let report;
+let reportFile;
 function writeReport(change) {
 	if (!report) return;
 	Object.assign(report, change);
 	try {
-		writeFileSync(options["report-out"], `${JSON.stringify(report, null, 2)}\n`);
+		writeFileSync(reportFile, `${JSON.stringify(report, null, 2)}\n`);
 	} catch (error) {
 		report = undefined;
 		unavailable(`--report-out cannot be written: ${error.message}`);
@@ -261,6 +263,7 @@ const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer
 /** The commits a report is about. The patch is read from the working tree, so that must hold nothing more. */
 function pinCommits(baseSha) {
 	try {
+		if (git("rev-parse", "--show-prefix").trim()) return unavailable("--report-out covers the whole commit: run it from the top of the repository");
 		if (git("status", "--porcelain", "--untracked-files=no").trim()) return unavailable("--report-out reviews commits: commit the change first");
 		const names = (...paths) => git("diff", "--name-only", "-z", baseSha, "--", ...paths).split("\0").filter(Boolean);
 		const reviewed = new Set(names(...REVIEWED));
@@ -276,17 +279,21 @@ function pinCommits(baseSha) {
 
 const SEVERITY_LINE = /^[\s>*_\-\d.]*(?:\**severity\**\s*:[\s*_`]*(high|medium|low)\b|(high|medium|low)[*_`]*\s*\/)/i;
 
-/** Each finding is its severity line and what follows. `undefined`: the section is there, but not in a form this reads. */
+/** A line that starts a finding in another form, or a finding without a severity line this reads. */
+const OTHER_START = /^\W*(?:severity|critical|high|medium|low)\b(?!\s+\w)|^(?:[^/]*\s\/\s){3}/i;
+
+/** Each finding is its severity line and what follows. `undefined` when a line may start a finding this does not read. */
 function readFindings(text) {
-	const start = text.search(/^\W*findings\W*$/im);
+	const start = text.search(/^[^\w\n]*findings[^\w\n]*$/im);
 	const section = (start < 0 ? text : text.slice(start).replace(/^.*\n?/, "")).split(/^#+\s|^\||^(?:Extra-lens|Verdict)\s*:/m)[0].trim();
 	const findings = [];
 	for (const line of section.split("\n")) {
 		const found = line.match(SEVERITY_LINE);
 		if (found) findings.push({ severity: (found[1] ?? found[2]).toLowerCase(), text: line.trim() });
-		else if (findings.length) findings.at(-1).text += `\n${line.trimEnd()}`;
+		else if (!findings.length || OTHER_START.test(line)) return /^\W*no findings\W*$/i.test(section) ? [] : undefined;
+		else findings.at(-1).text += `\n${line.trimEnd()}`;
 	}
-	if (!findings.length) return /^\W*no findings\W*$/im.test(section) ? [] : undefined;
+	if (findings.some(({ text: body }) => body.match(/^\W*(?:file|issue)\W*:/gim)?.length > 2)) return undefined;
 	return findings.map(({ severity, text: body }) => ({ severity, text: body.trim() }));
 }
 
@@ -337,16 +344,18 @@ function readOptions() {
 	}
 }
 
+const asked = parseArgs({ options: { "report-out": { type: "string" } }, strict: false }).values["report-out"];
+if (typeof asked === "string" && asked) {
+	reportFile = asked;
+	report = { schema_version: 1, status: "incomplete", reason: "the review has not ended" };
+	writeReport();
+}
 const options = readOptions();
 if (options.help) {
 	process.stdout.write(USAGE);
 	process.exit(0);
 }
 const { model = "", effort } = options;
-if (options["report-out"] !== undefined) {
-	report = { schema_version: 1, status: "incomplete", reason: "the review has not ended", runner: options.runner ?? null, requested_model: model };
-	writeReport();
-}
 const runner = RUNNERS[options.runner] ?? unavailable("--runner must be codex, claude or pi");
 if (!/^[^\s-]\S*$/.test(model)) unavailable("--model must be a model id");
 if (!/^[1-9]\d{0,5}$/.test(options.timeout)) unavailable("--timeout must be a number of seconds");
@@ -368,6 +377,8 @@ if (report) {
 	if (!families.includes(options["author-family"]?.toLowerCase())) unavailable(`--report-out needs --author-family, one of ${families.join(", ")}`);
 	if (!reviewerFamily) unavailable(`--report-out needs a reviewer of a known family, and ${model} has none`);
 	writeReport({
+		runner: options.runner,
+		requested_model: model,
 		axis,
 		author_family: options["author-family"].toLowerCase(),
 		reviewer_family: reviewerFamily,
@@ -487,9 +498,10 @@ reviewer.on("exit", (code, signal) => {
 		(cut && "the answer stops at the model's length limit") ||
 		(answer.split("\n").at(-1).trim() !== LAST_LINE && `the answer does not end with "${LAST_LINE}"`);
 	if (!flaw) {
-		const verdict = answer.match(/^\W*Verdict\W*:\W*(GO WITH NOTES|GO|BLOCK)\b/im)?.[1].toUpperCase();
+		const beforeStatus = answer.split("\n").filter((line) => line.trim()).at(-2);
+		const verdict = beforeStatus?.match(/^\W*Verdict\W*:\W*(GO WITH NOTES|GO|BLOCK)\W*$/i)?.[1].toUpperCase();
 		const findings = readFindings(answer);
-		const unread = (!findings && "its findings are in a form the runner does not read") || (!verdict && "it gives no verdict");
+		const unread = (!findings && "its findings are in a form the runner does not read") || (!verdict && "it does not end with a verdict");
 		writeReport({
 			...(unread ? { reason: `the review is complete, but ${unread}` } : { status: "complete", reason: null }),
 			verdict: verdict ?? null,

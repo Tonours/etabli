@@ -377,7 +377,7 @@ function reportSetup(t, runner = "pi", fake) {
 		Object.entries({ runner, model: MODELS[runner], axis: "logic", "diff-base": base, "author-family": runner === "claude" ? "openai" : "anthropic", "report-out": file, ...change }).flatMap(([name, value]) => (value === undefined ? [] : [`--${name}=${value}`]));
 	return { ...place, cwd, base, head, file, args, report: () => JSON.parse(readFileSync(file, "utf8")) };
 }
-const answered = (findings, questions = "None.", verdict = "Verdict: GO") => `Findings\n\n${findings}\n\n### Open questions\n\n${questions}\n\n### Lens table\n\n| Lens | Checked | Found |\n| high / a | b | c |\n\nExtra-lens: no\n\n${verdict}\nSTATUS: complete`;
+const answered = (findings, questions = "None.", verdict = "Verdict: GO") => `\n\nFindings\n\n${findings}\n\n### Open questions\n\n${questions}\n\n### Lens table\n\n| Lens | Checked | Found |\n| high / a | b | c |\n\nExtra-lens: no\n\n${verdict}\nSTATUS: complete`;
 
 test("--report-out tells a program what was reviewed, by whom, and what was found", (t) => {
 	const cases = [
@@ -410,7 +410,12 @@ test("a report is incomplete unless the review ended, from the model asked, in a
 		[{ stdout: output.pi("Findings\n\nNo findings.\nSTATUS: truncated") }, 4, /does not end with/],
 		[{ script: "exit 1", stdout: "" }, 2, /^REVIEWER_UNAVAILABLE/],
 		[{ stdout: output.pi(answered("The code looks wrong in a.rs.")) }, 0, /findings are in a form/],
-		[{ stdout: output.pi(answered("No findings.", "None.", "")) }, 0, /no verdict/],
+		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\n\nSeverity — High\nfile: b.rs")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\nissue: x\n\n2. Another one\nfile: b.rs\nissue: y")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("low / a.rs / 1 / x / y\n\ncritical / b.rs / 2 / x / y")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("No findings.\n\nExcept in b.rs, which loses data.")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("No findings.", "None.", "Verdict: GO\n\nVerdict: maybe")) }, 0, /does not end with a verdict/],
+		[{ stdout: output.pi(answered("No findings.", "None.", "")) }, 0, /does not end with a verdict/],
 	];
 	for (const [fake, status, reason] of cases) {
 		const place = reportSetup(t, "pi", fake);
@@ -427,7 +432,8 @@ test("a report is incomplete unless the review ended, from the model asked, in a
 	writeFileSync(stopped.file, '{"status":"complete"}');
 	const launcher = stopped.spawn(...stopped.args());
 	const ended = new Promise((resolve) => launcher.on("exit", resolve));
-	while (!existsSync(join(stopped.cwd, "pid")) || !stopped.read("repo/pid")) await sleep(20);
+	while (launcher.exitCode === null && (!existsSync(join(stopped.cwd, "pid")) || !stopped.read("repo/pid"))) await sleep(20);
+	assert.equal(launcher.exitCode, null);
 	launcher.kill("SIGKILL");
 	await ended;
 	process.kill(Number(stopped.read("repo/pid")), "SIGKILL");
@@ -441,6 +447,12 @@ test("--report-out refuses a review that no commit or author pins", (t) => {
 		assert.deepEqual([result.status, result.stdout], [2, ""], JSON.stringify(change));
 		assert.equal(place.report().status, "incomplete");
 	}
+	writeFileSync(place.file, '{"status":"complete"}');
+	assert.equal(place.run(...place.args(), "--packet=x").status, 2);
+	assert.equal(place.report().status, "incomplete", "a call that cannot be parsed leaves no earlier report");
+	mkdirSync(join(place.cwd, "sub"));
+	const below = spawnSync(process.execPath, [SCRIPT, ...place.args()], { cwd: join(place.cwd, "sub"), encoding: "utf8" });
+	assert.match(below.stderr, /from the top of the repository/);
 	writeFileSync(join(place.cwd, "app.ts"), "export const v = 3;\n");
 	assert.match(place.run(...place.args()).stderr, /commit the change first/);
 	assert.match(place.run(...place.args({ "report-out": join(place.dir, "absent/report.json") })).stderr, /^REVIEWER_UNAVAILABLE: --report-out cannot be written/m);
