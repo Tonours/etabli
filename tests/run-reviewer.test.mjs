@@ -382,6 +382,7 @@ const answered = (findings, questions = "None.", verdict = "Verdict: GO") => `\n
 test("--report-out tells a program what was reviewed, by whom, and what was found", (t) => {
 	const cases = [
 		["No findings.", "None.", "GO", [], []],
+		["severity / medium  \nfile / `a.rs`  \nissue / It breaks.\nseverity / low\nfile / b.rs\nissue / Unclear.", "None.", "BLOCK", [["medium", /It breaks\.$/], ["low", /Unclear\.$/]], []],
 		["severity: high  \nfile: `a.rs`  \nissue: It breaks.\n\nseverity: low\nfile: b.rs", "- **Potential low.** Maybe.\n- Something else.\n- A low limit loses writes. Potential severity: high.", "BLOCK", [["high", /It breaks\.$/], ["low", /b\.rs$/]], ["low", "high", "high"]],
 		["medium / `a.rs` / 3 / Wrong / Bad / Why / Fix\n\n**high** / b.rs / 4 / Worse", "None.", "GO WITH NOTES", [["medium", /Fix$/], ["high", /Worse$/]], []],
 	];

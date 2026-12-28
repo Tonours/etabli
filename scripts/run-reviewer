@@ -278,7 +278,7 @@ function pinCommits(baseSha) {
 	}
 }
 
-const SEVERITY_LINE = /^[\s>*_\-\d.]*(?:\**severity\**\s*:[\s*_`]*(high|medium|low)\b|(high|medium|low)[*_`]*\s*\/)/i;
+const SEVERITY_LINE = /^[\s>*_\-\d.]*(?:\**severity\**\s*[:/][\s*_`]*(high|medium|low)\b|(high|medium|low)[*_`]*\s*\/)/i;
 
 /** A line that starts a finding in another form, or a finding without a severity line this reads. */
 const OTHER_START = /^\W*(?:severity|critical|high|medium|low)\b(?!\s+\w)|^(?:[^/]*\s\/\s){3}/i;
@@ -303,7 +303,7 @@ function readFindings(text, axis) {
 		else findings.at(-1).text += `\n${line.trimEnd()}`;
 	}
 	if (findings.length && none.test(section)) return undefined;
-	if (findings.some(({ text: body }) => body.match(/^\W*(?:file|issue)\W*:/gim)?.length > 2)) return undefined;
+	if (findings.some(({ text: body }) => body.match(/^\W*(?:file|issue)\W*[:/]/gim)?.length > 2)) return undefined;
 	return findings.map(({ severity, text: body }) => ({ severity, text: body.trim() }));
 }
 
