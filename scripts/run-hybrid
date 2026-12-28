@@ -48,20 +48,20 @@ function resolveImplementer(spec) {
 
 const USAGE = `Usage: run-hybrid [OPTIONS] ["<task description>"]
 
-Runs the Frontier + Local GPU (Qwen4 / Glimmer / Nano) hybrid workflow with zero manual model switching.
+Runs the Frontier + Local GPU (Glimmer / Qwen4 / Nano) hybrid workflow with zero manual model switching.
 
 Options:
   --from-plan                 Start/resume at Phase 3 using an existing READY PLAN.md
   --base-sha SHA              Base git SHA for cumulative review diff (default: HEAD at start)
   --task-file FILE            Read task prompt from FILE
-  --planner RUNNER:MODEL      Frontier planner (default: claude:opus)
+  --planner RUNNER:MODEL      Frontier planner (default: codex:gpt-6.3-astra)
   --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
   --implementer MODEL|ALIAS   Local Pi model or alias: glimmer|qwen4|nano (default: glimmer)
   --switch-local              Auto-switch local GPU model via ~/basalt/basalt-mode before Phase 3
   --escalate RUNNER:MODEL     Frontier fallback for a single stuck slice (default: claude:sonnet, "none" to disable)
   --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus)
-  --code-reviewer R:M         Cross-family code reviewer (default: claude:sonnet, fallback pi:zai/glm-5.4)
-  --effort LEVEL              Frontier reasoning effort (default: medium)
+  --code-reviewer R:M         Cross-family code reviewer (default: claude:opus, fallback codex:gpt-6.3-astra)
+  --effort LEVEL              Frontier reasoning effort (default: high)
   --visual-dir DIR            Directory to scan for screenshots (default: auto-detect)
   --skip-visual               Skip the automated frontier visual verification gate
   --threat                    Force Threat review axis in addition to Logic
@@ -70,7 +70,7 @@ Options:
   --max-visual-fixes N        Max local visual fix rounds on BLOCK (default: 1)
   --max-review-fixes N        Max local code-review fix rounds on BLOCK (default: 1)
   --qwen-timeout SEC          Timeout per local pass in seconds (default: 360)
-  --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 480)
+  --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 600)
   --log-dir DIR               Directory to store traces, reports and summary.json
   --dry-run                   Print planned pipeline and exit 0 without running models
   -h, --help                  Show this help
@@ -96,7 +96,7 @@ function parseRoute(spec, flag) {
 }
 
 function defaultAdversaryFor(planner) {
-	return planner.runner === "claude" ? { runner: "codex", model: "gpt-6.2-sol" } : { runner: "claude", model: "opus" };
+	return planner.runner === "claude" ? { runner: "codex", model: "gpt-6.3-astra" } : { runner: "claude", model: "opus" };
 }
 
 function pricingBucket(runner, model) {
@@ -518,14 +518,14 @@ function parseCli(argv) {
 			"from-plan": { type: "boolean", default: false },
 			"base-sha": { type: "string" },
 			"task-file": { type: "string" },
-			planner: { type: "string", default: "claude:opus" },
+			planner: { type: "string", default: "codex:gpt-6.3-astra" },
 			adversary: { type: "string" },
 			implementer: { type: "string", default: "glimmer" },
 			"switch-local": { type: "boolean", default: false },
 			escalate: { type: "string", default: "claude:sonnet" },
 			"visual-reviewer": { type: "string", default: "claude:opus" },
-			"code-reviewer": { type: "string", default: "claude:sonnet" },
-			effort: { type: "string", default: "medium" },
+			"code-reviewer": { type: "string", default: "claude:opus" },
+			effort: { type: "string", default: "high" },
 			"visual-dir": { type: "string" },
 			"skip-visual": { type: "boolean", default: false },
 			threat: { type: "boolean", default: false },
@@ -534,7 +534,7 @@ function parseCli(argv) {
 			"max-visual-fixes": { type: "string", default: "1" },
 			"max-review-fixes": { type: "string", default: "1" },
 			"qwen-timeout": { type: "string", default: "360" },
-			"frontier-timeout": { type: "string", default: "480" },
+			"frontier-timeout": { type: "string", default: "600" },
 			"log-dir": { type: "string" },
 			"dry-run": { type: "boolean", default: false },
 			help: { type: "boolean", short: "h", default: false },
@@ -792,8 +792,8 @@ async function main() {
 	const runThreat = opts.threat || (!opts["skip-threat"] && changedFiles.some((f) => THREAT_PATH_RE.test(f)));
 	const fallbackReviewer =
 		codeReviewer.runner === "claude"
-			? { runner: "pi", model: "zai/glm-5.4" }
-			: { runner: "claude", model: "sonnet" };
+			? { runner: "codex", model: "gpt-6.3-astra" }
+			: { runner: "claude", model: "opus" };
 
 	async function runReviewerWithFallback(name, axis, extraArgs) {
 		const primary = await runReviewerPhase(name, axis, codeReviewer, opts.effort, extraArgs, config.frontierTimeout, logDir, cwd);

@@ -18,24 +18,27 @@ test("--dry-run resolves opposite-family adversary and defaults cleanly", () => 
 	const res1 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "Build demo app"], { encoding: "utf8" });
 	assert.equal(res1.status, 0, res1.stderr);
 	const out1 = JSON.parse(res1.stdout);
-	assert.equal(out1.config.planner.runner, "claude");
-	assert.equal(out1.config.adversary.runner, "codex");
+	assert.equal(out1.config.planner.runner, "codex");
+	assert.equal(out1.config.planner.model, "gpt-6.3-astra");
+	assert.equal(out1.config.adversary.runner, "claude");
+	assert.equal(out1.config.adversary.model, "opus");
 	assert.equal(out1.config.implementer, "basalt-local/muse-glimmer-1.5");
 	assert.equal(out1.config.implementerFamily, "meta");
 	assert.equal(out1.config.visualReviewer.runner, "claude");
 	assert.equal(out1.config.visualReviewer.model, "opus");
 	assert.equal(out1.config.codeReviewer.runner, "claude");
-	assert.equal(out1.config.codeReviewer.model, "sonnet");
+	assert.equal(out1.config.codeReviewer.model, "opus");
 	assert.equal(out1.config.escalate.runner, "claude");
 	assert.equal(out1.config.escalate.model, "sonnet");
 	assert.equal(out1.config.archive, true);
-	assert.equal(out1.config.effort, "medium");
+	assert.equal(out1.config.effort, "high");
 
-	const res2 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--planner", "codex:gpt-6.2-sol", "--implementer", "qwen4", "Build demo app"], { encoding: "utf8" });
+	const res2 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--planner", "claude:opus", "--implementer", "qwen4", "Build demo app"], { encoding: "utf8" });
 	assert.equal(res2.status, 0, res2.stderr);
 	const out2 = JSON.parse(res2.stdout);
-	assert.equal(out2.config.planner.runner, "codex");
-	assert.equal(out2.config.adversary.runner, "claude");
+	assert.equal(out2.config.planner.runner, "claude");
+	assert.equal(out2.config.adversary.runner, "codex");
+	assert.equal(out2.config.adversary.model, "gpt-6.3-astra");
 	assert.equal(out2.config.implementer, "basalt-local/qwen4-35b-a3b-abliterated");
 	assert.equal(out2.config.implementerFamily, "qwen");
 
