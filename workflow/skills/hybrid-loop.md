@@ -22,8 +22,10 @@ while offloading bulk slice coding and test iteration to local Qwen4 (`$0`).
    `effort=high`) challenges `PLAN.md`, folds blocking fixes, and marks
    `Status: READY`.
 3. **Local GPU `/implement` (`$0`)**: `scripts/run-hybrid --from-plan`
-   runs a fresh-context `pi --thinking low` pass per pending slice on the local
-   model (`glimmer` by default, or `qwen4` / `nano`) without manual switching.
+   runs a fresh-context `pi` pass per pending slice on the local model
+   (`glimmer` by default with `--thinking xhigh`, or `qwen4` / `nano` with
+   `--thinking low`; overridable via `--local-thinking`) without manual
+   switching.
 4. **Automated Frontier Visual Verification Gate**: whenever PNG/JPG/WEBP
    screenshots exist (in `screenshots/` or `--visual-dir`), `run-hybrid` calls
    `scripts/run-reviewer --axis visual --images <files>` on `claude:opus`

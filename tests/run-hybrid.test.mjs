@@ -26,6 +26,8 @@ test("--dry-run resolves opposite-family adversary and defaults cleanly", () => 
 	assert.equal(out1.config.adversary.model, "gpt-6.3-astra");
 	assert.equal(out1.config.implementer, "basalt-local/muse-glimmer-1.5");
 	assert.equal(out1.config.implementerFamily, "meta");
+	assert.equal(out1.config.localThinking, "xhigh");
+	assert.equal(out1.config.qwenTimeout, 480);
 	assert.equal(out1.config.visualReviewer.runner, "claude");
 	assert.equal(out1.config.visualReviewer.model, "opus");
 	assert.equal(out1.config.codeReviewer.runner, "claude");
@@ -46,13 +48,19 @@ test("--dry-run resolves opposite-family adversary and defaults cleanly", () => 
 	assert.equal(out2.config.adversary.model, "opus");
 	assert.equal(out2.config.implementer, "basalt-local/qwen4-35b-a3b-abliterated");
 	assert.equal(out2.config.implementerFamily, "qwen");
+	assert.equal(out2.config.localThinking, "low");
 
 	const res3 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--implementer", "nano", "--switch-local", "Build demo app"], { encoding: "utf8" });
 	assert.equal(res3.status, 0, res3.stderr);
 	const out3 = JSON.parse(res3.stdout);
 	assert.equal(out3.config.implementer, "basalt-nano/mistral-5-nano");
 	assert.equal(out3.config.implementerFamily, "mistral");
+	assert.equal(out3.config.localThinking, "low");
 	assert.equal(out3.config.switchLocal, "nano");
+
+	const res4 = spawnSync(process.execPath, [SCRIPT, "--dry-run", "--local-thinking", "low", "Build demo app"], { encoding: "utf8" });
+	assert.equal(res4.status, 0, res4.stderr);
+	assert.equal(JSON.parse(res4.stdout).config.localThinking, "low");
 });
 
 test("refuses missing task and --from-plan without PLAN.md", (t) => {

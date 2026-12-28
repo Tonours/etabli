@@ -57,6 +57,7 @@ Options:
   --planner RUNNER:MODEL      Frontier planner (default: claude:opus, fallback codex:gpt-6.3-astra)
   --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
   --implementer MODEL|ALIAS   Local Pi model or alias: glimmer|qwen4|nano (default: glimmer)
+  --local-thinking LEVEL      Local Pi thinking level (default: xhigh for glimmer, low for qwen4/nano)
   --switch-local              Auto-switch local GPU model via ~/basalt/basalt-mode before Phase 3
   --escalate RUNNER:MODEL     Frontier fallback for a single stuck slice (default: claude:sonnet, "none" to disable)
   --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus, fallback codex:gpt-6.3-astra)
@@ -69,7 +70,7 @@ Options:
   --no-archive                Keep root PLAN.md instead of auto-archiving on pass
   --max-visual-fixes N        Max local visual fix rounds on BLOCK (default: 1)
   --max-review-fixes N        Max local code-review fix rounds on BLOCK (default: 1)
-  --qwen-timeout SEC          Timeout per local pass in seconds (default: 360)
+  --qwen-timeout SEC          Timeout per local pass in seconds (default: 480)
   --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 600)
   --log-dir DIR               Directory to store traces, reports and summary.json
   --dry-run                   Print planned pipeline and exit 0 without running models
@@ -405,10 +406,10 @@ async function runFrontierWritePhase(name, route, effort, prompt, timeoutSec, lo
 	return { name, role: "frontier", runner: route.runner, model: route.model, effectiveModel: parsed.effectiveModel, code: res.code, durationMs: res.durationMs, usage: parsed.usage, costUsd };
 }
 
-async function runQwenPhase(name, model, prompt, timeoutSec, logDir, cwd) {
-	log(`Phase ${name}: local pi/${model} (thinking=low, $0)`);
+async function runQwenPhase(name, model, thinking, prompt, timeoutSec, logDir, cwd) {
+	log(`Phase ${name}: local pi/${model} (thinking=${thinking}, $0)`);
 	const logFile = join(logDir, `${name}.jsonl`);
-	const args = ["--mode", "json", "-p", "--no-session", "--model", model, "--thinking", "low", prompt];
+	const args = ["--mode", "json", "-p", "--no-session", "--model", model, "--thinking", thinking, prompt];
 	const res = await spawnCaptured("pi", args, { timeoutSec, cwd, logFile });
 	const parsed = extractUsage("pi", res.stdout);
 	const effectiveCode = res.code === 0 && parsed.hadError ? 70 : res.code;
@@ -521,6 +522,7 @@ function parseCli(argv) {
 			planner: { type: "string", default: "claude:opus" },
 			adversary: { type: "string" },
 			implementer: { type: "string", default: "glimmer" },
+			"local-thinking": { type: "string" },
 			"switch-local": { type: "boolean", default: false },
 			escalate: { type: "string", default: "claude:sonnet" },
 			"visual-reviewer": { type: "string", default: "claude:opus" },
@@ -533,7 +535,7 @@ function parseCli(argv) {
 			"no-archive": { type: "boolean", default: false },
 			"max-visual-fixes": { type: "string", default: "1" },
 			"max-review-fixes": { type: "string", default: "1" },
-			"qwen-timeout": { type: "string", default: "360" },
+			"qwen-timeout": { type: "string", default: "480" },
 			"frontier-timeout": { type: "string", default: "600" },
 			"log-dir": { type: "string" },
 			"dry-run": { type: "boolean", default: false },
@@ -581,6 +583,7 @@ async function main() {
 		adversary,
 		implementer: implInfo.model,
 		implementerFamily: implInfo.family,
+		localThinking: opts["local-thinking"] ?? (implInfo.switchName === "glimmer" ? "xhigh" : "low"),
 		switchLocal: opts["switch-local"] ? implInfo.switchName : null,
 		escalate,
 		visualReviewer,
@@ -684,7 +687,7 @@ async function main() {
 					slice.body,
 				].join("\n");
 				const phaseName = `03-local-s${String(idx + 1).padStart(2, "0")}${attempt > 0 ? `-r${attempt}` : ""}`;
-				const pSlice = await runQwenPhase(phaseName, config.implementer, slicePrompt, Math.min(config.qwenTimeout, 360), logDir, cwd);
+				const pSlice = await runQwenPhase(phaseName, config.implementer, config.localThinking, slicePrompt, config.qwenTimeout, logDir, cwd);
 				phases.push(pSlice);
 
 				const afterPlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
@@ -724,7 +727,7 @@ async function main() {
 			"- For UI/3D apps, ensure PNG screenshots are saved in `screenshots/` and left on disk for the automated Frontier Visual Gate.",
 			"- Do NOT delete `PLAN.md` yet — the hybrid orchestrator runs the Frontier Visual Gate and Cross-Family Code Review next.",
 		].join("\n");
-		const p3 = await runQwenPhase("03-qwen4-implement", config.implementer, implPrompt, config.qwenTimeout, logDir, cwd);
+		const p3 = await runQwenPhase("03-qwen4-implement", config.implementer, config.localThinking, implPrompt, config.qwenTimeout, logDir, cwd);
 		phases.push(p3);
 	}
 
@@ -774,11 +777,11 @@ async function main() {
 				vr.report,
 			].join("\n");
 			const headBeforeVis = git("rev-parse", "HEAD");
-			let vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}`, config.implementer, fixPrompt, config.qwenTimeout, logDir, cwd);
+			let vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}`, config.implementer, config.localThinking, fixPrompt, config.qwenTimeout, logDir, cwd);
 			phases.push(vf);
 			if (vf.hadError) {
 				log("  local visual fix hit a transient error; retrying once locally...");
-				vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}-retry`, config.implementer, fixPrompt, config.qwenTimeout, logDir, cwd);
+				vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}-retry`, config.implementer, config.localThinking, fixPrompt, config.qwenTimeout, logDir, cwd);
 				phases.push(vf);
 			}
 			const visNoOp = git("rev-parse", "HEAD") === headBeforeVis && !git("status", "--porcelain");
@@ -850,11 +853,11 @@ async function main() {
 				...(threatReport ? ["", "## Threat Review", threatReport] : []),
 			].join("\n");
 			const headBeforeRev = git("rev-parse", "HEAD");
-			let rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}`, config.implementer, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
+			let rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}`, config.implementer, config.localThinking, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
 			phases.push(rf);
 			if (rf.hadError) {
 				log("  local review fix hit a transient error; retrying once locally...");
-				rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}-retry`, config.implementer, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
+				rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}-retry`, config.implementer, config.localThinking, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
 				phases.push(rf);
 			}
 			const revNoOp = git("rev-parse", "HEAD") === headBeforeRev && !git("status", "--porcelain");
@@ -892,7 +895,7 @@ async function main() {
 					"## Check output",
 					(chk.stdout + "\n" + chk.stderr).slice(-4000),
 				].join("\n");
-				const cf = await runQwenPhase("06b-local-check-fix", config.implementer, chkFixPrompt, config.qwenTimeout, logDir, cwd);
+				const cf = await runQwenPhase("06b-local-check-fix", config.implementer, config.localThinking, chkFixPrompt, config.qwenTimeout, logDir, cwd);
 				phases.push(cf);
 				chk = await spawnCaptured("bash", ["-lc", checkCmd], { timeoutSec: 180, cwd, logFile: join(logDir, "06c-final-check-reverify.log") });
 			}
