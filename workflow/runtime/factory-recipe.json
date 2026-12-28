@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "tiers": {
+    "standard": {
+      "evidence": [
+        { "name": "plan.ready", "from": "repository" },
+        { "name": "checks.local", "from": "author" },
+        { "name": "checks.required", "from": "github" },
+        { "name": "review.logic", "from": "reviewer" },
+        { "name": "review.spec", "from": "author" },
+        { "name": "review.threat", "from": "reviewer", "when": "threat-trigger" },
+        { "name": "review.attack_tests", "from": "author", "when": "threat-lists-tests" },
+        { "name": "plan.archived", "from": "repository" }
+      ],
+      "review_rounds_max": 2,
+      "reviewer_family": {
+        "required": "other-than-author",
+        "when_all_unavailable": "same-family-labeled"
+      }
+    }
+  },
+  "tier_floors": {
+    "match": "whole-path-part-any-depth-ignore-case",
+    "high-risk": [
+      ".claude",
+      ".codex",
+      ".githooks",
+      ".github",
+      ".husky",
+      ".mcp.json",
+      ".pi",
+      "agents.md",
+      "claude.md",
+      "scripts",
+      "skills",
+      "workflow"
+    ]
+  }
+}
