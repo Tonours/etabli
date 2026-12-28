@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "tiers": {
+    "standard": {
+      "evidence": [
+        { "name": "plan.ready", "from": "repository" },
+        { "name": "checks.local", "from": "author" },
+        { "name": "checks.required", "from": "github" },
+        { "name": "review.logic", "from": "reviewer" },
+        { "name": "review.spec", "from": "author" },
+        { "name": "review.threat", "from": "reviewer", "when": "threat-trigger" },
+        { "name": "plan.archived", "from": "repository" }
+      ],
+      "review_rounds_max": 2,
+      "reviewer_family": {
+        "required": "other-than-author",
+        "when_all_unavailable": "same-family-labeled"
+      }
+    }
+  },
+  "tier_floors": [
+    { "path_part": ".claude", "tier": "high-risk" },
+    { "path_part": ".codex", "tier": "high-risk" },
+    { "path_part": ".github", "tier": "high-risk" },
+    { "path_part": ".mcp.json", "tier": "high-risk" },
+    { "path_part": ".pi", "tier": "high-risk" },
+    { "path_part": "agents.md", "tier": "high-risk" },
+    { "path_part": "claude.md", "tier": "high-risk" },
+    { "path_part": "scripts", "tier": "high-risk" },
+    { "path_part": "skills", "tier": "high-risk" },
+    { "path_part": "workflow", "tier": "high-risk" }
+  ]
+}
