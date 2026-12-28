@@ -10,9 +10,9 @@
  *    stderr shows that answer.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -265,7 +265,8 @@ const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer
 function pinCommits(baseSha) {
 	try {
 		if (git("rev-parse", "--show-prefix").trim()) return unavailable("--report-out covers the whole commit: run it from the top of the repository");
-		if (git("status", "--porcelain").trim()) return unavailable("--report-out reviews commits: commit the change first, and commit, ignore or move every new file");
+		const own = relative(realpathSync(git("rev-parse", "--show-toplevel").trimEnd()), realpathSync(reportFile));
+		if (git("status", "--porcelain", "-z", "--untracked-files=all").split("\0").some((entry) => entry && entry !== `?? ${own}`)) return unavailable("--report-out reviews commits: commit the change first, and commit, ignore or move every new file");
 		const names = (...paths) => git("diff", "--name-only", "-z", baseSha, "--", ...paths).split("\0").filter(Boolean);
 		const reviewed = new Set(names(...REVIEWED));
 		return {
@@ -281,7 +282,7 @@ function pinCommits(baseSha) {
 const SEVERITY_LINE = /^[\s>*_\-\d.]*(?:\**severity\**\s*[:/][\s*_`]*(high|medium|low)\b|(high|medium|low)[*_`]*\s*\/)/i;
 
 /** A line that starts a finding in another form, or a finding without a severity line this reads. */
-const OTHER_START = /^\W*(?:severity|critical|high|medium|low)\b(?!\s+(?!severity\b|priority\b|impact\b|risk\b)\w)|^(?:[^/]*\s\/\s){3}/i;
+const OTHER_START = /^\s*\d+[.)]\s|^\W*(?:severity|critical|high|medium|low)\b(?!\s+(?!severity\b|priority\b|impact\b|risk\b)\w)|^(?:[^/]*\s\/\s){3}/i;
 
 /** Each finding is its severity line and what follows. `undefined` when a line may start a finding this does not read. */
 function readFindings(text, axis) {
@@ -306,6 +307,10 @@ function readFindings(text, axis) {
 	if (findings.some(({ text: body }) => body.match(/^\W*(?:file|issue)\W*[:/]/gim)?.length > 2)) return undefined;
 	return findings.map(({ severity, text: body }) => ({ severity, text: body.trim() }));
 }
+
+/** What the brief of each axis asks for besides the findings. An answer without one of them looked at less than it was asked. */
+const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table"], threat: ["Deciding inputs", "Entry-point inventory", "Attack tests"] };
+const missingSection = (text, axis) => SECTIONS[axis].find((name) => !new RegExp(`^[#*\\s]*${name}\\b`, "im").test(text));
 
 /** An open question counts at the highest severity it names, and at high when it names none. */
 function readOpenQuestions(text) {
@@ -355,6 +360,7 @@ function readOptions() {
 }
 
 const asked = parseArgs({ options: { "report-out": { type: "string" } }, strict: false }).values["report-out"];
+/** No file is named, so there is no earlier report to find: the exit code is the whole answer. */
 if (asked === "" || asked === true) unavailable("--report-out needs a file");
 if (asked) {
 	reportFile = asked;
@@ -513,7 +519,8 @@ reviewer.on("exit", (code, signal) => {
 		const beforeStatus = answer.split("\n").filter((line) => line.trim()).at(-2);
 		const verdict = beforeStatus?.match(/^\W*Verdict\W*:\W*(GO WITH NOTES|GO|BLOCK)\W*$/i)?.[1].toUpperCase();
 		const findings = readFindings(answer, axis);
-		const unread = (!findings && "its findings are in a form the runner does not read") || (!verdict && "it does not end with a verdict");
+		const absent = report && missingSection(answer, axis);
+		const unread = (absent && `it has no "${absent}"`) || (!findings && "its findings are in a form the runner does not read") || (!verdict && "it does not end with a verdict");
 		writeReport({
 			...(unread ? { reason: `the review is complete, but ${unread}` } : { status: "complete", reason: null }),
 			verdict: verdict ?? null,

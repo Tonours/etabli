@@ -378,7 +378,7 @@ function reportSetup(t, runner = "pi", fake) {
 		Object.entries({ runner, model: MODELS[runner], axis: "logic", "diff-base": base, "author-family": runner === "claude" ? "openai" : "anthropic", "report-out": file, ...change }).flatMap(([name, value]) => (value === undefined ? [] : [`--${name}=${value}`]));
 	return { ...place, cwd, base, head, file, args, report: () => JSON.parse(readFileSync(file, "utf8")) };
 }
-const answered = (findings, questions = "None.", verdict = "Verdict: GO") => `\n\nFindings\n\n${findings}\n\n### Open questions\n\n${questions}\n\n### Lens table\n\n| Lens | Checked | Found |\n| high / a | b | c |\n\nExtra-lens: no\n\n${verdict}\nSTATUS: complete`;
+const answered = (findings, questions = "None.", verdict = "Verdict: GO") => `\n\nFindings\n\n${findings}\n\n### Open questions\n\n${questions}\n\n### Lens table\n\n| Lens | Checked | Found |\n| high / a | b | c |\n\n### Deciding-code table\n\n| a | b |\n\nExtra-lens: no\n\n${verdict}\nSTATUS: complete`;
 
 test("--report-out tells a program what was reviewed, by whom, and what was found", (t) => {
 	const cases = [
@@ -405,7 +405,7 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 });
 
 test("a clean Threat report keeps its paragraph on the attacker", (t) => {
-	const text = "Findings\n\nNo findings.\n\nThe protected asset is the queue. A caller controls its name.\n\n### Deciding inputs\n\n| a | b |\n\nVerdict: GO\nSTATUS: complete";
+	const text = "Findings\n\nNo findings.\n\nThe protected asset is the queue. A caller controls its name.\n\n### Deciding inputs\n\n| a | b |\n\n### Entry-point inventory\n\nnone\n\n### Attack tests\n\nnone\n\nVerdict: GO\nSTATUS: complete";
 	const place = reportSetup(t, "pi", { stdout: output.pi(text) });
 	assert.equal(place.run(...place.args({ axis: "threat" })).status, 0);
 	assert.deepEqual([place.report().status, place.report().findings], ["complete", []]);
@@ -423,6 +423,8 @@ test("a report is incomplete unless the review ended, from the model asked, in a
 		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\n\nSeverity — High\nfile: b.rs")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\nissue: x\nhigh severity: b.rs loses data")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("severity: low\nfile: a.rs\nissue: x\n\n2. Another one\nfile: b.rs\nissue: y")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("low / a.rs / 1 / x / y / z / w\n\n2. Another one\nfile: b.rs\nissue: y")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi("Findings\n\nNo findings.\n\nVerdict: GO\nSTATUS: complete") }, 0, /has no "Open questions"/],
 		[{ stdout: output.pi(answered("low / a.rs / 1 / x / y\n\ncritical / b.rs / 2 / x / y")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.\n\n### Additional findings\n\nseverity: high\nfile: b.rs")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.\n\nseverity: high\nfile: b.rs")) }, 0, /findings are in a form/],
@@ -477,6 +479,8 @@ test("--report-out refuses a review that no commit or author pins", (t) => {
 	assert.match(place.run(...place.args({ "usage-out": place.file })).stderr, /need two files/);
 	spawnSync("mkfifo", [join(place.dir, "pipe")]);
 	assert.match(place.run(...place.args({ "report-out": join(place.dir, "pipe") })).stderr, /not a regular file/);
+	const inside = reportSetup(t, "pi", { stdout: output.pi(answered("No findings.")) });
+	assert.equal(inside.run(...inside.args({ "report-out": "report.json" })).status, 0, "its own report is no uncommitted change");
 	writeFileSync(join(place.cwd, "notes.md"), "untracked\n");
 	assert.match(place.run(...place.args()).stderr, /every new file/);
 	rmSync(join(place.cwd, "notes.md"));
