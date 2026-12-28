@@ -676,7 +676,7 @@ async function main() {
 					"## Active Slice",
 					slice.body,
 				].join("\n");
-				const phaseName = `03-qwen4-s${String(idx + 1).padStart(2, "0")}${attempt > 0 ? `-r${attempt}` : ""}`;
+				const phaseName = `03-local-s${String(idx + 1).padStart(2, "0")}${attempt > 0 ? `-r${attempt}` : ""}`;
 				const pSlice = await runQwenPhase(phaseName, config.implementer, slicePrompt, Math.min(config.qwenTimeout, 360), logDir, cwd);
 				phases.push(pSlice);
 
@@ -869,12 +869,42 @@ async function main() {
 		}
 	}
 
+	// Phase 6: Final deterministic typecheck + test gate before archiving
+	let finalCheckOk = true;
+	const pkgPath = join(cwd, "package.json");
+	if (existsSync(pkgPath)) {
+		let scripts = {};
+		try {
+			scripts = JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {};
+		} catch {}
+		const checkCmd = [scripts.typecheck ? "bun run typecheck" : "", scripts.test ? "bun test" : ""].filter(Boolean).join(" && ");
+		if (checkCmd) {
+			log(`Phase 06-final-check: ${checkCmd}`);
+			let chk = await spawnCaptured("bash", ["-lc", checkCmd], { timeoutSec: 180, cwd, logFile: join(logDir, "06-final-check.log") });
+			if (chk.code !== 0) {
+				log(`  final check failed (exit ${chk.code}); running one local fix pass...`);
+				const chkFixPrompt = [
+					`The final deterministic verification (\`${checkCmd}\`) failed after review fixes. Fix ONLY the reported typecheck/test error cleanly without weakening any assertions, re-run \`${checkCmd}\` until exit 0, and commit.`,
+					"Do NOT add inline comments.",
+					"",
+					"## Check output",
+					(chk.stdout + "\n" + chk.stderr).slice(-4000),
+				].join("\n");
+				const cf = await runQwenPhase("06b-local-check-fix", config.implementer, chkFixPrompt, config.qwenTimeout, logDir, cwd);
+				phases.push(cf);
+				chk = await spawnCaptured("bash", ["-lc", checkCmd], { timeoutSec: 180, cwd, logFile: join(logDir, "06c-final-check-reverify.log") });
+			}
+			finalCheckOk = chk.code === 0;
+			log(`  final check: ${finalCheckOk ? "PASS" : `FAIL (exit ${chk.code})`}`);
+		}
+	}
+
 	const costs = summarizeCosts(phases);
 	const okVerdict = (v) => v === "GO" || v === "GO WITH NOTES" || v === "SKIPPED";
 	const pendingSlices = existsSync(join(cwd, "PLAN.md"))
 		? parsePlanSlices(readFileSync(join(cwd, "PLAN.md"), "utf8")).slices.filter((s) => !s.done).length
 		: 0;
-	const finalOk = okVerdict(visualVerdict) && okVerdict(logicVerdict) && okVerdict(threatVerdict) && pendingSlices === 0;
+	const finalOk = finalCheckOk && okVerdict(visualVerdict) && okVerdict(logicVerdict) && okVerdict(threatVerdict) && pendingSlices === 0;
 
 	const summary = {
 		base_sha: baseSha,
