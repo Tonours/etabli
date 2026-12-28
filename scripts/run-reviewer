@@ -309,7 +309,7 @@ function readFindings(text, axis) {
 }
 
 /** What the brief of each axis asks for besides the findings. An answer without one of them looked at less than it was asked. */
-const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table"], threat: ["Deciding inputs", "Entry-point inventory", "Attack tests"] };
+const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table", "Extra-lens"], threat: ["Deciding inputs", "Reused guards", "Deferrals", "Entry-point inventory", "Rollout", "Attack tests"] };
 const missingSection = (text, axis) => SECTIONS[axis].find((name) => !new RegExp(`^[#*\\s]*${name}\\b`, "im").test(text));
 
 /** An open question counts at the highest severity it names, and at high when it names none. */

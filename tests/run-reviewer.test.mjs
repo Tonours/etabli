@@ -405,7 +405,7 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 });
 
 test("a clean Threat report keeps its paragraph on the attacker", (t) => {
-	const text = "Findings\n\nNo findings.\n\nThe protected asset is the queue. A caller controls its name.\n\n### Deciding inputs\n\n| a | b |\n\n### Entry-point inventory\n\nnone\n\n### Attack tests\n\nnone\n\nVerdict: GO\nSTATUS: complete";
+	const text = "Findings\n\nNo findings.\n\nThe protected asset is the queue. A caller controls its name.\n\n### Deciding inputs\n\n| a | b |\n\n### Reused guards\n\nnone\n\n### Deferrals\n\nnone\n\n### Entry-point inventory\n\nnone\n\n### Rollout\n\nnone\n\n### Attack tests\n\nnone\n\nVerdict: GO\nSTATUS: complete";
 	const place = reportSetup(t, "pi", { stdout: output.pi(text) });
 	assert.equal(place.run(...place.args({ axis: "threat" })).status, 0);
 	assert.deepEqual([place.report().status, place.report().findings], ["complete", []]);
