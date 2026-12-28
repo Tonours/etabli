@@ -389,7 +389,6 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 	];
 	for (const [findings, questions, verdict, wanted, open] of cases) {
 		const place = reportSetup(t, "pi", { stdout: output.pi(answered(findings, questions, `Verdict: ${verdict}  `)) });
-		writeFileSync(join(place.cwd, "notes.md"), "untracked\n");
 		const result = place.run(...place.args());
 		assert.equal(result.status, 0, result.stderr);
 		const report = place.report();
@@ -397,7 +396,7 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 			[report.schema_version, report.status, report.reason, report.runner, report.axis, report.requested_model, report.effective_model, report.reviewer_family, report.author_family],
 			[1, "complete", null, "pi", "logic", MODELS.pi, MODELS.pi, "zai", "anthropic"],
 		);
-		assert.deepEqual([report.base, report.head, report.not_reviewed, report.verdict], [place.base, place.head, ["bun.lock", "notes.md"], verdict]);
+		assert.deepEqual([report.base, report.head, report.not_reviewed, report.verdict], [place.base, place.head, ["bun.lock"], verdict]);
 		assert.deepEqual(report.findings.map(({ severity }) => severity), wanted.map(([severity]) => severity));
 		wanted.forEach(([, text], index) => assert.match(report.findings[index].text, text));
 		assert.deepEqual(report.open_questions.map(({ severity }) => severity), open);
@@ -478,6 +477,9 @@ test("--report-out refuses a review that no commit or author pins", (t) => {
 	assert.match(place.run(...place.args({ "usage-out": place.file })).stderr, /need two files/);
 	spawnSync("mkfifo", [join(place.dir, "pipe")]);
 	assert.match(place.run(...place.args({ "report-out": join(place.dir, "pipe") })).stderr, /not a regular file/);
+	writeFileSync(join(place.cwd, "notes.md"), "untracked\n");
+	assert.match(place.run(...place.args()).stderr, /every new file/);
+	rmSync(join(place.cwd, "notes.md"));
 	writeFileSync(join(place.cwd, "app.ts"), "export const v = 3;\n");
 	assert.match(place.run(...place.args()).stderr, /commit the change first/);
 	assert.match(place.run(...place.args({ "report-out": join(place.dir, "absent/report.json") })).stderr, /^REVIEWER_UNAVAILABLE: --report-out cannot be written/m);

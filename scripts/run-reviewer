@@ -265,14 +265,13 @@ const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer
 function pinCommits(baseSha) {
 	try {
 		if (git("rev-parse", "--show-prefix").trim()) return unavailable("--report-out covers the whole commit: run it from the top of the repository");
-		if (git("status", "--porcelain", "--untracked-files=no").trim()) return unavailable("--report-out reviews commits: commit the change first");
+		if (git("status", "--porcelain").trim()) return unavailable("--report-out reviews commits: commit the change first, and commit, ignore or move every new file");
 		const names = (...paths) => git("diff", "--name-only", "-z", baseSha, "--", ...paths).split("\0").filter(Boolean);
 		const reviewed = new Set(names(...REVIEWED));
-		const untracked = git("ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
 		return {
 			base: git("rev-parse", "--verify", `${baseSha}^{commit}`).trim(),
 			head: git("rev-parse", "HEAD").trim(),
-			not_reviewed: [...names(".").filter((name) => !reviewed.has(name)), ...untracked],
+			not_reviewed: names(".").filter((name) => !reviewed.has(name)),
 		};
 	} catch (error) {
 		return unavailable(`--report-out cannot read the commits: ${error.message}`);
