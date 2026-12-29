@@ -26,7 +26,7 @@ const ATTEMPTS = 2;
 const MAX_PROBLEMS = 3;
 const MAX_DIGEST = 600_000;
 const MIN_QUOTE = 12;
-const LIMITS = { slug: 40, title: 120, cause: 800, request: 4000, proof: 600 };
+const LIMITS = { slug: 30, title: 120, cause: 800, request: 4000, proof: 600 };
 
 const SECRETS = /\b(?:gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|AIza|glpat-|lin_api_)[\w-]{8,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*|(?<=\bBearer\s)[\w.~+/-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 /** `KEY=value`, for a key named like a secret. A number is a count of tokens. */
@@ -177,7 +177,7 @@ Answer with one JSON block and nothing after it but the last line:
 
 \`\`\`json
 {"improvements":[{
-  "slug":"short-kebab-case-name",
+  "slug":"kebab-case-name, at most ${LIMITS.slug} characters",
   "target":"one of the places above",
   "title":"what changes, in ${language}, at most ${LIMITS.title} characters",
   "cause":"what goes wrong and what it cost, in ${language}, at most ${LIMITS.cause} characters",
