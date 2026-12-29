@@ -154,13 +154,18 @@ case_archive_from_template() {
   write_plan
   mkdir -p "$CASE_DIR/docs/plan"
   hash="$(cd "$CASE_DIR" && shasum -a 256 PLAN.md | awk '{print $1}')"
+  commit=0123456789abcdef0123456789abcdef01234567
   sed -e 's/<outcome>/templated archive/' \
       -e 's/<subject>/template archive case/' \
       -e "s|<sha256 of the exact root PLAN.md bytes>|$hash|" \
       -e 's/^- Tier:.*/- Tier: standard; review: single/' \
+      -e "s/<commit ID alone, or none>/$commit/" \
       "$ROOT_DIR/workflow/templates/plan-archive.md" \
       | awk '{printf "%s\r\n", $0}' \
       >"$CASE_DIR/docs/plan/20260913-tpl.md"
+
+  [ "$(sed -n '/^## Metadata/,/^## Outcome/p' "$CASE_DIR/docs/plan/20260913-tpl.md" | grep -i '^- Commit' | tr -d '\r')" = "- Commit: $commit" ] ||
+    fail "template must ask for the commit ID alone (workflow/plan-archive.md § Archive Format)"
 
   output="$(cd "$CASE_DIR" && "$CLEANUP" --archive docs/plan/20260913-tpl.md)"
   printf '%s\n' "$output" | jq -e '.removed == "PLAN.md" and .archive == "docs/plan/20260913-tpl.md"' >/dev/null ||

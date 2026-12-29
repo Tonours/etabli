@@ -97,6 +97,12 @@ ending and keep the capitalization and spacing so ADR-0052's grep can count it.
 | standard | single or full |
 | high-risk | full |
 
+`- Commit:` takes the commit ID alone, or `none`. In a public repository, keep
+runtime branch names and full pull request URLs out of the metadata: they can
+match the private patterns of its leak scan, and a local scan without those
+patterns misses them. When you adapt an older archive, replace its
+`Commit / branch` field instead of copying it.
+
 If cleanup refuses the record, correct the archive and retry with the same
 root plan. Existing archives keep their recorded wording and exposure.
 See `workflow/templates/plan-archive.md` for the complete skeleton.
