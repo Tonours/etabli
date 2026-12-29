@@ -74,15 +74,15 @@ function claudeFiles(cwd) {
 		.map((name) => join(folder, name));
 }
 
-/** The calls and messages of one transcript, in order. */
-function readClaude(file) {
+/** The calls and messages of one transcript, in order, from the lines `within` takes. */
+function readClaude(file, within) {
 	const steps = [];
 	const calls = new Map();
 	const spent = new Map();
 	for (const { type, message, timestamp, requestId, isMeta } of readLines(file)) {
 		const at = Date.parse(timestamp ?? "");
-		if (!["user", "assistant"].includes(type) || Number.isNaN(at)) continue;
-		if (message?.usage) spent.set(requestId ?? timestamp, { ...message.usage, at });
+		if (!["user", "assistant"].includes(type) || Number.isNaN(at) || !within(at)) continue;
+		if (message?.usage) spent.set(requestId ?? timestamp, message.usage);
 		const blocks = typeof message?.content === "string" ? [{ type: "text", text: message.content }] : (message?.content ?? []);
 		for (const block of blocks) {
 			if (block.type === "tool_use") {
@@ -109,12 +109,9 @@ function often(names, least) {
 
 /** What the folder of these sessions holds of their own time. */
 function tracesOf(cwd, sessions) {
-	const within = ({ at }) => sessions.some(({ from, to }) => !(at < Date.parse(from)) && !(at > Date.parse(to)));
+	const within = (at) => sessions.some(({ from, to }) => !(at < Date.parse(from)) && !(at > Date.parse(to)));
 	return claudeFiles(cwd)
-		.map((file) => {
-			const { steps, usage } = readClaude(file);
-			return { name: basename(file, ".jsonl").slice(0, 8), agent: file.includes("/subagents/"), steps: steps.filter(within), usage: usage.filter(within) };
-		})
+		.map((file) => ({ name: basename(file, ".jsonl").slice(0, 8), agent: file.includes("/subagents/"), ...readClaude(file, within) }))
 		.filter(({ steps }) => steps.length);
 }
 

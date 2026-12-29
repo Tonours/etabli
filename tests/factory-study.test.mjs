@@ -115,6 +115,12 @@ test("an order has the traces of its own time, and a folder without one is said"
 	assert.match(text, /sessions 1, subagents 0, tool calls 1, failed 0/);
 	assert.match(text, /tokens: 1000 fresh/);
 	assert.ok(!text.includes(QUOTE));
+	place.order.sessions = [{ ...session, to: later(20) }];
+	rmSync(join(folder, "o1.md"));
+	assert.equal(place.run("--digest", folder).status, 0);
+	const cut = readFileSync(join(folder, "o1.md"), "utf8");
+	assert.match(cut, /CALL Bash .*\n {4}-> no result/);
+	assert.ok(!cut.includes(QUOTE), "a result that came after the order");
 	place.order.sessions = [session, { harness: "claude", cwd: "/nowhere" }];
 	assert.equal(place.run().status, 0);
 	assert.deepEqual(place.report().coverage, [{ order: "o1", traces: 2, complete: false }]);
