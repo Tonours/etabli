@@ -42,8 +42,21 @@ Every plan must be executable slice-by-slice by a small local model (64K working
 
 1. Inspect Git state and decisive sources using targeted reads (`offset`/`limit`, `grep`); separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source freshness, conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
 2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
-3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name.
+3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name. For a change to CLI argument parsing, complete § CLI argument parsing.
 4. Decompose work per § Slice design, verify the smallest end-to-end slice and its environment, and apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
+
+## CLI argument parsing
+
+Only for an order that changes how a CLI parses its arguments. Complete it in the plan before READY:
+
+- **Callers:** list with path:line the production callers that forward free text, including generated commands and wrappers. For each wrapper, name every implementation it can select, older ones included. If none, record the search that shows it.
+- **Expected behavior:** for each affected boundary, record the exit code, the output stream and the value received. Cover these cases and say why any does not apply:
+  - help combined with an invalid flag, in both orders;
+  - a repeated flag, and a flag whose operand is missing or looks like a flag;
+  - a numeric operand that is empty, zero, negative, at a limit, `NaN` or `Infinity`;
+  - literal text after `--`, including text that looks like a flag.
+- **Real caller:** send flag-like text through the real caller and check what the implementation receives. A direct CLI call does not cover this. When both old and new implementations are supported, run the case against both.
+- **Before first submission:** name the focused tests for these cases and their command. They run green before the change is first submitted for review. They add to the existing CI, review, scope and proof requirements and replace none.
 
 ## Completion Evidence
 
