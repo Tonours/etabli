@@ -318,20 +318,13 @@ function readFindings(text, axis) {
 const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table", "Extra-lens"], threat: ["Deciding inputs", "Reused guards", "Deferrals", "Entry-point inventory", "Rollout", "Attack tests"] };
 const missingSection = (text, axis) => SECTIONS[axis].find((name) => !new RegExp(`^[#*\\s]*${name}\\b`, "im").test(text));
 
-/** `None.` can go on with checks the reviewer did not run: still no question. Anything else said there is one. */
-function asksNothing(question) {
-	const [none, ...said] = question.replace(/\*\*|__/g, "").split(/(?<=[.;:])\s+/);
-	const unrun = /\b(?:tests?|suite|ci|checks?|build|lint|npm|pr|pull request)\b.*\b(?:not|never)\b.*\b(?:verified|run|executed|checked)\b[^?]*$/is;
-	return /^\W*none\W*$/i.test(none) && said.every((sentence) => unrun.test(sentence) && !/\b(?:high|medium|low|but|except|however)\b/i.test(sentence));
-}
-
 /** An open question counts at the highest severity it names, and at high when it names none. */
 function readOpenQuestions(text) {
 	const section = text.match(/^#+\s*open questions\W*$([\s\S]*?)(?=^#+\s|^Verdict\s*:|(?![\s\S]))/im)?.[1].trim() ?? "";
-	if (!section) return [];
+	if (!section || /^\W*none\b\W*$/i.test(section)) return [];
 	return section
 		.split(/\n(?=\s*(?:[-*]|\d+[.)])\s)/)
-		.filter((question) => question.trim() && !asksNothing(question.trim()))
+		.filter((question) => question.trim())
 		.map((question) => ({ severity: ["high", "medium", "low"].find((level) => new RegExp(`\\b${level}\\b`, "i").test(question)) ?? "high", text: question.trim() }));
 }
 
