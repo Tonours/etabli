@@ -260,6 +260,13 @@ function collectImages(spec) {
 
 const REVIEWED = [".", ":(exclude)dist/**", ":(exclude)build/**", ":(exclude)bun.lock", ":(exclude)package-lock.json", ":(exclude)pnpm-lock.yaml", ":(exclude)yarn.lock"];
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 20_000_000 });
+const changed = (range, paths) => git("diff", "--name-only", "-z", ...range, "--", ...paths).split("\0").filter(Boolean);
+/** What the patch shows. A change made of generated files only is read whole: nothing else would be. */
+const shown = (range) => (changed(range, REVIEWED).length ? REVIEWED : ["."]);
+function leftOut(range) {
+	const reviewed = new Set(changed(range, shown(range)));
+	return changed(range, ["."]).filter((name) => !reviewed.has(name));
+}
 
 /** The commits a report is about. The patch is read from the working tree, so that must hold nothing more. */
 function pinCommits(baseSha) {
@@ -267,12 +274,10 @@ function pinCommits(baseSha) {
 		if (git("rev-parse", "--show-prefix").trim()) return unavailable("--report-out covers the whole commit: run it from the top of the repository");
 		const own = relative(realpathSync(git("rev-parse", "--show-toplevel").trimEnd()), realpathSync(reportFile));
 		if (git("status", "--porcelain", "-z", "--untracked-files=all").split("\0").some((entry) => entry && entry !== `?? ${own}`)) return unavailable("--report-out reviews commits: commit the change first, and commit, ignore or move every new file");
-		const names = (...paths) => git("diff", "--name-only", "-z", baseSha, "--", ...paths).split("\0").filter(Boolean);
-		const reviewed = new Set(names(...REVIEWED));
 		return {
 			base: git("rev-parse", "--verify", `${baseSha}^{commit}`).trim(),
 			head: git("rev-parse", "HEAD").trim(),
-			not_reviewed: names(".").filter((name) => !reviewed.has(name)),
+			not_reviewed: leftOut([baseSha]),
 		};
 	} catch (error) {
 		return unavailable(`--report-out cannot read the commits: ${error.message}`);
@@ -325,8 +330,10 @@ function readOpenQuestions(text) {
 
 function buildDiffFromBase(baseSha) {
 	try {
-		const out = git("diff", ...(report ? [report.base, report.head] : [baseSha]), "--", ...REVIEWED);
-		if (out.trim()) return out;
+		const range = report ? [report.base, report.head] : [baseSha];
+		const out = git("diff", ...range, "--", ...shown(range));
+		const missing = leftOut(range);
+		if (out.trim()) return missing.length ? `Also changed, and left out of this patch: ${missing.join(", ")}\n\n${out}` : out;
 	} catch (error) {
 		return unavailable(`--diff-base failed: ${error.message}`);
 	}
