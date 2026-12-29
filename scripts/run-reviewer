@@ -319,10 +319,10 @@ const NO_QUESTION = /^\W*none\b\W*$|^\W*none[*_]*[.;:](?![\s\S]*(?:\?|\b(?:high|
 /** An open question counts at the highest severity it names, and at high when it names none. */
 function readOpenQuestions(text) {
 	const section = text.match(/^#+\s*open questions\W*$([\s\S]*?)(?=^#+\s|^Verdict\s*:|(?![\s\S]))/im)?.[1].trim() ?? "";
-	if (!section || NO_QUESTION.test(section)) return [];
+	if (!section) return [];
 	return section
 		.split(/\n(?=\s*(?:[-*]|\d+[.)])\s)/)
-		.filter((question) => question.trim())
+		.filter((question) => question.trim() && !NO_QUESTION.test(question.trim()))
 		.map((question) => ({ severity: ["high", "medium", "low"].find((level) => new RegExp(`\\b${level}\\b`, "i").test(question)) ?? "high", text: question.trim() }));
 }
 
