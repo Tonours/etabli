@@ -299,11 +299,12 @@ function readFindings(text, axis) {
 		if (found) findings.push({ severity: (found[1] ?? found[2]).toLowerCase(), text: line.trim() });
 		else if (OTHER_START.test(line)) return undefined;
 		else if (!findings.length) {
-			if (!none.test(section)) return undefined;
+			/** A number alone on its line, such as `**1**`, only announces the finding below it. */
+			if (!none.test(section) && !/^\W*(?:\d+\W*)?$/.test(line)) return undefined;
 		}
 		else findings.at(-1).text += `\n${line.trimEnd()}`;
 	}
-	if (findings.length && none.test(section)) return undefined;
+	if (findings.length > 0 === none.test(section)) return undefined;
 	if (findings.some(({ text: body }) => body.match(/^\W*(?:file|issue)\W*[:/]/gim)?.length > 2)) return undefined;
 	return findings.map(({ severity, text: body }) => ({ severity, text: body.trim() }));
 }

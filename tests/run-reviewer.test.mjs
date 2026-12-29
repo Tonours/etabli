@@ -385,6 +385,7 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 		["No findings.", "None.", "GO", [], []],
 		["severity / medium  \nfile / `a.rs`  \nissue / It breaks.\nseverity / low\nfile / b.rs\nissue / Unclear.", "None.", "BLOCK", [["medium", /It breaks\.$/], ["low", /Unclear\.$/]], []],
 		["severity: high  \nfile: `a.rs`  \nissue: It breaks.\n\nseverity: low\nfile: b.rs", "- **Potential low.** Maybe.\n- Something else.\n- A low limit loses writes. Potential severity: high.", "BLOCK", [["high", /It breaks\.$/], ["low", /b\.rs$/]], ["low", "high", "high"]],
+		["**1**\n\nseverity: high\nfile: a.rs\nissue: It breaks.\n\n**2**\nseverity: low\nfile: b.rs", "None.", "BLOCK", [["high", /It breaks\.\n\n\*\*2\*\*$/], ["low", /b\.rs$/]], []],
 		["medium / `a.rs` / 3 / Wrong / Bad / Why / Fix\n\n**high** / b.rs / 4 / Worse", "None.", "GO WITH NOTES", [["medium", /Fix$/], ["high", /Worse$/]], []],
 	];
 	for (const [findings, questions, verdict, wanted, open] of cases) {
@@ -428,6 +429,8 @@ test("a report is incomplete unless the review ended, from the model asked, in a
 		[{ stdout: output.pi(answered("low / a.rs / 1 / x / y\n\ncritical / b.rs / 2 / x / y")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.\n\n### Additional findings\n\nseverity: high\nfile: b.rs")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.\n\nseverity: high\nfile: b.rs")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("")) }, 0, /findings are in a form/],
+		[{ stdout: output.pi(answered("**1**\n\n**2**")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.\n\nExcept in b.rs, which loses data.")) }, 0, /findings are in a form/],
 		[{ stdout: output.pi(answered("No findings.", "None.", "Verdict: GO\n\nVerdict: maybe")) }, 0, /does not end with a verdict/],
 		[{ stdout: output.pi(answered("No findings.", "None.", "")) }, 0, /does not end with a verdict/],
