@@ -48,7 +48,7 @@ function setup(t, reply = answer(improvement()), { codex = "exit 0" } = {}) {
 	);
 	writeFileSync(join(traces, "abc/subagents/agent-x.jsonl"), lines({ type: "user", timestamp: later(20), message: { content: "Map the area." } }));
 	const order = { id: "o1", project: "web", slug: "fix-it", request: "Fix it.", phase: "delivered", facts: [{ kind: "submit", by: "agent", at: AT, body: { checks: "npm test" } }], sessions: [{ harness: "claude", cwd }] };
-	const input = { targets: [{ name: "rules", about: "what agents read" }], settled: [{ title: "Old idea", state: "dismissed" }], orders: [order] };
+	const input = { targets: [{ name: "rules", about: "what agents read" }], settled: [{ title: "Old idea of me@example.org", state: "dismissed" }], orders: [order] };
 	const model = "gpt-6.2-sol";
 	const thread = "01a2a748-43b4-7df2-9970-0851b7ab0658";
 	writeFileSync(join(dir, ".codex/sessions", `rollout-${thread}.jsonl`), lines({ type: "turn_context", payload: { model } }));
@@ -90,6 +90,36 @@ test("a digest counts what cost the order and says nothing private", (t) => {
 	assert.equal(existsSync(join(place.dir, "asked")), false);
 });
 
+test("a secret between quotes goes whole, escaped or cut", (t) => {
+	const place = setup(t);
+	const folder = join(place.dir, "digest");
+	mkdirSync(folder);
+	const words = "correct horse battery staple";
+	place.order.request = [`PASSWORD="${words}"`, `{"client_secret": "a \\"${words}"}`, `api_key='${words}' kept`, JSON.stringify({ command: `DB_PASSWORD="${words}" run` })].join("\n");
+	place.order.facts[0].body = { checks: `${"x".repeat(2950)} PASSWORD="${words} ${words}"` };
+	assert.equal(place.run("--digest", folder).status, 0);
+	const text = readFileSync(join(folder, "o1.md"), "utf8");
+	for (const word of words.split(" ")) assert.ok(!text.includes(word), word);
+	assert.match(text, /api_key=<secret> kept/);
+	assert.match(text, /DB_PASSWORD=<secret> run/);
+});
+
+test("an order has the traces of its own time, and a folder without one is said", (t) => {
+	const place = setup(t);
+	const folder = join(place.dir, "digest");
+	mkdirSync(folder);
+	const [session] = place.order.sessions;
+	place.order.sessions = [{ ...session, from: later(150), to: later(250) }];
+	assert.equal(place.run("--digest", folder).status, 0);
+	const text = readFileSync(join(folder, "o1.md"), "utf8");
+	assert.match(text, /sessions 1, subagents 0, tool calls 1, failed 0/);
+	assert.match(text, /tokens: 1000 fresh/);
+	assert.ok(!text.includes(QUOTE));
+	place.order.sessions = [session, { harness: "claude", cwd: "/nowhere" }];
+	assert.equal(place.run().status, 0);
+	assert.deepEqual(place.report().coverage, [{ order: "o1", traces: 2, complete: false }]);
+});
+
 test("an improvement is kept with what proves it, and the traces are gone afterwards", (t) => {
 	const place = setup(t);
 	const { status, stderr } = place.run();
@@ -100,7 +130,7 @@ test("an improvement is kept with what proves it, and the traces are gone afterw
 	assert.deepEqual(coverage, [{ order: "o1", traces: 2, complete: true }]);
 	assert.equal(model, "gpt-6.2-sol");
 	assert.equal(place.read("seen"), "o1.md\n");
-	assert.match(place.read("asked"), /dismissed: Old idea/);
+	assert.match(place.read("asked"), /dismissed: Old idea of <email>/);
 	assert.equal(existsSync(place.read("folder").trim()), false);
 	assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
 });

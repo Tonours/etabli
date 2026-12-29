@@ -20,6 +20,7 @@ FILE is what Fleet knows of the orders:
 {"targets":[{"name","about","repo"}],"settled":[{"title","state"}],
  "orders":[{"id","project","slug","request","phase","facts":[],"sessions":[{"harness","cwd","from","to"}]}]}
 A target's repo is optional: its commits since the first order say what is mended already.
+A session's from and to are optional ISO dates: what its folder holds outside of them belongs to another order.
 --digest writes the condensed traces to an empty folder and asks no model.
 `;
 const ATTEMPTS = 2;
@@ -28,9 +29,12 @@ const MAX_DIGEST = 600_000;
 const MIN_QUOTE = 12;
 const LIMITS = { slug: 30, title: 120, cause: 800, request: 4000, proof: 600 };
 
-const SECRETS = /\b(?:gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|AIza|glpat-|lin_api_)[\w-]{8,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*|(?<=\bBearer\s)[\w.~+/-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
-/** `KEY=value`, for a key named like a secret. A number is a count of tokens. */
-const NAMED_SECRETS = /\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIALS?)\w*["']?\s*[=:]\s*["']?)(?!\d+\b)[^\s"',}]{6,}/gi;
+const SECRETS = /\b(?:gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|AIza|glpat-|lin_api_)[\w-]{8,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*|(?<=\bBearer\s)[\w.~+/-]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|(?=…)|$)/g;
+/**
+ * `KEY=value`, for a key named like a secret: up to the closing quote, or to where the text was cut.
+ * A number is a count of tokens.
+ */
+const NAMED_SECRETS = /\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIALS?)\w*(?:\\*["'])?\s*[=:]\s*)(?:(\\*["'])(?:\\.|[^\\\n…])*?(?:\2|(?=…|\n|$))|(?!\d+\b)[^\s"',}\\]{6,})/gi;
 
 /** Nothing here has a use for who the owner is, and a proposal can end in a public pull request. */
 function redact(text) {
@@ -78,7 +82,7 @@ function readClaude(file) {
 	for (const { type, message, timestamp, requestId, isMeta } of readLines(file)) {
 		const at = Date.parse(timestamp ?? "");
 		if (!["user", "assistant"].includes(type) || Number.isNaN(at)) continue;
-		if (message?.usage) spent.set(requestId ?? timestamp, message.usage);
+		if (message?.usage) spent.set(requestId ?? timestamp, { ...message.usage, at });
 		const blocks = typeof message?.content === "string" ? [{ type: "text", text: message.content }] : (message?.content ?? []);
 		for (const block of blocks) {
 			if (block.type === "tool_use") {
@@ -103,11 +107,23 @@ function often(names, least) {
 	return [...seen].filter(([, times]) => times >= least).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, times]) => `- ${times} x ${name}`);
 }
 
+/** What the folder of these sessions holds of their own time. */
+function tracesOf(cwd, sessions) {
+	const within = ({ at }) => sessions.some(({ from, to }) => !(at < Date.parse(from)) && !(at > Date.parse(to)));
+	return claudeFiles(cwd)
+		.map((file) => {
+			const { steps, usage } = readClaude(file);
+			return { name: basename(file, ".jsonl").slice(0, 8), agent: file.includes("/subagents/"), steps: steps.filter(within), usage: usage.filter(within) };
+		})
+		.filter(({ steps }) => steps.length);
+}
+
 function digest(order) {
-	const folders = [...new Set(order.sessions.filter(({ harness }) => harness === "claude").map(({ cwd }) => cwd))];
+	const claude = order.sessions.filter(({ harness }) => harness === "claude");
+	const folders = [...new Set(claude.map(({ cwd }) => cwd))].map((cwd) => tracesOf(cwd, claude.filter((session) => session.cwd === cwd)));
+	const missing = folders.filter((traces) => !traces.length).length;
 	const unread = [...new Set(order.sessions.filter(({ harness }) => harness !== "claude").map(({ harness }) => harness))];
-	const traces = folders.flatMap(claudeFiles).map((file) => ({ name: basename(file, ".jsonl").slice(0, 8), agent: file.includes("/subagents/"), ...readClaude(file) }));
-	const read = traces.filter(({ steps }) => steps.length).sort((a, b) => a.steps[0].at - b.steps[0].at);
+	const read = folders.flat().sort((a, b) => a.steps[0].at - b.steps[0].at);
 	const calls = read.flatMap(({ steps }) => steps.filter(({ kind }) => kind === "call"));
 	const sum = (key) => read.flatMap(({ usage }) => usage).reduce((all, usage) => all + (usage[key] ?? 0), 0);
 	const failed = calls.filter(({ error }) => error);
@@ -120,6 +136,7 @@ function digest(order) {
 		`## Counts\n\n- sessions ${read.filter(({ agent }) => !agent).length}, subagents ${read.filter(({ agent }) => agent).length}, tool calls ${calls.length}, failed ${failed.length}`,
 		`- tokens: ${sum("input_tokens") + sum("cache_creation_input_tokens")} fresh, ${sum("cache_read_input_tokens")} from cache, ${sum("output_tokens")} written`,
 		...(unread.length ? [`- not read here: the sessions of ${unread.join(", ")}`] : []),
+		...(missing && read.length ? [`- not found: the transcripts of ${missing} of ${folders.length} folders`] : []),
 		...(read.length ? [] : ["- no transcript was found: only what Fleet recorded is known"]),
 		`## Failed calls, by message\n\n${list(often(failed.map(({ name, output }) => `${name}: ${cut(flat(output ?? ""), 200)}`), 1))}`,
 		`## Same call three times or more\n\n${list(often(calls.map(({ name, input }) => `${name} ${cut(input, 200)}`), 3))}`,
@@ -137,7 +154,7 @@ function digest(order) {
 	});
 	const whole = redact(`${head.join("\n\n")}\n\n${body.join("\n\n")}\n`);
 	const kept = whole.length > MAX_DIGEST ? `${whole.slice(0, MAX_DIGEST)}\n[the rest is left out]\n` : whole;
-	return { text: kept, traces: read.length, complete: read.length > 0 && !unread.length && kept === whole };
+	return { text: kept, traces: read.length, complete: read.length > 0 && !missing && !unread.length && kept === whole };
 }
 
 /** What changed in a place since the orders began: a trouble can be mended already. */
@@ -168,8 +185,8 @@ Then name at most ${MAX_PROBLEMS} improvements, the most useful first. Fewer is 
 - Each one removes a cause, seen in the traces, that will come back in other orders. One bad moment is not a cause.
 - Never propose to loosen a check, a review, a limit or a guard, or to skip a proof: the factory must not learn to pass more easily.
 - One improvement is one small change in one of these places:
-${targets.map(({ name, about }) => `  - ${name}: ${about}`).join("\n")}
-${settled.length ? `- These were proposed before. Do not repeat one that was dismissed or still waits. Name one that was started only if the traces show the trouble again, and say so in the cause:\n${settled.map(({ title, state }) => `  - ${state}: ${title}`).join("\n")}` : ""}
+${targets.map(({ name, about }) => `  - ${name}: ${redact(about)}`).join("\n")}
+${settled.length ? `- These were proposed before. Do not repeat one that was dismissed or still waits. Name one that was started only if the traces show the trouble again, and say so in the cause:\n${settled.map(({ title, state }) => `  - ${state}: ${redact(title)}`).join("\n")}` : ""}
 
 ${mended.length ? `- These changes were made since the orders began. Do not propose what one of them already does:\n${mended.join("\n")}` : ""}
 
