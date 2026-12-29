@@ -16,10 +16,10 @@ French chat. English code, commands and commits. Support claims and challenge as
 - Planned work requires a covering READY plan. Pi writes in parent only, runs skill scripts via Bash after reading `SKILL.md`. Never invent skill tools or claim Bash unavailable. Keep Pi hunters separate and read-only. Claude may delegate one READY step per `workflow/skills/implementation-loop.md`.
 - End assessments, reviews and diagnoses with findings. Otherwise act on sufficient evidence. Follow `workflow/answer-quality.md`. For resumption save state, decisions and next action in plan or distilled vault note if planless. No transcripts, raw plans or ad hoc `/tmp` handoffs. Finished one-offs need no note. At task boundaries over ~150k context hand off and propose `/clear`. Keep the session model.
 - On `basalt-local`, stop after two failures on one hypothesis or more than 12 tool turns without new evidence, verified progress or a narrower reproducer. A planned run is then `blocked`. Without a plan, `scripts/run-reviewer` can ask a stronger model first.
-- Long background work uses `workflow/skills/orchestration.md`. No approval pauses. Stop only for host gates or user-only input. Never expose or commit secrets.
+- Long background work uses `workflow/skills/orchestration.md`. Wake on each result or unusual log line: blocked work still shows as running. Detach servers you leave to the user. No approval pauses. Stop only for host gates or user-only input. Never expose or commit secrets.
 
 ## Code and publication
 
-- YAGNI, KISS, DRY. Preserve unrelated work, validation, security and error handling. Apply implementation-loop §12b. Strict TypeScript, ES modules, no `any`, local runner, focused checks and available type check. macOS uses BSD `sed -i ''`, `sed -n 'N,Mp'`, never GNU `N,+M`.
+- YAGNI, KISS, DRY. Preserve unrelated work, validation, security and error handling. Apply implementation-loop §12b. Strict TypeScript, ES modules, no `any`, no non-doc comments, local runner, focused checks and available type check. macOS uses BSD `sed -i ''`, `sed -n 'N,Mp'`, never GNU `N,+M`.
 - Review by severity with file/line evidence. One behavior per PR. Use `workflow/ticket-template.md` and `workflow/git-contract.md` (branches and commit subjects).
 - Open/rewrite PRs via `pr` and `workflow/pr-body-contract.md`. Linear tickets and comments in English, `write-direct` voice. No AI attribution. Work-org PRs, commits, Linear and review comments name no non-Claude provider or model.
