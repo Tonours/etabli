@@ -409,6 +409,17 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 	}
 });
 
+test("the reviewer is told which files the patch leaves out, and reads them when nothing else changed", (t) => {
+	const place = reportSetup(t, "codex", { stdout: lines(say(answered("No findings.")), { type: "turn.completed" }) });
+	place.run(...place.args());
+	assert.match(place.read("stdin"), /left out of this patch: bun\.lock\n\ndiff --git a\/app\.ts/);
+	writeFileSync(join(place.cwd, "bun.lock"), "newer\n");
+	spawnSync("git", ["-c", "user.email=t@local", "-c", "user.name=Test", "commit", "-qam", "lock"], { cwd: place.cwd });
+	place.run(...place.args({ "diff-base": place.head }));
+	assert.match(place.read("stdin"), /^\+newer$/m);
+	assert.deepEqual(place.report().not_reviewed, []);
+});
+
 test("a clean Threat report keeps its paragraph on the attacker", (t) => {
 	const text = "Findings\n\nNo findings.\n\nThe protected asset is the queue. A caller controls its name.\n\n### Deciding inputs\n\n| a | b |\n\n### Reused guards\n\nnone\n\n### Deferrals\n\nnone\n\n### Entry-point inventory\n\nnone\n\n### Rollout\n\nnone\n\n### Attack tests\n\nnone\n\nVerdict: GO\nSTATUS: complete";
 	const place = reportSetup(t, "pi", { stdout: output.pi(text) });
