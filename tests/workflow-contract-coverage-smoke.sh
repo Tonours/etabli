@@ -67,6 +67,15 @@ assert_contains "$ROOT_DIR/workflow/spec.md" "A change gets two review rounds at
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" "Removing a surface that no run uses is standard too"
 assert_contains "$ROOT_DIR/claude/README.md" "## Failure ownership"
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Record four inventories"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "complete § CLI argument parsing."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name every implementation it can select, older ones included"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "help combined with an invalid flag, in both orders;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "a repeated flag, and a flag whose operand is missing or looks like a flag;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "a numeric operand that is empty, zero, negative, at a limit,"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "including text that looks like a flag."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "send flag-like text through the real caller"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "When both old and new implementations are supported, run the case against both."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "They run green before the change is first submitted for review."
 
 # A reviewer that never read its template, or stopped early, must not pass as clean.
 assert_contains "$ROOT_DIR/workflow/skills/review.md" "Every runner delivers the hunter template's full text in the brief"
