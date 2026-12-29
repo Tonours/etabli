@@ -78,3 +78,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0074](0074-start-every-external-reviewer-with-one-runner.md) — Start every external reviewer with one runner [accepted]
 - [0075](0075-stop-reviews-after-two-rounds.md) — Stop reviews after two rounds [accepted]
 - [0076](0076-replay-agent-failures-on-the-real-configuration.md) — Replay agent failures on the real configuration [accepted]
+- [0077](0077-study-the-traces-of-the-factory-and-change-nothing.md) — Study the traces of the factory, and change nothing [accepted]

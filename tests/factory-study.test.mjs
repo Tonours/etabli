@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+
+const SCRIPT = join(dirname(import.meta.dirname), "scripts/factory-study");
+const AT = "2026-12-29T06:00:00.000Z";
+const later = (seconds) => new Date(Date.parse(AT) + seconds * 1000).toISOString();
+const lines = (...events) => events.map((event) => `${JSON.stringify(event)}\n`).join("");
+/** In two parts, so that no secret scanner takes this file for a leak. */
+const TOKEN = `ghp_${"0123456789".repeat(2)}`;
+const QUOTE = "npm test ended with a missing fixture";
+
+const improvement = (more = {}) => ({
+	slug: "name-the-fixture",
+	target: "rules",
+	title: "Nommer la fixture",
+	cause: "La fixture manque.",
+	evidence: [{ order: "o1", quote: QUOTE }],
+	request: "Say which fixture a test needs.",
+	proof: "The replayed situation fails before.",
+	...more,
+});
+const answer = (...improvements) => `\`\`\`json\n${JSON.stringify({ improvements })}\n\`\`\`\n\nSTATUS: complete`;
+
+/** A home with the transcript of one order, and a `codex` that keeps what it was asked and gives `reply`. */
+function setup(t, reply = answer(improvement()), { codex = "exit 0" } = {}) {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "factory-study-test-")));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const cwd = join(dir, "threads/web/t1");
+	const traces = join(dir, ".claude/projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
+	for (const path of [join(dir, "bin"), join(dir, "tmp"), join(dir, ".codex/sessions"), join(traces, "abc/subagents")]) mkdirSync(path, { recursive: true });
+	const call = (id, seconds, name, input, output, error = false) => [
+		{ type: "assistant", timestamp: later(seconds), requestId: id, message: { usage: { input_tokens: 1000, output_tokens: 50 }, content: [{ type: "tool_use", id, name, input }] } },
+		{ type: "user", timestamp: later(seconds + 30), message: { content: [{ type: "tool_result", tool_use_id: id, is_error: error, content: output }] } },
+	];
+	const read = [1, 2, 3].flatMap((n) => call(`r${n}`, n * 100, "Read", { file_path: `${dir}/app.ts` }, "code"));
+	writeFileSync(
+		join(traces, "abc.jsonl"),
+		lines(
+			{ type: "user", timestamp: AT, message: { content: `Fix it. Ask someone@example.org, token ${TOKEN}` } },
+			...call("c1", 10, "Bash", { command: `API_KEY=${"abc".repeat(4)} npm test` }, QUOTE, true),
+			...read,
+			{ type: "assistant", timestamp: later(400), message: { content: [{ type: "text", text: "Done, 12 tokens: 123456789." }] } },
+		),
+	);
+	writeFileSync(join(traces, "abc/subagents/agent-x.jsonl"), lines({ type: "user", timestamp: later(20), message: { content: "Map the area." } }));
+	const order = { id: "o1", project: "web", slug: "fix-it", request: "Fix it.", phase: "delivered", facts: [{ kind: "submit", by: "agent", at: AT, body: { checks: "npm test" } }], sessions: [{ harness: "claude", cwd }] };
+	const input = { targets: [{ name: "rules", about: "what agents read" }], settled: [{ title: "Old idea of me@example.org", state: "dismissed" }], orders: [order] };
+	const model = "gpt-6.2-sol";
+	const thread = "01a2a748-43b4-7df2-9970-0851b7ab0658";
+	writeFileSync(join(dir, ".codex/sessions", `rollout-${thread}.jsonl`), lines({ type: "turn_context", payload: { model } }));
+	writeFileSync(join(dir, "stdout"), lines({ type: "thread.started", thread_id: thread }, { type: "item.completed", item: { type: "agent_message", text: reply } }, { type: "turn.completed", usage: { input_tokens: 9, output_tokens: 1 } }));
+	for (const [name, script] of [["codex", `cat > '${dir}/asked'; ls > '${dir}/seen'; pwd > '${dir}/folder'; cat '${dir}/stdout'; ${codex}`], ["claude", `echo called > '${dir}/claude'; exit 1`]]) {
+		writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${script}\n`);
+		chmodSync(join(dir, "bin", name), 0o755);
+	}
+	const env = { ...process.env, HOME: dir, TMPDIR: join(dir, "tmp"), PATH: `${dir}/bin:${process.env.PATH}` };
+	delete env.CLAUDE_CONFIG_DIR;
+	delete env.CODEX_HOME;
+	return {
+		dir,
+		input,
+		order,
+		read: (name) => readFileSync(join(dir, name), "utf8"),
+		report: () => JSON.parse(readFileSync(join(dir, "out.json"), "utf8")),
+		run: (...more) => {
+			writeFileSync(join(dir, "in.json"), JSON.stringify(input));
+			return spawnSync(process.execPath, [SCRIPT, "--orders", join(dir, "in.json"), ...(more.length ? more : ["--out", join(dir, "out.json")])], { env, encoding: "utf8", timeout: 20_000 });
+		},
+	};
+}
+
+test("a digest counts what cost the order and says nothing private", (t) => {
+	const place = setup(t);
+	const folder = join(place.dir, "digest");
+	mkdirSync(folder);
+	assert.equal(place.run("--digest", folder).status, 0);
+	const text = readFileSync(join(folder, "o1.md"), "utf8");
+	assert.match(text, /sessions 1, subagents 1, tool calls 4, failed 1/);
+	assert.match(text, /tokens: 4000 fresh, 0 from cache, 200 written/);
+	assert.match(text, /3 x ~\/app\.ts/);
+	assert.match(text, /30 s at 06:00:10: Bash/);
+	assert.match(text, /CALL Bash .*\n {4}30 s -> FAILED npm test ended/);
+	assert.match(text, /tokens: 123456789/);
+	assert.match(text, /API_KEY=<secret>/);
+	for (const secret of ["someone@example.org", "ghp_0123", "abcabc", place.dir]) assert.ok(!text.includes(secret), secret);
+	assert.equal(existsSync(join(place.dir, "asked")), false);
+});
+
+test("a secret between quotes goes whole, escaped or cut", (t) => {
+	const place = setup(t);
+	const folder = join(place.dir, "digest");
+	mkdirSync(folder);
+	const words = "correct horse battery staple";
+	place.order.request = [`PASSWORD="${words}"`, `{"client_secret": "a \\"${words}"}`, `api_key='${words}' kept`, JSON.stringify({ command: `DB_PASSWORD="${words}" run` })].join("\n");
+	place.order.facts[0].body = { checks: `${"x".repeat(2950)} PASSWORD="${words} ${words}"` };
+	assert.equal(place.run("--digest", folder).status, 0);
+	const text = readFileSync(join(folder, "o1.md"), "utf8");
+	for (const word of words.split(" ")) assert.ok(!text.includes(word), word);
+	assert.match(text, /api_key=<secret> kept/);
+	assert.match(text, /DB_PASSWORD=<secret> run/);
+});
+
+test("an order has the traces of its own time, and a folder without one is said", (t) => {
+	const place = setup(t);
+	const folder = join(place.dir, "digest");
+	mkdirSync(folder);
+	const [session] = place.order.sessions;
+	place.order.sessions = [{ ...session, from: later(150), to: later(250) }];
+	assert.equal(place.run("--digest", folder).status, 0);
+	const text = readFileSync(join(folder, "o1.md"), "utf8");
+	assert.match(text, /sessions 1, subagents 0, tool calls 1, failed 0/);
+	assert.match(text, /tokens: 1000 fresh/);
+	assert.ok(!text.includes(QUOTE));
+	place.order.sessions = [{ ...session, to: later(20) }];
+	rmSync(join(folder, "o1.md"));
+	assert.equal(place.run("--digest", folder).status, 0);
+	const cut = readFileSync(join(folder, "o1.md"), "utf8");
+	assert.match(cut, /CALL Bash .*\n {4}-> no result/);
+	assert.ok(!cut.includes(QUOTE), "a result that came after the order");
+	place.order.sessions = [session, { harness: "claude", cwd: "/nowhere" }];
+	assert.equal(place.run().status, 0);
+	assert.deepEqual(place.report().coverage, [{ order: "o1", traces: 2, complete: false }]);
+});
+
+test("an improvement is kept with what proves it, and the traces are gone afterwards", (t) => {
+	const place = setup(t);
+	const { status, stderr } = place.run();
+	assert.equal(status, 0, stderr);
+	const { improvements, refused, coverage, model } = place.report();
+	assert.deepEqual(improvements, [improvement()]);
+	assert.deepEqual(refused, []);
+	assert.deepEqual(coverage, [{ order: "o1", traces: 2, complete: true }]);
+	assert.equal(model, "gpt-6.2-sol");
+	assert.equal(place.read("seen"), "o1.md\n");
+	assert.match(place.read("asked"), /dismissed: Old idea of <email>/);
+	assert.equal(existsSync(place.read("folder").trim()), false);
+	assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
+});
+
+test("what the traces do not say, or an agent could not use, is refused", (t) => {
+	const wrong = [
+		improvement({ slug: "invented", evidence: [{ order: "o1", quote: "a sentence nobody ever wrote" }] }),
+		improvement({ slug: "elsewhere", evidence: [{ order: "o2", quote: QUOTE }] }),
+		improvement({ slug: "short", evidence: [{ order: "o1", quote: "npm" }] }),
+		improvement({ slug: "place", target: "somewhere" }),
+		improvement({ slug: "Not A Slug" }),
+		improvement({ slug: "no-request", request: "" }),
+		improvement({ slug: "long", title: "x".repeat(121) }),
+		improvement({ slug: "one" }),
+		improvement({ slug: "one" }),
+		improvement({ slug: "two", request: `Look in ${"/home/"}someone/app.` }),
+		improvement({ slug: "three" }),
+		improvement({ slug: "four" }),
+	];
+	const place = setup(t, answer(...wrong));
+	assert.equal(place.run().status, 0);
+	const { improvements, refused } = place.report();
+	assert.deepEqual(improvements.map(({ slug }) => slug), ["one", "two", "three"]);
+	assert.equal(improvements[1].request, "Look in ~/app.");
+	assert.equal(refused.length, 9);
+});
+
+test("no improvement is an answer, and another reviewer is asked when the first gives none", (t) => {
+	const none = setup(t, answer());
+	assert.equal(none.run().status, 0);
+	assert.deepEqual(none.report().improvements, []);
+	for (const [reply, codex] of [["Nothing.\n\nSTATUS: complete", "exit 0"], [answer(), "exit 1"], ["```json\n{\n```\n\nSTATUS: complete", "exit 0"]]) {
+		const place = setup(t, reply, { codex });
+		assert.equal(place.run().status, 3);
+		assert.equal(place.read("claude"), "called\n");
+		assert.equal(place.report().status, "failed");
+		assert.match(place.report().reason, /gpt-6\.2-sol: .+; claude/);
+	}
+});
+
+test("a trouble mended since is told to the reviewer", (t) => {
+	const place = setup(t);
+	const repo = join(place.dir, "rules");
+	const git = (...args) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@local", ...args], { env: { ...process.env, ...(args.includes("--date") && { GIT_COMMITTER_DATE: args.at(-1) }) } }).status, 0);
+	mkdirSync(repo);
+	git("init", "-q");
+	for (const [subject, date] of [["old change", "2026-12-28T00:00:00Z"], ["name the fixture", "2026-12-29T07:00:00Z"]]) git("commit", "-q", "--allow-empty", "-m", subject, "--date", date);
+	git("update-ref", "refs/remotes/origin/main", "HEAD");
+	place.input.targets[0].repo = repo;
+	assert.equal(place.run().status, 0);
+	assert.match(place.read("asked"), /rules: name the fixture/);
+	assert.doesNotMatch(place.read("asked"), /old change/);
+});
+
+test("a session it cannot read is said, and a bad input asks nobody", (t) => {
+	const place = setup(t);
+	place.order.sessions = [{ harness: "codex", cwd: "/nowhere" }];
+	place.run();
+	assert.deepEqual(place.report().coverage, [{ order: "o1", traces: 0, complete: false }]);
+	assert.match(place.report().refused[0].why, /none of its quotes/);
+	for (const change of [{ orders: [] }, { targets: [] }, { orders: [{ ...place.order, id: "../x" }] }]) {
+		const other = setup(t);
+		Object.assign(other.input, change);
+		assert.equal(other.run().status, 2);
+		assert.equal(existsSync(join(other.dir, "asked")), false);
+	}
+});

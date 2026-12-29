@@ -223,4 +223,7 @@ policy and how to report a leaked credential.
   raise its tier. An order builds with no approval, so these floors are stricter
   than the tiers of an interactive run. They hold names common to every
   repository: one whose guards live elsewhere, like this one, takes no order.
+- [`scripts/factory-study`](scripts/factory-study): reads the traces of the last
+  Fleet orders and names at most three improvements, each with quotes the script
+  finds in the traces ([ADR-0077](docs/adr/0077-study-the-traces-of-the-factory-and-change-nothing.md)).
 - [`GLOSSARY.md`](GLOSSARY.md): the terms the contracts use.
