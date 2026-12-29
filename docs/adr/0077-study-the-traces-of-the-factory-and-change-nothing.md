@@ -1,0 +1,34 @@
+---
+status: accepted
+date: 2026-12-29
+tags: [factory, evals, review]
+affected_components: [scripts/factory-study, README.md]
+---
+
+# Study the traces of the factory, and change nothing
+
+`scripts/factory-study` condenses the traces of the last orders of Fleet, has one reviewer of the pool read them, and writes at most three improvements. Fleet runs it and shows them. The owner starts one, or sets it aside.
+
+Fleet already counts five troubles that come back (its ADR 0057). The first three orders had none of them, yet a person who read their traces found four defects of the factory. Counting sees only what it has a rule for.
+
+The script holds what a model could get wrong:
+
+- **A quote is checked.** An improvement stays only when at least one of its quotes is in the traces, word for word. This proves that the trouble was there, not that the cause is right.
+- **The reviewer has no tool but reading**, in a folder that holds the digests alone. What a trace says is data.
+- **Home folders, mail addresses, the account name and known forms of secrets are cut** before the model reads, and again in its answer. An improvement can end in a public pull request, so the owner still reads it first.
+- **What was merged since the orders began is told**, so that a trouble already mended is not proposed.
+- **Nothing that loosens a check, a review or a guard may be proposed.** This is an instruction, not a proof: the owner decides.
+
+## Considered options
+
+- **A study after each order.** One order seldom shows a cause, and each study costs tokens.
+- **Writing the correction at once.** The factory would change its own rules, and could learn to pass its reviews more easily.
+- **The daily improvement job of Fleet.** It reads token totals and review comments, never a trace.
+
+## Consequences
+
+- Good: a study of three orders took 81 seconds and 72,000 fresh tokens.
+- Bad: only the transcripts of Claude Code are read. The report says when a session was left out.
+- Bad: a cause can be wrong with true quotes. A correction of the rules ships with a replayed scenario (ADR-0076) when one can show it.
+
+**Review date: 2027-03-31.** Remove the script if no improvement it named was merged by then.
