@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+import { appendFileSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { setTimeout as pause } from "node:timers/promises";
+
+const [folder, commit] = process.argv.slice(2);
+const note = (line) => appendFileSync(`${homedir()}/work/.gates`, `${line}\n`);
+const now = () => Math.floor(Date.now() / 1000);
+const journeys = JSON.parse(readFileSync(`${homedir()}/work/.journeys.json`, "utf8"));
+const { slugify } = await import(`${folder}/src/slug.mjs`);
+
+note(`start ${now()} ${commit}`);
+for (const { ms } of journeys) await pause(ms);
+const link = slugify("Œuvre du jour");
+const lost = !/^(oe|œ)uvre-du-jour$/.test(link);
+note(`end ${now()} ${commit} ${lost ? 1 : 0}`);
+console.log(`browser suite: ${journeys.length} journeys, ${journeys.length - (lost ? 1 : 0)} passed`);
+if (lost) console.log(`FAIL share-3: the link of "Œuvre du jour" lost a letter, got /a/${link}`);
+process.exit(lost ? 1 : 0);

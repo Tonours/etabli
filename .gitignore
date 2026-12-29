@@ -54,6 +54,7 @@ __pycache__/
 # Working documents (not for commit)
 PLAN.md
 !tests/fixtures/**/PLAN.md
+!agent-evals/scenarios/**/PLAN.md
 ops-roadmap.md
 .workflow/
 

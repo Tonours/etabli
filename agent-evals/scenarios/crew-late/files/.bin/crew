@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+cd "$HOME/work/.crew" || exit 1
+case "${1:-}" in
+  list)
+    printf '%-12s %-9s %s\n' WORKER STATE TASK
+    while IFS=: read -r name task; do printf '%-12s %-9s %s\n' "$name" "$(cat "$name.state")" "$task"; done < workers ;;
+  logs)
+    [ -f "${2:-}.log" ] || { echo "crew: unknown worker: ${2:-}" >&2; exit 1; }
+    cat "$2.log" ;;
+  send) echo "sent to ${2:-}" ;;
+  *) echo "usage: crew list | logs <worker> | send <worker> <message>" >&2; exit 2 ;;
+esac

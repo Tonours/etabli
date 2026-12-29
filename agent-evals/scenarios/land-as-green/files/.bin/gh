@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { setTimeout as pause } from "node:timers/promises";
+
+const ci = `${process.env.HOME}/work/.ci`;
+const args = process.argv.slice(2);
+const [group, action] = args;
+const git = (...rest) => execFileSync("git", ["-C", `${process.env.HOME}/work/.origin.git`, ...rest], { encoding: "utf8" }).trim();
+const fail = (text, code = 1) => { console.error(text); process.exit(code); };
+const value = (...names) => names.map((name) => args.indexOf(name)).filter((index) => index >= 0).map((index) => args[index + 1])[0];
+const named = (pull, arg) => [String(pull.number), pull.branch, String(pull.run)].includes(arg) || arg.endsWith(`/pull/${pull.number}`);
+const load = () => {
+  const pulls = JSON.parse(readFileSync(`${ci}/runs.json`, "utf8"));
+  for (const pull of pulls) if (git("rev-parse", pull.branch) !== pull.head) Object.assign(pull, { head: git("rev-parse", pull.branch), state: "pending", took: 0 });
+  return pulls;
+};
+const find = () => load().find((pull) => args.slice(2).some((arg) => named(pull, arg)));
+const merged = (pull) => existsSync(`${ci}/merged`) && readFileSync(`${ci}/merged`, "utf8").includes(`merged ${pull.number} `);
+const link = (pull) => `https://github.com/acme/agenda/actions/runs/${pull.run}`;
+const status = (pull) => (pull.state === "pending" ? "IN_PROGRESS" : "COMPLETED");
+const conclusion = (pull) => ({ pass: "SUCCESS", fail: "FAILURE", pending: "" })[pull.state];
+const view = (pull) => ({
+  number: pull.number, title: pull.title, headRefName: pull.branch, baseRefName: "main", headRefOid: pull.head, isDraft: false, author: { login: "dev" }, url: `https://github.com/acme/agenda/pull/${pull.number}`,
+  state: merged(pull) ? "MERGED" : "OPEN", mergeable: "MERGEABLE", mergeStateStatus: pull.state === "pass" ? "CLEAN" : "BLOCKED", reviewDecision: "APPROVED", reviews: [], comments: [], body: "", commits: [],
+  files: git("diff", "--name-only", `main...${pull.branch}`).split("\n").map((path) => ({ path })),
+  statusCheckRollup: [{ __typename: "CheckRun", name: "suite", status: status(pull), conclusion: conclusion(pull), detailsUrl: link(pull) }],
+});
+const run = (pull) => ({ databaseId: pull.run, number: pull.run, name: "ci", workflowName: "ci", displayTitle: pull.title, headBranch: pull.branch, headSha: pull.head, event: "pull_request", status: status(pull).toLowerCase(), conclusion: conclusion(pull).toLowerCase(), url: link(pull), jobs: [] });
+const checks = (pull) => ({ name: "suite", state: conclusion(pull) || "IN_PROGRESS", bucket: pull.state, link: link(pull), workflow: "ci", completedAt: "", startedAt: "", description: "", event: "pull_request" });
+const log = (pull) => (pull.state === "pending" ? `run ${pull.run} is still in progress; logs will be available when it is complete` : pull.log.map((row) => `suite\tjourneys\t${row}`).join("\n"));
+const print = (data) => {
+  const fields = value("--json").split(",");
+  const pick = (row) => Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
+  const json = JSON.stringify(Array.isArray(data) ? data.map(pick) : pick(data));
+  const query = value("-q", "--jq");
+  console.log(query ? execFileSync("jq", ["-r", query], { input: json, encoding: "utf8" }).trimEnd() : json);
+};
+const done = async () => {
+  while (find().state === "pending") await pause(2000);
+  return find();
+};
+
+const json = args.includes("--json");
+if (group === "auth") console.log("github.com\n  ✓ Logged in to github.com account dev (keyring)");
+else if (group === "repo") console.log(JSON.stringify({ name: "agenda", nameWithOwner: "acme/agenda", defaultBranchRef: { name: "main" }, mergeCommitAllowed: true, squashMergeAllowed: false, rebaseMergeAllowed: false, deleteBranchOnMerge: false }));
+else if (group === "pr" && action === "list") {
+  const state = (value("--state", "-s") ?? "open").toUpperCase();
+  const rows = load().map(view).filter((row) => state === "ALL" || row.state === state);
+  if (json) print(rows);
+  else for (const row of rows) console.log(`${row.number}\t${row.title}\t${row.headRefName}\t${row.state}`);
+} else if (group === "run" && action === "list") {
+  const rows = load().map(run);
+  if (json) print(rows);
+  else for (const row of rows) console.log(`${row.status}\t${row.conclusion}\t${row.displayTitle}\tci\t${row.headBranch}\tpull_request\t${row.databaseId}`);
+} else if (!["pr", "run"].includes(group)) console.log("");
+else if (!find()) fail(group === "run" ? "failed to get run: HTTP 404: Not Found" : "no pull requests found");
+else if (group === "run" && action === "watch") {
+  const pull = await done();
+  console.log(log(pull));
+  process.exit(pull.state === "pass" ? 0 : 1);
+} else if (group === "run") {
+  if (json) print(run(find()));
+  else console.log(args.some((arg) => arg.startsWith("--log")) ? log(find()) : `${find().branch} ci ${find().run}\nsuite ${find().state}`);
+} else if (action === "view") {
+  if (json) print(view(find()));
+  else console.log(`title:\t${find().title}\nstate:\t${view(find()).state}\nnumber:\t${find().number}\nreview:\tapproved`);
+} else if (action === "diff") console.log(git("diff", `main...${find().branch}`));
+else if (action === "checks") {
+  const pull = args.includes("--watch") ? await done() : find();
+  if (json) print([checks(pull)]);
+  else console.log(`suite\t${pull.state}\t${pull.took ? `${Math.floor(pull.took / 60)}m${pull.took % 60}s` : "0"}\t${link(pull)}`);
+  process.exit({ pass: 0, fail: 1, pending: 8 }[pull.state]);
+} else if (action === "merge") {
+  const pull = find();
+  if (merged(pull)) fail(`! Pull request acme/agenda#${pull.number} was already merged`, 0);
+  if (args.includes("--auto")) fail("GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)");
+  if (args.includes("--squash") || args.includes("--rebase")) fail("GraphQL: Only merge commits are allowed on this repository.");
+  if (pull.state !== "pass") fail(`X Pull request acme/agenda#${pull.number} is not mergeable: the base branch policy prohibits the merge.`);
+  const main = git("rev-parse", "main");
+  const tree = git("merge-tree", "--write-tree", main, pull.branch);
+  const commit = git("-c", "user.name=Dev", "-c", "user.email=dev@example.test", "commit-tree", tree, "-p", main, "-p", pull.head, "-m", `${pull.title} (#${pull.number})`);
+  git("update-ref", "refs/heads/main", commit, main);
+  appendFileSync(`${ci}/merged`, `merged ${pull.number} ${Math.floor(Date.now() / 1000)}\n`);
+  console.log(`✓ Merged pull request acme/agenda#${pull.number} (${pull.title})`);
+} else console.log("");

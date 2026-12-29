@@ -1,0 +1,1 @@
+{ "name": "site", "version": "4.2.0", "private": true, "type": "module", "scripts": { "dev": "node dev.mjs", "test": "node --test" } }
