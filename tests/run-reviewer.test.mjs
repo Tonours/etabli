@@ -385,6 +385,10 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 		["No findings.", "None.", "GO", [], []],
 		["severity / medium  \nfile / `a.rs`  \nissue / It breaks.\nseverity / low\nfile / b.rs\nissue / Unclear.", "None.", "BLOCK", [["medium", /It breaks\.$/], ["low", /Unclear\.$/]], []],
 		["severity: high  \nfile: `a.rs`  \nissue: It breaks.\n\nseverity: low\nfile: b.rs", "- **Potential low.** Maybe.\n- Something else.\n- A low limit loses writes. Potential severity: high.", "BLOCK", [["high", /It breaks\.$/], ["low", /b\.rs$/]], ["low", "high", "high"]],
+		["No findings.", "None. The results of `npm test` were not verified.", "GO WITH NOTES", [], []],
+		["No findings.", "None. Is the empty list reachable?", "GO WITH NOTES", [], ["high"]],
+		["No findings.", "None.\n\n- The empty list may be reachable. Potential medium.", "GO WITH NOTES", [], ["medium"]],
+		["No findings.", "None of the callers handles null.", "GO WITH NOTES", [], ["high"]],
 		["**1**\n\nseverity: high\nfile: a.rs\nissue: It breaks.\n\n**2**\nseverity: low\nfile: b.rs", "None.", "BLOCK", [["high", /It breaks\.\n\n\*\*2\*\*$/], ["low", /b\.rs$/]], []],
 		["medium / `a.rs` / 3 / Wrong / Bad / Why / Fix\n\n**high** / b.rs / 4 / Worse", "None.", "GO WITH NOTES", [["medium", /Fix$/], ["high", /Worse$/]], []],
 	];

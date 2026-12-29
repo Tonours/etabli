@@ -313,10 +313,13 @@ function readFindings(text, axis) {
 const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table", "Extra-lens"], threat: ["Deciding inputs", "Reused guards", "Deferrals", "Entry-point inventory", "Rollout", "Attack tests"] };
 const missingSection = (text, axis) => SECTIONS[axis].find((name) => !new RegExp(`^[#*\\s]*${name}\\b`, "im").test(text));
 
+/** `None.` can go on with what the reviewer did not check: still no question, unless it asks one or names a severity. */
+const NO_QUESTION = /^\W*none\b\W*$|^\W*none[*_]*[.;:](?![\s\S]*(?:\?|\b(?:high|medium|low)\b|\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s))/i;
+
 /** An open question counts at the highest severity it names, and at high when it names none. */
 function readOpenQuestions(text) {
 	const section = text.match(/^#+\s*open questions\W*$([\s\S]*?)(?=^#+\s|^Verdict\s*:|(?![\s\S]))/im)?.[1].trim() ?? "";
-	if (!section || /^\W*none\b\W*$/i.test(section)) return [];
+	if (!section || NO_QUESTION.test(section)) return [];
 	return section
 		.split(/\n(?=\s*(?:[-*]|\d+[.)])\s)/)
 		.filter((question) => question.trim())
