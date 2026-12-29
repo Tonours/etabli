@@ -169,7 +169,7 @@ Then name at most ${MAX_PROBLEMS} improvements, the most useful first. Fewer is 
 - Never propose to loosen a check, a review, a limit or a guard, or to skip a proof: the factory must not learn to pass more easily.
 - One improvement is one small change in one of these places:
 ${targets.map(({ name, about }) => `  - ${name}: ${about}`).join("\n")}
-${settled.length ? `- These were proposed before. Do not repeat one that was dismissed. Name one that was started only if the traces show the trouble again, and say so in the cause:\n${settled.map(({ title, state }) => `  - ${state}: ${title}`).join("\n")}` : ""}
+${settled.length ? `- These were proposed before. Do not repeat one that was dismissed or still waits. Name one that was started only if the traces show the trouble again, and say so in the cause:\n${settled.map(({ title, state }) => `  - ${state}: ${title}`).join("\n")}` : ""}
 
 ${mended.length ? `- These changes were made since the orders began. Do not propose what one of them already does:\n${mended.join("\n")}` : ""}
 
