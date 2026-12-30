@@ -89,6 +89,8 @@ assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "find the code that enf
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "If nothing enforces it, plan to enforce it or to correct the text."
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name the focused proofs and their command. Every proof passes before the first review request."
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "After a review fix, rerun every proof it affects."
+assert_contains "$ROOT_DIR/skills/shared/hybrid/SKILL.md" "following all of \`workflow/skills/plan-loop.md\`, its conditional sections included"
+assert_contains "$ROOT_DIR/workflow/skills/hybrid-loop.md" "all of \`workflow/skills/plan-loop.md\`, its conditional sections included"
 
 # A reviewer that never read its template, or stopped early, must not pass as clean.
 assert_contains "$ROOT_DIR/workflow/skills/review.md" "Every runner delivers the hunter template's full text in the brief"

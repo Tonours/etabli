@@ -12,6 +12,7 @@
 ## Outcome
 - `workflow/skills/plan-loop.md` § Additive JSON API changes applies when an order adds an optional field or a newly accepted value to JSON that one program sends to another. The plan names the wire contract, picks its cases, runs them through the real consumer or producer, checks what the schema claims against the code that enforces it, and reruns the affected proofs after a review fix.
 - `tests/workflow-contract-coverage-smoke.sh` pins each requirement.
+- After the pull request review, `/hybrid` drafts from the whole planning contract. It named § Slice design only, and `run-hybrid --from-plan` skips the planner that receives the full contract.
 
 ## Decisions
 ### A section of the planning contract

@@ -15,8 +15,9 @@ while offloading bulk slice coding and test iteration to local Qwen4 (`$0`).
 1. **Frontier Plan (`DRAFT`)**: current frontier session (or `run-hybrid`
    default `claude:opus`, `effort=high`, automatic fallback to
    `codex:gpt-6.3-astra` `high` on failure/unavailability) writes `PLAN.md` per
-   `workflow/skills/plan-loop.md` § Slice design (`1–2 files`, `<= ~150 lines`
-   per slice, exact contracts, mandatory `screenshots/` capture for UI/3D).
+   all of `workflow/skills/plan-loop.md`, its conditional sections included,
+   with slices per § Slice design (`1–2 files`, `<= ~150 lines` per slice, exact
+   contracts, mandatory `screenshots/` capture for UI/3D).
 2. **Cross-Family Plan Adversary (`DRAFT → READY`)**: opposite frontier family
    (`codex:gpt-6.3-astra` against Claude, or `claude:opus` against Codex,
    `effort=high`) challenges `PLAN.md`, folds blocking fixes, and marks
