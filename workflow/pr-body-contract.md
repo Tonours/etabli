@@ -40,13 +40,15 @@ That is the whole body. One opening line states the change, then `## What`,
 `## Why`, `## How to test`. Lead with the change, never with a story about the
 problem; the reviewer reads the diff for the rest.
 
-- **What** — the change, in the smallest view that shows it: a table of
-  touched files plus the rules that changed, or a sketch (diff, call tree,
-  file tree, pseudocode, Mermaid) when the shape is the point.
+- **What** — one `diff` sketch of the shape that changed (call tree, component
+  tree, file layout, control flow, contract, config or rule), 15 lines at most,
+  then one or two sentences on what it cannot show. Another view replaces it
+  only when nothing existed before or when the point is an exchange between
+  components. Never a table of touched files: GitHub lists them.
 - **Why** — the need, and only the choices a reviewer would otherwise
-  question. Skip the obvious ones. When the merge cannot be walked back
-  (migration, data deletion, published API, history rewrite), one bullet says
-  what is irreversible and how far it reaches.
+  question, three bullets at most. Skip the obvious ones. When the merge
+  cannot be walked back (migration, data deletion, published API, history
+  rewrite), one bullet says what is irreversible and how far it reaches.
 - **How to test** — the commands you actually ran, with their result. A fix
   shows before and after: the test or output that failed, then passes.
 
@@ -56,17 +58,18 @@ its own `## Known limitation` section repeating it. What the change does *not*
 touch belongs there too, in a sentence, and only when it sits near auth,
 permissions, or data.
 
-**Budget: 40 lines outside the repo's template.** Past that, you are explaining
+**Budget: 150 words, outside code blocks and the repo's template.**
+Lines do not count: a long bullet hides in one. Past that, you are explaining
 the diff instead of introducing it. Cut whole sections before trimming
 sentences: the second section covering a decision goes first, then every
 sentence that defends, restates, or announces.
 
-Facts belong in tables or lists: status-code matrices, before/after, touched
-packages. Prose is for the reasoning that a table cannot hold.
+Facts with two dimensions belong in a table: status codes per role, results
+per case. Prose is for the reasoning that a table cannot hold.
 
 ## Anti-slop
 
-Keep the narrative parts plain and direct, in English.
+Write the narrative parts with the `write-direct` skill, in its English voice.
 Contracts stay literal: routes, payloads, signatures, error types, commands,
 and security warnings are never restyled for tone.
 
@@ -96,7 +99,8 @@ arrow. This is checkable, so check it instead of trusting the draft:
 gh pr view <N> --json body -q .body | LC_ALL=C grep -n '[^[:print:][:space:]]'
 ```
 
-Empty output means clean. Run it after writing the body, not before.
+Only a hit outside code blocks, tables and quoted output counts. Run it after
+writing the body, not before.
 
 ### Write the dense version first
 
@@ -108,7 +112,7 @@ single short paragraph, drop the heading.
 Signals the draft is still too long:
 
 - More than three top-level headings before the repo's template.
-- Over 40 lines outside that template.
+- Over 150 words outside code blocks and that template.
 - The same reasoning appearing in two sections.
 - A heading over a single short paragraph.
 - A sentence explaining why a decision was cheap, right, or obvious.
