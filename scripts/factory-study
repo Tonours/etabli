@@ -3,7 +3,7 @@
  * Reads the traces of the factory's last orders and names at most three things
  * to improve. It changes nothing: Fleet shows them, and the owner starts one or not.
  *
- * Exit 0: the study is in --out. Exit 2: bad input. Exit 3: no reviewer gave a
+ * Exit 0: the study is in --out. Exit 2: bad input. Exit 3: no model gave a
  * usable answer, and --out says why.
  */
 import { spawnSync } from "node:child_process";
@@ -23,7 +23,6 @@ A target's repo is optional: its commits since the first order say what is mende
 A session's from and to are optional ISO dates: what its folder holds outside of them belongs to another order.
 --digest writes the condensed traces to an empty folder and asks no model.
 `;
-const ATTEMPTS = 2;
 const MAX_PROBLEMS = 3;
 const MAX_DIGEST = 600_000;
 const MIN_QUOTE = 12;
@@ -237,9 +236,11 @@ function read(answer, { targets }, digests) {
 	return { improvements: kept, refused };
 }
 
-function routes() {
-	const policy = JSON.parse(readFileSync(join(HERE, "../workflow/runtime/adversary-model-policy.json"), "utf8"));
-	return policy.frontier_pool.map(({ routes: [first] }) => first).slice(0, ATTEMPTS);
+/** Who reads the traces: the model the registry names for it, then the ones asked when it gives no usable answer. */
+function readers() {
+	const { models, tasks } = JSON.parse(readFileSync(join(HERE, "../workflow/runtime/model-routing.json"), "utf8"));
+	const { primary, effort, escalation } = tasks.factory_trace_study;
+	return [primary, ...escalation].map((name) => ({ ...models[name], effort }));
 }
 
 function stop(code, message) {
@@ -291,9 +292,9 @@ process.on("exit", () => rmSync(work, { recursive: true, force: true }));
 const prompt = join(work, "brief.md");
 writeFileSync(prompt, brief(input, Object.keys(digests).map((id) => `${id}.md`), language));
 const failures = [];
-for (const { harness, model } of routes()) {
+for (const { harness, model, effort } of readers()) {
 	const usage = join(work, `${harness}.json`);
-	const args = ["--runner", harness, "--model", model, "--prompt-file", prompt, "--timeout", timeout, "--usage-out", usage];
+	const args = ["--runner", harness, "--model", model, "--effort", effort, "--prompt-file", prompt, "--timeout", timeout, "--usage-out", usage];
 	const { status, stdout, stderr } = spawnSync(process.execPath, [join(HERE, "run-reviewer"), ...args], { cwd: folder, encoding: "utf8", maxBuffer: 20_000_000 });
 	try {
 		if (status !== 0) throw new Error(stderr.trim().split("\n").at(-1) || `exit ${status}`);
