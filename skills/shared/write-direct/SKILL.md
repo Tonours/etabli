@@ -1,6 +1,6 @@
 ---
 name: write-direct
-description: Rewrites in Anthony’s direct voice, French by default. Use on explicit style requests, not for PRs or commits.
+description: Rewrites in Anthony’s direct voice, French by default. Use on explicit style requests and for PR body prose, not for commits.
 ---
 
 # write-direct: direct voice for internal docs and messages
@@ -10,9 +10,10 @@ ceremony, but clean and structured. The output is French unless the caller asks
 for English.
 
 Yes: doc, spec, note, summary, meeting notes, team message, on explicit request
-("avec mon ton", "mon style", "/write-direct"). No: commits, PRs (the `pr`
-skill), code/comments/identifiers (English), external communication
-(customer, formal email).
+("avec mon ton", "mon style", "/write-direct"); PR body prose, called by the
+`pr` skill, always in English (§ English). No: commits,
+code/comments/identifiers (English), external communication (customer, formal
+email).
 
 ## Voice rules
 
@@ -73,6 +74,22 @@ Structure. Systematic tricolon ("X, Y et Z") → one idea per sentence. Recap
 conclusion ("En résumé…") → delete. Opening that announces the outline → start
 on the subject. Mechanical parallelism (bullets from one mold) → vary.
 Performative enthusiasm ("C'est passionnant") → plain.
+
+## English
+
+Same voice, not a translation. Rules 2, 6, 7, 8, 9, 10 and 11 hold as they are.
+In a PR body, the bullets are prose: rewrite them too. The French-only parts
+drop out: "tu", spoken connectors, anglicisms, "etc..".
+
+- Lead with what the thing does now. "Refresh retries once, then logs out", not
+  "This change introduces a retry limit".
+- Plain verbs: drop, keep, move, split, break, ship. Not "remove support for",
+  "facilitate", "perform".
+- Own the call in one sentence: "We keep the old route until March". No
+  defense after it.
+- "we" for decisions, "you" for the reader. Contractions are fine.
+- Name the limit as it is: "Not wired yet", "Only tested on Linux".
+- Clean spelling, ASCII punctuation.
 
 ## Aim short on the first draft
 

@@ -18,6 +18,12 @@
 - Too gallicized « D'abord le faire fonctionner, ensuite correctement, puis l'améliorer. » → anglicisms owned « First do it, then do it right, then make it better. On rewrite `employer-client.ts` from scratch. »
 - Oversold « Proposition cadrée, chaque mécanisme vérifié et prêt à implémenter. » → honest « Premier draft — au stade spec, rien n'est codé. Chaque mécanisme est soit vérifié dans le code, soit marqué à construire. »
 
+In English (PR body, ticket):
+
+- "This PR introduces a mechanism that ensures session refresh attempts are limited in order to prevent infinite loops." becomes "Refresh retries once, then logs the user out."
+- "It was decided to retain the legacy endpoint for backward compatibility purposes." becomes "We keep the old route. Two mobile versions still call it."
+- "Comprehensive tests have been added to validate the behavior." becomes "The new test fails on `main` and passes here."
+
 ## Approving or pushing back
 
 Feedback, review, reply:

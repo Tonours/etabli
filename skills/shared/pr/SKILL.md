@@ -28,45 +28,66 @@ non-ASCII prose, or names a non-Claude model in a work-org repo; it refuses a
 
 ## 2. Draft the body in a file
 
-```markdown
+````markdown
 <one line: the change, not the problem>
 
-fixes PRD-123
+<fixes PRD-123, only with a ticket>
 
 ## What
-<smallest view that shows the change>
+
+```diff
+ submitForm
+   createSession
++    expandSkillMention
+     launchAgent
+```
+
+<one or two sentences on what the sketch cannot show>
 
 ## Why
+
 - <the need>
 - <a choice a reviewer would question>
 
 ## How to test
-- `<command you ran>`: <result>
-```
 
-- **What**: a table of touched files and the rules that changed, or a sketch
-  when the shape is the point. Pick from `visuals.md`; one view is usually
-  enough.
-- **Why**: the need, then only the choices a reviewer would challenge. A merge
-  that cannot be walked back gets one bullet: what is irreversible and how far
-  it reaches.
+- `<command you ran>`: <result>
+````
+
+- **What** opens with one `diff` sketch: the shape before and after, drawn from
+  the call tree, component tree, file layout, control flow, contract or config
+  that changed. Read `visuals.md` and copy the closest example. It is a sketch,
+  not a pasted patch: 15 lines at most, real names from the diff, only the
+  lines that carry the change plus the context that places them.
+- Another view replaces the sketch only when nothing existed before (show the
+  new shape) or when the point is an exchange between components (Mermaid).
+- No table of touched files: GitHub already lists them. A table is for facts
+  with two dimensions, such as a status code per role.
+- **Why**: the need, then only the choices a reviewer would challenge, three
+  bullets at most. A merge that cannot be walked back gets one bullet: what is
+  irreversible and how far it reaches.
 - **How to test**: the commands that actually ran, with their result. A fix
-  shows the test or output that failed before and passes after.
+  shows a Before and an After line. A visual change shows screenshots. Group
+  the green suites on one line.
 - Stacked PR: the first lines name the parent PR, the base branch, and that
   the parent merges first.
 
 ## 3. Voice
 
-English, in the `write-direct` voice transposed: lead with the change, short
-sentences with one idea each, concrete nouns, decisions owned ("we keep X"),
-honest status ("draft, the route is not wired yet"). No preamble, no recap, no
-defending a choice across a paragraph. Use the repo's domain terms
-(`GLOSSARY.md`, `CONTEXT.md`) when it has them. Routes, payloads, commands and
-security warnings stay literal.
+Load the `write-direct` skill (skill tool, else read
+`../write-direct/SKILL.md`) and rewrite the prose of the draft with it, bullets
+included, in English: its § English applies. The sketch, commands, routes,
+payloads and security warnings stay literal. Use the repo's domain terms
+(`GLOSSARY.md`, `CONTEXT.md`) when it has them.
 
 ## 4. Check, then open
 
-- Under 40 lines outside the repo template; cut whole sections first.
+- 150 words at most, outside code blocks and the repo template. Count our
+  sections before you put them in a template:
+  `sed '/^ *```/,/^ *```/d' <file> | wc -w`. Over budget, cut in the contract's
+  order.
+- A reviewer who reads only the opening line and the sketch knows what changed.
+- Every name in the sketch exists in the diff, or did before it.
 - No `—`, `→`, curly quotes or `…` outside code, tables and quotes.
 - Every command under How to test ran in this session or the run it reports.
 - Title: conventional, lowercase imperative, like the commit subject
@@ -75,7 +96,7 @@ security warnings stay literal.
   `--base <parent>` when stacked). Rewrite: `gh pr edit <N> --body-file <file>`.
 - After publishing, run the contract's check:
   `gh pr view <N> --json body -q .body | LC_ALL=C grep -n '[^[:print:][:space:]]'`
-  (empty means clean).
+  (only hits outside code blocks, tables and quoted output count).
 
 Before each later push, re-read the body against the final diff and fix every
 stale claim (contract § Honest status).
