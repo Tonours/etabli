@@ -221,8 +221,10 @@ policy and how to report a leaked credential.
 - [`factory-recipe.json`](workflow/runtime/factory-recipe.json): the evidence a
   Fleet order owes before it ships, who produces each piece, and the paths that
   raise its tier. An order builds with no approval, so these floors are stricter
-  than the tiers of an interactive run. They hold names common to every
-  repository: one whose guards live elsewhere, like this one, takes no order.
+  than the tiers of an interactive run. An order may change one that is also
+  under `threat-review`, with all that it holds: each version then owes a Threat
+  review. They hold names common to every repository: one whose guards live
+  elsewhere, like this one, takes no order.
 - [`scripts/factory-study`](scripts/factory-study): reads the traces of the last
   Fleet orders and names at most three improvements, each with quotes the script
   finds in the traces ([ADR-0077](docs/adr/0077-study-the-traces-of-the-factory-and-change-nothing.md)).

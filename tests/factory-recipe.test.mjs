@@ -61,10 +61,16 @@ test("a standard run gets two rounds from another family, or a labeled fallback"
 test("a path floor only raises the tier, and says how it matches", () => {
   const { match, ...floors } = recipe.tier_floors;
   assert.equal(match, "whole-path-part-any-depth-ignore-case");
-  assert.deepEqual(Object.keys(floors), ["high-risk"]);
+  assert.deepEqual(Object.keys(floors), ["high-risk", "threat-review"]);
   assert.deepEqual(floors["high-risk"], [
     ".claude", ".codex", ".githooks", ".github", ".husky", ".mcp.json", ".pi",
     "agents.md", "claude.md", "scripts", "skills", "workflow",
   ]);
   states(loop, "**high-risk** — kernel guards, installer/deploy scripts, security, multi-surface contract changes");
+});
+
+test("a floor that an order may change stays a floor for a reader that does not know it", () => {
+  const { "high-risk": floors, "threat-review": open } = recipe.tier_floors;
+  assert.deepEqual(open, [".claude"]);
+  assert.deepEqual(open.filter((name) => !floors.includes(name)), []);
 });
