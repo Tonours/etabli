@@ -387,6 +387,14 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 		["severity: high  \nfile: `a.rs`  \nissue: It breaks.\n\nseverity: low\nfile: b.rs", "- **Potential low.** Maybe.\n- Something else.\n- A low limit loses writes. Potential severity: high.", "BLOCK", [["high", /It breaks\.$/], ["low", /b\.rs$/]], ["low", "high", "high"]],
 		["**1**\n\nseverity: high\nfile: a.rs\nissue: It breaks.\n\n**2**\nseverity: low\nfile: b.rs", "None.", "BLOCK", [["high", /It breaks\.\n\n\*\*2\*\*$/], ["low", /b\.rs$/]], []],
 		["medium / `a.rs` / 3 / Wrong / Bad / Why / Fix\n\n**high** / b.rs / 4 / Worse", "None.", "GO WITH NOTES", [["medium", /Fix$/], ["high", /Worse$/]], []],
+		["No findings.", "None. The build from a clean checkout was not verified.", "GO", [], []],
+		["No findings.", "**None.** Every candidate was refuted by the code opened.", "GO", [], []],
+		["No findings.", "None of the callers checks the lock: is it safe?", "BLOCK", [], ["high"]],
+		["No findings.", "None. But who holds the lock when the write fails?", "BLOCK", [], ["high"]],
+		["No findings.", "None. A missing lock loses writes, potential severity medium.", "BLOCK", [], ["medium"]],
+		["No findings.", "None. No high-severity issue was left out, and the risk is low.", "GO", [], []],
+		["No findings.", "None. **High.** The lock is lost when the write fails.", "BLOCK", [], ["high"]],
+		["No findings.", "None. The lock is lost when the write fails (low).", "GO WITH NOTES", [], ["low"]],
 	];
 	for (const [findings, questions, verdict, wanted, open] of cases) {
 		const place = reportSetup(t, "pi", { stdout: output.pi(answered(findings, questions, `Verdict: ${verdict}  `)) });

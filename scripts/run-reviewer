@@ -318,10 +318,16 @@ function readFindings(text, axis) {
 const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table", "Extra-lens"], threat: ["Deciding inputs", "Reused guards", "Deferrals", "Entry-point inventory", "Rollout", "Attack tests"] };
 const missingSection = (text, axis) => SECTIONS[axis].find((name) => !new RegExp(`^[#*\\s]*${name}\\b`, "im").test(text));
 
+/** A grade given as a label: `severity high`, `high:`, `(high)`, `**high**`. In a sentence the word grades nothing. */
+const GRADE = /\b(?:severity|potential)\W+(?:high|medium|low)\b|[*_`([](?:high|medium|low)\b|\b(?:high|medium|low)[*_`)\]]*\s*[:/]/i;
+
+/** `None.` alone, or followed by a remark that asks nothing, such as what the review could not run. */
+const asksNothing = (section) => /^\W*none\W*$/i.test(section) || (/^\W*none[*_]*\./i.test(section) && !GRADE.test(section) && !/\?|\n\s*(?:[-*]|\d+[.)])\s/.test(section));
+
 /** An open question counts at the highest severity it names, and at high when it names none. */
 function readOpenQuestions(text) {
 	const section = text.match(/^#+\s*open questions\W*$([\s\S]*?)(?=^#+\s|^Verdict\s*:|(?![\s\S]))/im)?.[1].trim() ?? "";
-	if (!section || /^\W*none\b\W*$/i.test(section)) return [];
+	if (!section || asksNothing(section)) return [];
 	return section
 		.split(/\n(?=\s*(?:[-*]|\d+[.)])\s)/)
 		.filter((question) => question.trim())
