@@ -81,7 +81,7 @@ assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name with path:line th
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Write each payload and its expected result"
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the new field with a valid value, and with each valid edge value;"
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the field absent, with every kind of value that existing payloads carry;"
-assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the field empty, null or malformed, alone and next to valid entries in the same payload."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the field empty, null and malformed. For a list or map, also one payload per kind that puts such an entry next to valid ones, an empty entry included."
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "send each payload as JSON through the real consumer, or read it from the real producer"
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "find the code that enforces it, cite it with path:line and send a payload that breaks the constraint through that path."
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "If nothing enforces it, plan to enforce it or to correct the text."
