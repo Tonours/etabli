@@ -199,6 +199,13 @@
         "opus"
       ]
     },
+    "factory_trace_study": {
+      "primary": "opus",
+      "effort": "high",
+      "escalation": [
+        "sol"
+      ]
+    },
     "same_family_claude_adversary": {
       "primary": "opus",
       "escalation": [],

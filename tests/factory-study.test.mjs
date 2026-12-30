@@ -25,13 +25,13 @@ const improvement = (more = {}) => ({
 });
 const answer = (...improvements) => `\`\`\`json\n${JSON.stringify({ improvements })}\n\`\`\`\n\nSTATUS: complete`;
 
-/** A home with the transcript of one order, and a `codex` that keeps what it was asked and gives `reply`. */
-function setup(t, reply = answer(improvement()), { codex = "exit 0" } = {}) {
+/** A home with the transcript of one order, and a `claude` that keeps what it was asked and gives `reply`. */
+function setup(t, reply = answer(improvement()), { claude = "exit 0" } = {}) {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "factory-study-test-")));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const cwd = join(dir, "threads/web/t1");
 	const traces = join(dir, ".claude/projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
-	for (const path of [join(dir, "bin"), join(dir, "tmp"), join(dir, ".codex/sessions"), join(traces, "abc/subagents")]) mkdirSync(path, { recursive: true });
+	for (const path of [join(dir, "bin"), join(dir, "tmp"), join(traces, "abc/subagents")]) mkdirSync(path, { recursive: true });
 	const call = (id, seconds, name, input, output, error = false) => [
 		{ type: "assistant", timestamp: later(seconds), requestId: id, message: { usage: { input_tokens: 1000, output_tokens: 50 }, content: [{ type: "tool_use", id, name, input }] } },
 		{ type: "user", timestamp: later(seconds + 30), message: { content: [{ type: "tool_result", tool_use_id: id, is_error: error, content: output }] } },
@@ -49,11 +49,10 @@ function setup(t, reply = answer(improvement()), { codex = "exit 0" } = {}) {
 	writeFileSync(join(traces, "abc/subagents/agent-x.jsonl"), lines({ type: "user", timestamp: later(20), message: { content: "Map the area." } }));
 	const order = { id: "o1", project: "web", slug: "fix-it", request: "Fix it.", phase: "delivered", facts: [{ kind: "submit", by: "agent", at: AT, body: { checks: "npm test" } }], sessions: [{ harness: "claude", cwd }] };
 	const input = { targets: [{ name: "rules", about: "what agents read" }], settled: [{ title: "Old idea of me@example.org", state: "dismissed" }], orders: [order] };
-	const model = "gpt-6.2-sol";
-	const thread = "01a2a748-43b4-7df2-9970-0851b7ab0658";
-	writeFileSync(join(dir, ".codex/sessions", `rollout-${thread}.jsonl`), lines({ type: "turn_context", payload: { model } }));
-	writeFileSync(join(dir, "stdout"), lines({ type: "thread.started", thread_id: thread }, { type: "item.completed", item: { type: "agent_message", text: reply } }, { type: "turn.completed", usage: { input_tokens: 9, output_tokens: 1 } }));
-	for (const [name, script] of [["codex", `cat > '${dir}/asked'; ls > '${dir}/seen'; pwd > '${dir}/folder'; cat '${dir}/stdout'; ${codex}`], ["claude", `echo called > '${dir}/claude'; exit 1`]]) {
+	const said = { model: "claude-opus-5-6", content: [{ type: "text", text: reply }] };
+	writeFileSync(join(dir, "stdout"), lines({ type: "assistant", message: said }, { type: "result", subtype: "success", is_error: false, result: reply, usage: { input_tokens: 9, output_tokens: 1 } }));
+	const kept = (name) => `printf '%s\\n' "$@" > '${dir}/${name}'`;
+	for (const [name, script] of [["claude", `${kept("claude")}; cat > '${dir}/asked'; ls > '${dir}/seen'; pwd > '${dir}/folder'; cat '${dir}/stdout'; ${claude}`], ["codex", `${kept("codex")}; exit 1`]]) {
 		writeFileSync(join(dir, "bin", name), `#!/bin/sh\n${script}\n`);
 		chmodSync(join(dir, "bin", name), 0o755);
 	}
@@ -131,10 +130,12 @@ test("an improvement is kept with what proves it, and the traces are gone afterw
 	const { status, stderr } = place.run();
 	assert.equal(status, 0, stderr);
 	const { improvements, refused, coverage, model } = place.report();
+	assert.equal(model, "claude-opus-5-6");
+	assert.match(place.read("claude"), /^--model\nclaude-opus-5-6\n--effort\nhigh$/m);
+	assert.equal(existsSync(join(place.dir, "codex")), false);
 	assert.deepEqual(improvements, [improvement()]);
 	assert.deepEqual(refused, []);
 	assert.deepEqual(coverage, [{ order: "o1", traces: 2, complete: true }]);
-	assert.equal(model, "gpt-6.2-sol");
 	assert.equal(place.read("seen"), "o1.md\n");
 	assert.match(place.read("asked"), /dismissed: Old idea of <email>/);
 	assert.equal(existsSync(place.read("folder").trim()), false);
@@ -164,20 +165,20 @@ test("what the traces do not say, or an agent could not use, is refused", (t) =>
 	assert.equal(refused.length, 9);
 });
 
-test("no improvement is an answer, and another reviewer is asked when the first gives none", (t) => {
+test("no improvement is an answer, and another model is asked when the first gives none", (t) => {
 	const none = setup(t, answer());
 	assert.equal(none.run().status, 0);
 	assert.deepEqual(none.report().improvements, []);
-	for (const [reply, codex] of [["Nothing.\n\nSTATUS: complete", "exit 0"], [answer(), "exit 1"], ["```json\n{\n```\n\nSTATUS: complete", "exit 0"]]) {
-		const place = setup(t, reply, { codex });
+	for (const [reply, claude] of [["Nothing.\n\nSTATUS: complete", "exit 0"], [answer(), "exit 1"], ["```json\n{\n```\n\nSTATUS: complete", "exit 0"]]) {
+		const place = setup(t, reply, { claude });
 		assert.equal(place.run().status, 3);
-		assert.equal(place.read("claude"), "called\n");
+		assert.match(place.read("codex"), /^gpt-6\.2-sol$/m);
 		assert.equal(place.report().status, "failed");
-		assert.match(place.report().reason, /gpt-6\.2-sol: .+; claude/);
+		assert.match(place.report().reason, /claude-opus-5-6: .+; gpt-6\.2-sol: /);
 	}
 });
 
-test("a trouble mended since is told to the reviewer", (t) => {
+test("a trouble mended since is told to the model", (t) => {
 	const place = setup(t);
 	const repo = join(place.dir, "rules");
 	const git = (...args) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=T", "-c", "user.email=t@local", ...args], { env: { ...process.env, ...(args.includes("--date") && { GIT_COMMITTER_DATE: args.at(-1) }) } }).status, 0);
