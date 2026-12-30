@@ -42,7 +42,7 @@ Every plan must be executable slice-by-slice by a small local model (64K working
 
 1. Inspect Git state and decisive sources using targeted reads (`offset`/`limit`, `grep`); separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source freshness, conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
 2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
-3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name. For a change to CLI argument parsing, complete § CLI argument parsing.
+3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name. For a change to CLI argument parsing, complete § CLI argument parsing. For an additive JSON API change, complete § Additive JSON API changes.
 4. Decompose work per § Slice design, verify the smallest end-to-end slice and its environment, and apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
 
 ## CLI argument parsing
@@ -57,6 +57,19 @@ Only for an order that changes how a CLI parses its arguments. Complete it in th
   - literal text after `--`, including text that looks like a flag.
 - **Real caller:** send flag-like text through the real caller and check what the implementation receives. A direct CLI call does not cover this. When both old and new implementations are supported, run the case against both.
 - **Before first submission:** name the focused tests for these cases and their command. They run green before the change is first submitted for review. They add to the existing CI, review, scope and proof requirements and replace none.
+
+## Additive JSON API changes
+
+Only for an order that adds an optional field or a newly accepted value to JSON that one program sends to another. Complete it in the plan before READY:
+
+- **Wire contract:** name with path:line the changed field, the code that produces it and the code that consumes it, older supported versions included.
+- **Cases:** select them from what the code accepts today and from the field's contract. Write each payload and its expected result, and say why any case does not apply:
+  - the new field with a valid value, and with each valid edge value;
+  - the field absent, with every kind of value that existing payloads carry;
+  - the field empty, null or malformed, alone and next to valid entries in the same payload.
+- **Real boundary:** send each payload as JSON through the real consumer, or read it from the real producer, and check the visible result. A type check or a direct call to a helper does not cover this.
+- **Schema claims:** when a schema, description or doc states a constraint on the field, find the code that enforces it, cite it with path:line and send a payload that breaks the constraint through that path. If nothing enforces it, plan to enforce it or to correct the text.
+- **Before first submission:** name the focused proofs and their command. Every proof passes before the first review request. After a review fix, rerun every proof it affects. They add to the existing CI, review, scope and proof requirements and replace none.
 
 ## Completion Evidence
 

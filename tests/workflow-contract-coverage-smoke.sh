@@ -76,6 +76,17 @@ assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "including text that lo
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "send flag-like text through the real caller"
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "When both old and new implementations are supported, run the case against both."
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "They run green before the change is first submitted for review."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "complete § Additive JSON API changes."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name with path:line the changed field, the code that produces it and the code that consumes it, older supported versions included."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Write each payload and its expected result"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the new field with a valid value, and with each valid edge value;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the field absent, with every kind of value that existing payloads carry;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the field empty, null or malformed, alone and next to valid entries in the same payload."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "send each payload as JSON through the real consumer, or read it from the real producer"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "find the code that enforces it, cite it with path:line and send a payload that breaks the constraint through that path."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "If nothing enforces it, plan to enforce it or to correct the text."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name the focused proofs and their command. Every proof passes before the first review request."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "After a review fix, rerun every proof it affects."
 
 # A reviewer that never read its template, or stopped early, must not pass as clean.
 assert_contains "$ROOT_DIR/workflow/skills/review.md" "Every runner delivers the hunter template's full text in the brief"
