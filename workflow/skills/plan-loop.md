@@ -64,7 +64,8 @@ Only for an order that adds an optional field or a newly accepted value to JSON 
 
 - **Wire contract:** name with path:line the changed field, the code that produces it and the code that consumes it, older supported versions included.
 - **Cases:** select them from what the code accepts today and from the field's contract. Write each payload and its expected result, and say why any case does not apply:
-  - the new field with a valid value, and with each valid edge value;
+  - the new field or value when valid, and at each valid edge;
+  - for a newly accepted value, every value that the field accepted before;
   - the field absent, with every kind of value that existing payloads carry;
   - the field empty, null and malformed. For a list or map, also one payload per kind that puts such an entry next to valid ones, an empty entry included.
 - **Real boundary:** send each payload as JSON through the real consumer, or read it from the real producer, and check the visible result. A type check or a direct call to a helper does not cover this.
