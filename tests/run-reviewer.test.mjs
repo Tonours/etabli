@@ -392,6 +392,9 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 		["No findings.", "None of the callers checks the lock: is it safe?", "BLOCK", [], ["high"]],
 		["No findings.", "None. But who holds the lock when the write fails?", "BLOCK", [], ["high"]],
 		["No findings.", "None. A missing lock loses writes, potential severity medium.", "BLOCK", [], ["medium"]],
+		["No findings.", "None. No high-severity issue was left out, and the risk is low.", "GO", [], []],
+		["No findings.", "None. **High.** The lock is lost when the write fails.", "BLOCK", [], ["high"]],
+		["No findings.", "None. The lock is lost when the write fails (low).", "GO WITH NOTES", [], ["low"]],
 	];
 	for (const [findings, questions, verdict, wanted, open] of cases) {
 		const place = reportSetup(t, "pi", { stdout: output.pi(answered(findings, questions, `Verdict: ${verdict}  `)) });
