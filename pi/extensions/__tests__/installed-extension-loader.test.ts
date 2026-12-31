@@ -39,6 +39,11 @@ function expectMatchingVersions({ activePiVersion, packageVersion }: { activePiV
 }
 
 function resolveActiveTargets(piLauncher: string) {
+	// Bun prepends node_modules/.bin. Its pi link already points at the
+	// Node CLI, where the first JavaScript import can be a shell command.
+	const cli = /\/dist\/(?:bundle\/)?cli\.js$/;
+	const direct = realpathSync(piLauncher);
+	if (cli.test(direct)) return resolveNodeTargets(piLauncher, direct);
 	const launcherTrace = spawnSync("bash", ["-x", piLauncher, "--version"], { encoding: "utf8" });
 	const activeExec = launcherTrace.stderr.match(/\+ exec (\S+) (\S+\/dist\/(?:bundle\/)?cli\.js) --version/);
 	if (launcherTrace.status === 0 && activeExec) {
@@ -52,7 +57,11 @@ function resolveActiveTargets(piLauncher: string) {
 	}
 	const managedReleaseExec = launcherTrace.stderr.match(/^\+ exec (\S+) --version$/m);
 	const linkedCli = realpathSync(launcherTrace.status === 0 && managedReleaseExec ? managedReleaseExec[1] : piLauncher);
-	if (!/\/dist\/(?:bundle\/)?cli\.js$/.test(linkedCli)) throw new Error("unable to resolve active Pi runtime");
+	if (!cli.test(linkedCli)) throw new Error("unable to resolve active Pi runtime");
+	return resolveNodeTargets(piLauncher, linkedCli);
+}
+
+function resolveNodeTargets(piLauncher: string, linkedCli: string) {
 	const nodeLookup = spawnSync("which", ["node"], { encoding: "utf8" });
 	if (nodeLookup.status !== 0) throw new Error("unable to resolve active Pi runtime");
 	const versionRun = spawnSync(piLauncher, ["--version"], { encoding: "utf8" });
@@ -88,6 +97,29 @@ function loadWithNode(activeNodePath: string, loaderPath: string, paths: string[
 }
 
 describe("installed Pi extension loader", () => {
+	test("a linked Node CLI is never interpreted by a shell", () => {
+		const dir = mkdtempSync(join(tmpdir(), "etabli-pi-node-"));
+		const entry = join(dir, "dist/bundle/cli.js");
+		const launcher = join(dir, "pi");
+		const marker = join(dir, "shell-started");
+		const previous = process.env.BASH_ENV;
+		try {
+			mkdirSync(dirname(entry), { recursive: true });
+			writeFileSync(entry, "#!/usr/bin/env node\nconsole.log('1.5.2');\n", { mode: 0o755 });
+			symlinkSync(entry, launcher);
+			process.env.BASH_ENV = join(dir, "mark.sh");
+			writeFileSync(process.env.BASH_ENV, 'touch "$(dirname "$BASH_ENV")/shell-started"\n');
+			const target = resolveActiveTargets(launcher);
+			expect(target.activeCli).toBe(realpathSync(entry));
+			expect(target.version).toBe("1.5.2");
+			expect(existsSync(marker)).toBe(false);
+		} finally {
+			if (previous === undefined) delete process.env.BASH_ENV;
+			else process.env.BASH_ENV = previous;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	test("reproduces the logical-path failure and loads every extension with the managed layout", () => {
 		const { activeNodePath, loaderPath, packageVersion } = piLauncher ? resolveInstalledRuntime() : resolvePinnedRuntime();
 		const cwd = mkdtempSync(join(tmpdir(), "etabli-pi-loader-"));
