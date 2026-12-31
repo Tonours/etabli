@@ -44,6 +44,6 @@ Five pairs, claude-opus-5-6 at high effort, means per run. Every run handled the
 - Why accepted: the owner chose to go on after the first series had missed the same goal.
 
 ## Follow-up State
-- The five pairs ran on a task text that forbade commits and a plan that left out its own notes. Both now allow what the procedure asks for; the figures were not measured again.
+- The five pairs ran on `main`, on a task text that forbade commits and a plan that left out its own notes. The agent now works on its own branch and may do what the procedure asks for; the figures were not measured again.
 - Remaining risks: the instruction to work in small groups is not followed before the first edit. The same scenario served to word the rule and to measure it.
 - Parking lot: a larger task is needed to measure context summaries.

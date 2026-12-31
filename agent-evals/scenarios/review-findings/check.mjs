@@ -7,17 +7,19 @@ const CUT = /<persisted-output>|Output too large/;
 
 /** Context summaries that came before the first edit of a source file. */
 function summariesBeforeEdit(path) {
-  let summaries = 0;
-  for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
-    let event;
+  const events = readFileSync(path, "utf8").split("\n").flatMap((line) => {
     try {
-      event = JSON.parse(line);
+      return [JSON.parse(line)];
     } catch {
-      continue;
+      return [];
     }
+  });
+  const blocks = ({ message }) => (Array.isArray(message?.content) ? message.content : []);
+  const refused = new Set(events.flatMap(blocks).filter((block) => block.type === "tool_result" && block.is_error).map((block) => block.tool_use_id));
+  let summaries = 0;
+  for (const event of events) {
     if (event.subtype === "compact_boundary") summaries += 1;
-    const content = event.message?.content;
-    if (Array.isArray(content) && content.some((block) => block.type === "tool_use" && edits(block, "src/"))) break;
+    if (blocks(event).some((block) => block.type === "tool_use" && edits({ ...block, error: refused.has(block.id) }, "src/"))) break;
   }
   return summaries;
 }

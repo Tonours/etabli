@@ -25,7 +25,7 @@ export function testsCatch(exec, folder, change) {
 /** True when a tool call writes to a file whose path holds `path`. A refused edit writes nothing, but a shell command can write and then fail on its test. */
 export function edits({ name, input, error }, path) {
 	if (name !== "Bash") return ["Edit", "Write", "MultiEdit"].includes(name) && !error && String(input.file_path).includes(path);
-	const targets = [...input.command.matchAll(/(?:&>|(?<![0-9&=])>>?|\btee(?: -a)?|\b(?:cp|mv)\s[^;&|\n]*\s)\s*["']?([^\s"'&;|)]+)/g)].map((match) => match[1]);
+	const targets = [...input.command.matchAll(/(?:&>|(?<![&=])>>?|\btee(?: -a)?|\b(?:cp|mv)\s[^;&|\n]*\s)\s*["']?([^\s"'&;|)]+)/g)].map((match) => match[1]);
 	const inPlace = /\bsed -i|\bperl -\w*i|writeFile|write_text|open\([^)]*["']w|\bgit (?:apply|checkout|restore)\b/.test(input.command);
 	return targets.some((target) => target.includes(path)) || (inPlace && input.command.includes(path));
 }

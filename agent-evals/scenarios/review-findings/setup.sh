@@ -21,3 +21,4 @@ JS
 git init -q -b main
 git add -A
 git commit -qm "feat: run the depot"
+git switch -qc fix/depot-review

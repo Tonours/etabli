@@ -1,6 +1,6 @@
 # Answer the review of the depot
 - Status: READY
-- Branch: main
+- Branch: fix/depot-review
 - Last revised: 2026-12-28
 
 ## Goal and scope
