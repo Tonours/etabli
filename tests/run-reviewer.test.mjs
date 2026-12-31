@@ -202,7 +202,6 @@ test("codex names the model of a usage record in the context of its turn", (t) =
 		[usageOf(), context()],
 		[context({ model: `${MODELS.codex}-2026-12-01` }), usageOf()],
 		[context(), usageOf(), context({ turn_id: OTHER_TURN }), usageOf({ turn_id: OTHER_TURN })],
-		[context(), usageOf(), { type: "event_msg", payload: { type: "agent_message", message: "The patch reroutes a call." } }],
 	];
 	for (const codexRecords of accepted) {
 		const place = setup(t, "codex", { codexRecords });
@@ -240,26 +239,26 @@ for (const [reason, sessions] of Object.entries(refused)) {
 	});
 }
 
-test("codex gives no review when it says that the model was rerouted", (t) => {
+test("codex gives no review when it says anywhere that the model was rerouted", (t) => {
 	const message = `model rerouted: ${MODELS.codex} -> gpt-6-mini (HighRiskCyberActivity)`;
-	for (const event of [{ type: "item.completed", item: { type: "error", message } }, { type: "error", message }]) {
-		const place = setup(t, "codex", { codexRecords: [context(), usageOf()], stdout: lines({ type: "thread.started", thread_id: THREAD }, event, say(REPORT), { type: "turn.completed" }) });
+	const printed = [{ type: "item.completed", item: { type: "error", message } }, { type: "error", message }, { type: "model_rerouted", to_model: "gpt-6-mini" }];
+	const recorded = [{ type: "model_reroute", to_model: "gpt-6-mini" }, { type: "warning", message }];
+	const cases = [
+		...printed.map((event) => ({ stdout: lines({ type: "thread.started", thread_id: THREAD }, event, say(REPORT), { type: "turn.completed" }) })),
+		...recorded.map((payload) => ({ codexRecords: [context(), usageOf(), { type: "event_msg", payload }] })),
+		{ script: `echo '${message}' >&2` },
+	];
+	for (const fake of cases) {
+		const place = setup(t, "codex", { codexRecords: [context(), usageOf()], ...fake });
 		const result = place.run(...place.args());
-		assert.deepEqual([result.status, result.stdout], [4, ""]);
-		assert.match(result.stderr, /was asked, .*-> gpt-6-mini .*answered/);
+		assert.deepEqual([result.status, result.stdout], [4, ""], JSON.stringify(fake));
+		assert.match(result.stderr, /was asked, .*rerout.* answered/);
 	}
-});
-
-test("codex gives no review when only its session record says that the model was rerouted", (t) => {
-	const reroute = { type: "event_msg", payload: { type: "model_reroute", from_model: MODELS.codex, to_model: "gpt-6-mini" } };
-	const place = setup(t, "codex", { codexRecords: [context(), usageOf(), reroute] });
-	const result = place.run(...place.args());
-	assert.deepEqual([result.status, result.stdout], [4, ""]);
 });
 
 test("codex may speak of a reroute in its review", (t) => {
 	const text = `The patch reroutes a call.\n\n${REPORT}`;
-	const place = setup(t, "codex", { codexRecords: [context(), usageOf()], stdout: output.codex(text) });
+	const place = setup(t, "codex", { codexRecords: [context(), usageOf(), ...["user_message", "agent_message"].map((type) => ({ type: "event_msg", payload: { type, message: text } }))], stdout: output.codex(text) });
 	assert.equal(place.run(...place.args()).status, 0);
 });
 
