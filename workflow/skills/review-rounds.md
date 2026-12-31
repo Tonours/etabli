@@ -31,6 +31,9 @@ review steps: the archive (14) with a plan, the report (17) without one. A
 finding that does not block takes no round: fix it and rerun the checks, or
 leave it. The final report lists it either way.
 
+Load the code for the findings per `workflow/skills/implementation-loop.md`
+§ Execution discipline, "Just-in-time context".
+
 ## After round 2
 
 No review follows.
