@@ -946,6 +946,19 @@ t_reserved_names_refused() {
   eq "$(snap "$RD")" "." "the empty routines folder"
 }
 
+t_non_ascii_names_and_labels_refused() {
+  new_case
+  put brain-cron
+  local a0 args
+  a0=$(snap "$AG")
+  for args in "adopt com.example.é" "adopt com.example.brain-cron --name é" "adopt com.example.brain-cron --name A" "release com.example.é"; do
+    /bin/bash "$R" $args </dev/null >/dev/null 2>"$CASE/err"; eq $? 2 "$args"
+    grep -Eq 'usage|invalid routine name' "$CASE/err" || fail "$args: not refused by validation: $(cat "$CASE/err")"
+  done
+  [ ! -e "$RD" ] || fail "the routines folder was created: $(ls -A "$RD")"
+  eq "$(snap "$AG")" "$a0" "LaunchAgents"
+}
+
 t_adopt_release_adopt_by_hand() {
   new_case
   put brain-cron; local lab=$LAB f="$RD/brain-cron" o1 o2 s0
@@ -1518,7 +1531,7 @@ t_editor_description_limit() {
   editor_setup
   local value
   value=$(/usr/bin/perl -e 'print "🍋" x 200')
-  E edit "$NAME" "$REV" "{\"description\":\"$value🍋\"}" && fail "201 characters"
+  E edit "$NAME" "$REV" "{\"description\":\"${value}🍋\"}" && fail "201 characters"
   eq "$(ncalls)" 0 "oversized description"
   E edit "$NAME" "$REV" "{\"description\":\"$value\"}" || fail "200 characters"
   REV=$(mval "$CASE/out" revision)
