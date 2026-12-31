@@ -42,7 +42,7 @@ Every plan must be executable slice-by-slice by a small local model (64K working
 
 1. Inspect Git state and decisive sources using targeted reads (`offset`/`limit`, `grep`); separate observed facts from assumptions. Cite each fact used by a requirement, step or check with path:line or a command and observed output. For a full plan, record source freshness, conflicts and precedence, classify criteria, note missing test setup and name the matching domain skill or none.
 2. Start the root plan as DRAFT on the current branch. Resolve material requirement gaps beside the relevant step or check. For full plans put them in the requirement trace.
-3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name. For a change to CLI argument parsing, complete § CLI argument parsing. For an additive JSON API change, complete § Additive JSON API changes.
+3. Cover relevant permission, dependency, input and recovery cases. Record four inventories for full plans: sibling surfaces and inverse operations, deployment state, lifecycle states and tests with defeating mutations. State which inventories do not apply and why. For compact plans include only relevant cases beside their checks. For persisted lookups keyed by changeable names, verify the decision after another entity takes the name. For a change to CLI argument parsing, complete § CLI argument parsing. For an additive JSON API change, complete § Additive JSON API changes. For a change that adds or shares client-side state, complete § Client-side state.
 4. Decompose work per § Slice design, verify the smallest end-to-end slice and its environment, and apply the READY gate in workflow/spec.md. Resolve blocking questions before marking the actual plan READY.
 
 ## CLI argument parsing
@@ -71,6 +71,22 @@ Only for an order that adds an optional field or a newly accepted value to JSON 
 - **Real boundary:** send each payload as JSON through the real consumer, or read it from the real producer, and check the visible result. A type check or a direct call to a helper does not cover this. When an older version is supported on either side, run the cases that can reach it against that version too.
 - **Schema claims:** when a schema, description or doc states a constraint on the field, find the code that enforces it, cite it with path:line and send a payload that breaks the constraint through that path. If nothing enforces it, plan to enforce it or to correct the text.
 - **Before first submission:** name the focused proofs and their command. Every proof passes before the first review request. After a review fix, rerun every proof it affects. They add to the existing CI, review, scope and proof requirements and replace none.
+
+## Client-side state
+
+Only for an order that adds or shares client-side state: a UI toggle, draft, dialog or result kept on screen, or a cached server answer read by more than one view. Complete it in the plan before READY:
+
+- **Table:** one row per state, one column per case below. Each cell gives the expected behavior for every part of the case and names the test that proves it. Mark a part that cannot happen `n/a`, with the reason in a few words. End the table with the line `After a finding: § Client-side state`, since the plan is what stays open during review.
+  - the subject changes: another record, the same id in another collection, an id that changes type, an empty id;
+  - the same subject is refreshed;
+  - the user or session changes;
+  - a request is pending, is retried, or fails;
+  - only part of a batched request fails;
+  - an older request answers after a newer one;
+  - the item moves to another view, or changes type.
+- **Failures:** list them by class (temporary, refusal, invalid, unknown) from the code that maps errors, cited with path:line, not by one status code. For each class, say what happens to what is on screen and to what the user typed.
+- **Before first hand-over:** every test the table names exists and passes before the change is first submitted for review. They add to the existing CI, review, scope and proof requirements and replace none.
+- **After an accepted finding on such state:** name the class the finding belongs to, go through the table for its neighbors, then fix and test the whole class in that round. The hand-over names the neighbors checked.
 
 ## Completion Evidence
 
