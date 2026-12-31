@@ -1,0 +1,943 @@
+#!/usr/bin/env node
+/**
+ * Zero-switch Hybrid Workflow Orchestrator:
+ *   1. Frontier Plan (DRAFT)          [optional with --from-plan]
+ *   2. Cross-Family Plan Adversary    [optional with --from-plan]
+ *   3. Local Qwen4 /implement ($0)
+ *   4. Automated Frontier Visual Gate + Qwen4 auto-fix loop (when screenshots exist)
+ *   5. Cross-Family Code Review (Logic + auto Threat) + Qwen4 auto-fix loop
+ *   6. Exact Token & Cost Savings Summary
+ */
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = dirname(SCRIPT_DIR);
+const RUN_REVIEWER = join(SCRIPT_DIR, "run-reviewer");
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/i;
+const THREAT_PATH_RE = /(?:server|api|route|auth|middleware|db|store|schema|security|login|token|proxy|cors|csp)/i;
+
+// Reference API list pricing ($ per 1M tokens) for counterfactual savings calculation.
+const PRICING_PER_M = {
+	opus: { input: 15, cached: 1.5, cache_write: 18.75, output: 75 },
+	sonnet: { input: 3, cached: 0.3, cache_write: 3.75, output: 15 },
+	codex: { input: 2.5, cached: 0.25, cache_write: 2.5, output: 15 },
+	gemini: { input: 2.5, cached: 0.25, cache_write: 2.5, output: 15 },
+	glm: { input: 1.0, cached: 0.2, cache_write: 1.0, output: 3.0 },
+	qwen_local: { input: 0, cached: 0, cache_write: 0, output: 0 },
+};
+
+const LOCAL_ALIASES = {
+	qwen4: { model: "basalt-local/qwen4-35b-a3b-abliterated", family: "qwen", switchName: "qwen4" },
+	glimmer: { model: "basalt-local/muse-glimmer-1.5", family: "meta", switchName: "glimmer" },
+	nano: { model: "basalt-nano/mistral-5-nano", family: "mistral", switchName: "nano" },
+};
+
+function resolveImplementer(spec) {
+	const key = spec.trim().toLowerCase();
+	if (LOCAL_ALIASES[key]) return LOCAL_ALIASES[key];
+	if (/muse-glimmer/i.test(spec)) return { model: spec, family: "meta", switchName: "glimmer" };
+	if (/mistral-5-nano|basalt-nano/i.test(spec)) return { model: spec, family: "mistral", switchName: "nano" };
+	if (/qwen|basalt-local/i.test(spec)) return { model: spec, family: "qwen", switchName: "qwen4" };
+	return { model: spec, family: "qwen", switchName: null };
+}
+
+const USAGE = `Usage: run-hybrid [OPTIONS] ["<task description>"]
+
+Runs the Frontier + Local GPU (Glimmer / Qwen4 / Nano) hybrid workflow with zero manual model switching.
+
+Options:
+  --from-plan                 Start/resume at Phase 3 using an existing READY PLAN.md
+  --base-sha SHA              Base git SHA for cumulative review diff (default: HEAD at start)
+  --task-file FILE            Read task prompt from FILE
+  --planner RUNNER:MODEL      Frontier planner (default: claude:opus, fallback codex:gpt-6.3-astra)
+  --adversary RUNNER:MODEL    Cross-family plan adversary (default: opposite of planner)
+  --implementer MODEL|ALIAS   Local Pi model or alias: glimmer|qwen4|nano (default: glimmer)
+  --local-thinking LEVEL      Local Pi thinking level (default: xhigh for glimmer, low for qwen4/nano)
+  --switch-local              Auto-switch local GPU model via ~/basalt/basalt-mode before Phase 3
+  --escalate RUNNER:MODEL     Frontier fallback for a single stuck slice (default: claude:sonnet, "none" to disable)
+  --visual-reviewer R:M       Frontier visual reviewer (default: claude:opus, fallback codex:gpt-6.3-astra)
+  --code-reviewer R:M         Cross-family code reviewer (default: claude:opus, fallback codex:gpt-6.3-astra)
+  --effort LEVEL              Frontier reasoning effort (default: high)
+  --visual-dir DIR            Directory to scan for screenshots (default: auto-detect)
+  --skip-visual               Skip the automated frontier visual verification gate
+  --threat                    Force Threat review axis in addition to Logic
+  --skip-threat               Never run Threat review axis
+  --no-archive                Keep root PLAN.md instead of auto-archiving on pass
+  --max-visual-fixes N        Max local visual fix rounds on BLOCK (default: 1)
+  --max-review-fixes N        Max local code-review fix rounds on BLOCK (default: 1)
+  --qwen-timeout SEC          Timeout per local pass in seconds (default: 480)
+  --frontier-timeout SEC      Timeout per frontier pass in seconds (default: 600)
+  --log-dir DIR               Directory to store traces, reports and summary.json
+  --dry-run                   Print planned pipeline and exit 0 without running models
+  -h, --help                  Show this help
+`;
+
+function die(message, code = 1) {
+	process.stderr.write(`run-hybrid: ${message}\n`);
+	process.exit(code);
+}
+
+function log(message) {
+	const ts = new Date().toISOString().slice(11, 19);
+	process.stdout.write(`[${ts}] ${message}\n`);
+}
+
+function parseRoute(spec, flag) {
+	const idx = spec.indexOf(":");
+	if (idx <= 0 || idx === spec.length - 1) die(`${flag} must be RUNNER:MODEL (got "${spec}")`, 2);
+	const runner = spec.slice(0, idx);
+	const model = spec.slice(idx + 1);
+	if (!["claude", "codex", "pi"].includes(runner)) die(`${flag} runner must be claude, codex or pi (got "${runner}")`, 2);
+	return { runner, model };
+}
+
+function oppositeRoute(route) {
+	return route.runner === "claude" ? { runner: "codex", model: "gpt-6.3-astra" } : { runner: "claude", model: "opus" };
+}
+
+function pricingBucket(runner, model) {
+	if (/basalt-(?:local|nano)|qwen|muse-glimmer|mistral-5-nano/i.test(model)) return PRICING_PER_M.qwen_local;
+	if (/opus/i.test(model)) return PRICING_PER_M.opus;
+	if (/sonnet/i.test(model)) return PRICING_PER_M.sonnet;
+	if (runner === "codex" || /gpt-|codex/i.test(model)) return PRICING_PER_M.codex;
+	if (/gemini/i.test(model)) return PRICING_PER_M.gemini;
+	if (/glm/i.test(model)) return PRICING_PER_M.glm;
+	return PRICING_PER_M.opus;
+}
+
+function estimateCostUsd(usage, rates) {
+	if (!usage) return 0;
+	const input = usage.input_tokens ?? 0;
+	const cached = usage.cached_input_tokens ?? 0;
+	const cacheWrite = usage.cache_creation_tokens ?? 0;
+	const output = usage.output_tokens ?? 0;
+	return (input * rates.input + cached * rates.cached + cacheWrite * rates.cache_write + output * rates.output) / 1_000_000;
+}
+
+function readContract(relPath) {
+	for (const base of [REPO_ROOT, join(homedir(), ".pi/agent"), join(homedir(), ".claude")]) {
+		const candidate = join(base, relPath);
+		if (existsSync(candidate)) return readFileSync(candidate, "utf8");
+	}
+	return "";
+}
+
+function git(...args) {
+	try {
+		return execFileSync("git", args, { encoding: "utf8", maxBuffer: 10_000_000 }).trim();
+	} catch {
+		return "";
+	}
+}
+
+function findScreenshots(cwd, explicitDir) {
+	const results = [];
+	const roots = explicitDir
+		? [resolve(cwd, explicitDir)]
+		: ["screenshots", "shots", "artifacts", "e2e-shots", "test-results"]
+				.map((d) => join(cwd, d))
+				.filter((d) => existsSync(d));
+	const scanDirs = roots.length ? roots : [cwd];
+	const skip = new Set(["node_modules", ".git", "dist", "build", ".hybrid-run"]);
+	const walk = (dir, depth) => {
+		if (depth > 4) return;
+		let entries;
+		try {
+			entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			if (skip.has(entry.name)) continue;
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				walk(full, depth + 1);
+			} else if (entry.isFile() && IMAGE_EXT_RE.test(entry.name)) {
+				try {
+					if (statSync(full).size > 0) results.push(resolve(full));
+				} catch {}
+			}
+		}
+	};
+	for (const root of scanDirs) walk(root, 0);
+	return [...new Set(results)].slice(0, 12);
+}
+
+function isVisualProject(cwd) {
+	if (existsSync(join(cwd, "public")) || existsSync(join(cwd, "index.html"))) return true;
+	try {
+		const pkg = readFileSync(join(cwd, "package.json"), "utf8");
+		return /"three"|"vite"|"react"|"svelte"|"vue"|"astro"/.test(pkg);
+	} catch {
+		return false;
+	}
+}
+
+function archivePlan(cwd, summary) {
+	const planPath = join(cwd, "PLAN.md");
+	if (!existsSync(planPath)) return null;
+	const planText = readFileSync(planPath, "utf8");
+	const title = planText.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? "hybrid-run";
+	const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "hybrid-run";
+	const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+	const archiveDir = join(cwd, "docs/plan");
+	mkdirSync(archiveDir, { recursive: true });
+	const archiveRel = `docs/plan/${date}-${slug}.md`;
+	const archivePath = join(cwd, archiveRel);
+	const { slices } = parsePlanSlices(planText);
+	const body = [
+		`# ${title}`,
+		"",
+		`- Archived: ${new Date().toISOString().slice(0, 10)}`,
+		`- Base SHA: ${summary.base_sha}`,
+		`- Head SHA: ${summary.head_sha}`,
+		`- Verdicts: visual=${summary.visual_verdict} | logic=${summary.logic_verdict} | threat=${summary.threat_verdict}`,
+		`- Hybrid actual cost: $${summary.costs.hybrid_actual_usd.toFixed(4)} (saved $${summary.costs.savings_vs_opus_usd.toFixed(4)} / ${summary.costs.savings_vs_opus_pct}% vs 100% Opus)`,
+		"",
+		"## Completed slices",
+		...slices.map((s) => `- ${s.title}`),
+		"",
+	].join("\n");
+	writeFileSync(archivePath, body);
+	execFileSync("rm", ["-f", planPath]);
+	git("add", archiveRel);
+	if (git("ls-files", "PLAN.md")) git("rm", "-f", "PLAN.md");
+	git("commit", "-m", `docs(plan): archive ${slug}`);
+	return archiveRel;
+}
+
+function parsePlanSlices(planText) {
+	const lines = planText.split(/\r?\n/);
+	let inSteps = false;
+	let stepsStart = -1;
+	const slices = [];
+	let current = null;
+
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i];
+		if (/^##\s+/.test(line)) {
+			if (current) {
+				current.body = lines.slice(current.startLine, i).join("\n").trim();
+				slices.push(current);
+				current = null;
+			}
+			inSteps = /^##\s+(?:Steps|Slices)\b/i.test(line);
+			if (inSteps && stepsStart < 0) stepsStart = i;
+			continue;
+		}
+		if (inSteps && /^###\s+/.test(line)) {
+			if (current) {
+				current.body = lines.slice(current.startLine, i).join("\n").trim();
+				slices.push(current);
+			}
+			current = { title: line.replace(/^###\s+/, "").trim(), startLine: i, body: "" };
+		}
+	}
+	if (current) {
+		current.body = lines.slice(current.startLine).join("\n").trim();
+		slices.push(current);
+	}
+	const sharedContext = stepsStart > 0 ? lines.slice(0, stepsStart).join("\n").trim().slice(0, 6000) : "";
+	for (const s of slices) {
+		const statusLine = `${s.title}\n${s.body}`;
+		s.done = /\b`?done`?\b/i.test(s.title) || /status\s*:\s*`?done`?/i.test(statusLine);
+	}
+	return { sharedContext, slices };
+}
+
+function parseJsonLines(text) {
+	const out = [];
+	for (const line of text.split("\n")) {
+		const trimmed = line.trim();
+		if (!trimmed.startsWith("{")) continue;
+		try {
+			out.push(JSON.parse(trimmed));
+		} catch {}
+	}
+	return out;
+}
+
+function spawnCaptured(cmd, args, { stdinText = "", timeoutSec = 900, cwd = process.cwd(), logFile } = {}) {
+	return new Promise((resolvePromise) => {
+		const startedAt = Date.now();
+		let stdout = "";
+		let stderr = "";
+		let timedOut = false;
+		const child = spawn(cmd, args, {
+			cwd,
+			detached: true,
+			env: { ...process.env, ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		const killGroup = (sig) => {
+			try {
+				process.kill(-child.pid, sig);
+			} catch {}
+		};
+		const timer = setTimeout(() => {
+			timedOut = true;
+			killGroup("SIGTERM");
+			setTimeout(() => killGroup("SIGKILL"), 2000);
+		}, timeoutSec * 1000);
+		child.stdout.on("data", (chunk) => {
+			stdout += chunk.toString("utf8");
+		});
+		child.stderr.on("data", (chunk) => {
+			stderr += chunk.toString("utf8");
+		});
+		if (stdinText) child.stdin.write(stdinText);
+		child.stdin.end();
+		child.on("error", (err) => {
+			clearTimeout(timer);
+			resolvePromise({ code: 127, stdout, stderr: `${stderr}\n${err.message}`, timedOut, durationMs: Date.now() - startedAt });
+		});
+		child.on("exit", (code) => {
+			clearTimeout(timer);
+			killGroup("SIGKILL");
+			if (logFile) {
+				try {
+					writeFileSync(logFile, stdout || stderr);
+				} catch {}
+			}
+			resolvePromise({ code: timedOut ? 124 : (code ?? 1), stdout, stderr, timedOut, durationMs: Date.now() - startedAt });
+		});
+	});
+}
+
+function extractUsage(runner, stdout) {
+	const events = parseJsonLines(stdout);
+	if (runner === "claude") {
+		const res = events.findLast((e) => e.type === "result");
+		const models = [...new Set(events.filter((e) => e.type === "assistant").map((e) => e.message?.model).filter(Boolean))];
+		const usage = res?.usage
+			? {
+					input_tokens: res.usage.input_tokens ?? 0,
+					cached_input_tokens: res.usage.cache_read_input_tokens ?? 0,
+					cache_creation_tokens: res.usage.cache_creation_input_tokens ?? 0,
+					output_tokens: res.usage.output_tokens ?? 0,
+					cost_usd: typeof res.total_cost_usd === "number" ? res.total_cost_usd : undefined,
+				}
+			: { input_tokens: 0, cached_input_tokens: 0, cache_creation_tokens: 0, output_tokens: 0 };
+		return { effectiveModel: models.join(", ") || "claude", usage };
+	}
+	if (runner === "codex") {
+		const end = events.findLast((e) => e.type === "turn.completed");
+		const usage = end?.usage
+			? {
+					input_tokens: end.usage.input_tokens ?? 0,
+					cached_input_tokens: end.usage.cached_input_tokens ?? 0,
+					cache_creation_tokens: 0,
+					output_tokens: end.usage.output_tokens ?? 0,
+				}
+			: { input_tokens: 0, cached_input_tokens: 0, cache_creation_tokens: 0, output_tokens: 0 };
+		return { effectiveModel: "codex", usage };
+	}
+	const replies = events.filter((e) => e.type === "message_end" && e.message?.role === "assistant").map((e) => e.message);
+	const usage = replies.reduce(
+		(acc, m) => {
+			const u = m?.usage;
+			if (!u) return acc;
+			acc.input_tokens += u.input ?? 0;
+			acc.cached_input_tokens += u.cacheRead ?? 0;
+			acc.cache_creation_tokens += u.cacheWrite ?? 0;
+			acc.output_tokens += u.output ?? 0;
+			return acc;
+		},
+		{ input_tokens: 0, cached_input_tokens: 0, cache_creation_tokens: 0, output_tokens: 0 },
+	);
+	const turns = replies.length;
+	const compactions = events.filter((e) => e.type === "compaction_end" || e.type === "auto_compaction_end").length;
+	const lastStop = replies.at(-1)?.stopReason ?? "unknown";
+	const hadError = lastStop === "error" || (turns <= 1 && usage.output_tokens === 0);
+	return { effectiveModel: replies.at(-1)?.model ?? "local", usage, turns, compactions, hadError, lastStop };
+}
+
+async function runFrontierWritePhase(name, route, effort, prompt, timeoutSec, logDir, cwd) {
+	log(`Phase ${name}: ${route.runner}/${route.model} (effort=${effort})`);
+	const logFile = join(logDir, `${name}.jsonl`);
+	let res;
+	if (route.runner === "claude") {
+		const args = [
+			"-p",
+			"--no-session-persistence",
+			"--permission-mode",
+			"bypassPermissions",
+			"--allowedTools",
+			name.startsWith("01-") || name.startsWith("02-") ? "Read,Write,Edit,Glob,Grep" : "Read,Write,Edit,Glob,Grep,Bash",
+			"--disable-slash-commands",
+			"--strict-mcp-config",
+			"--no-chrome",
+			"--output-format",
+			"stream-json",
+			"--verbose",
+			"--model",
+			route.model,
+			...(effort ? ["--effort", effort] : []),
+		];
+		res = await spawnCaptured("claude", args, { stdinText: prompt, timeoutSec, cwd, logFile });
+	} else if (route.runner === "codex") {
+		const args = [
+			"exec",
+			"--sandbox",
+			"workspace-write",
+			"--skip-git-repo-check",
+			"--color",
+			"never",
+			"--json",
+			"--model",
+			route.model,
+			...(effort ? ["-c", `model_reasoning_effort=${effort}`] : []),
+			"-",
+		];
+		res = await spawnCaptured("codex", args, { stdinText: prompt, timeoutSec, cwd, logFile });
+	} else {
+		const args = ["--mode", "json", "-p", "--no-session", "--model", route.model, ...(effort ? ["--thinking", effort] : []), prompt];
+		res = await spawnCaptured("pi", args, { timeoutSec, cwd, logFile });
+	}
+	const parsed = extractUsage(route.runner, res.stdout);
+	const rates = pricingBucket(route.runner, route.model);
+	const costUsd = typeof parsed.usage.cost_usd === "number" ? parsed.usage.cost_usd : estimateCostUsd(parsed.usage, rates);
+	log(`  done in ${(res.durationMs / 1000).toFixed(1)}s (exit ${res.code}, est $${costUsd.toFixed(4)})`);
+	return { name, role: "frontier", runner: route.runner, model: route.model, effectiveModel: parsed.effectiveModel, code: res.code, durationMs: res.durationMs, usage: parsed.usage, costUsd };
+}
+
+async function runQwenPhase(name, model, thinking, prompt, timeoutSec, logDir, cwd) {
+	log(`Phase ${name}: local pi/${model} (thinking=${thinking}, $0)`);
+	const logFile = join(logDir, `${name}.jsonl`);
+	const args = ["--mode", "json", "-p", "--no-session", "--model", model, "--thinking", thinking, prompt];
+	const res = await spawnCaptured("pi", args, { timeoutSec, cwd, logFile });
+	const parsed = extractUsage("pi", res.stdout);
+	const effectiveCode = res.code === 0 && parsed.hadError ? 70 : res.code;
+	log(`  done in ${(res.durationMs / 1000).toFixed(1)}s (exit ${effectiveCode}, turns=${parsed.turns ?? 0}, compactions=${parsed.compactions ?? 0}, $0.00)`);
+	return {
+		name,
+		role: "local_qwen",
+		runner: "pi",
+		model,
+		effectiveModel: parsed.effectiveModel,
+		code: effectiveCode,
+		durationMs: res.durationMs,
+		turns: parsed.turns ?? 0,
+		compactions: parsed.compactions ?? 0,
+		hadError: parsed.hadError ?? false,
+		usage: parsed.usage,
+		costUsd: 0,
+	};
+}
+
+async function runReviewerPhase(name, axis, route, effort, extraArgs, timeoutSec, logDir, cwd) {
+	log(`Phase ${name}: run-reviewer --axis ${axis} --runner ${route.runner} --model ${route.model}`);
+	const reportFile = join(logDir, `${name}.md`);
+	const usageFile = join(logDir, `${name}.usage.json`);
+	const args = [
+		RUN_REVIEWER,
+		"--runner",
+		route.runner,
+		"--model",
+		route.model,
+		"--axis",
+		axis,
+		...(effort ? ["--effort", effort] : []),
+		"--timeout",
+		String(timeoutSec),
+		"--usage-out",
+		usageFile,
+		...extraArgs,
+	];
+	const res = await spawnCaptured(process.execPath, args, { timeoutSec: timeoutSec + 15, cwd, logFile: reportFile });
+	let usageObj = null;
+	try {
+		usageObj = JSON.parse(readFileSync(usageFile, "utf8"));
+	} catch {}
+	const usage = usageObj?.usage ?? { input_tokens: 0, cached_input_tokens: 0, cache_creation_tokens: 0, output_tokens: 0 };
+	const rates = pricingBucket(route.runner, route.model);
+	const costUsd = typeof usage.cost_usd === "number" ? usage.cost_usd : estimateCostUsd(usage, rates);
+	const verdictMatch = res.stdout.match(/^Verdict:\s*(GO WITH NOTES|GO|BLOCK)\s*$/m);
+	const verdict = res.code === 0 ? (verdictMatch?.[1] ?? "UNKNOWN") : `ERROR_${res.code}`;
+	log(`  verdict=${verdict} in ${(res.durationMs / 1000).toFixed(1)}s (est $${costUsd.toFixed(4)})`);
+	return {
+		name,
+		role: "frontier",
+		runner: route.runner,
+		model: route.model,
+		effectiveModel: usageObj?.effective_model ?? route.model,
+		code: res.code,
+		verdict,
+		report: res.stdout,
+		stderr: res.stderr,
+		reportFile,
+		durationMs: res.durationMs,
+		usage,
+		costUsd,
+	};
+}
+
+function summarizeCosts(phases) {
+	const frontierPhases = phases.filter((p) => p.role === "frontier");
+	const qwenPhases = phases.filter((p) => p.role === "local_qwen");
+	const sumUsage = (list) =>
+		list.reduce(
+			(acc, p) => {
+				acc.input_tokens += p.usage?.input_tokens ?? 0;
+				acc.cached_input_tokens += p.usage?.cached_input_tokens ?? 0;
+				acc.cache_creation_tokens += p.usage?.cache_creation_tokens ?? 0;
+				acc.output_tokens += p.usage?.output_tokens ?? 0;
+				return acc;
+			},
+			{ input_tokens: 0, cached_input_tokens: 0, cache_creation_tokens: 0, output_tokens: 0 },
+		);
+	const frontierUsage = sumUsage(frontierPhases);
+	const qwenUsage = sumUsage(qwenPhases);
+	const frontierActualUsd = frontierPhases.reduce((sum, p) => sum + (p.costUsd ?? 0), 0);
+	const qwenIfOpusUsd = estimateCostUsd(qwenUsage, PRICING_PER_M.opus);
+	const qwenIfSonnetUsd = estimateCostUsd(qwenUsage, PRICING_PER_M.sonnet);
+	const fullOpusUsd = frontierActualUsd + qwenIfOpusUsd;
+	const fullSonnetUsd = frontierActualUsd + qwenIfSonnetUsd;
+	return {
+		frontier_usage: frontierUsage,
+		qwen_local_usage: qwenUsage,
+		hybrid_actual_usd: Number(frontierActualUsd.toFixed(4)),
+		counterfactual_full_opus_usd: Number(fullOpusUsd.toFixed(4)),
+		savings_vs_opus_usd: Number(qwenIfOpusUsd.toFixed(4)),
+		savings_vs_opus_pct: fullOpusUsd > 0 ? Number(((qwenIfOpusUsd / fullOpusUsd) * 100).toFixed(1)) : 0,
+		counterfactual_full_sonnet_usd: Number(fullSonnetUsd.toFixed(4)),
+		savings_vs_sonnet_usd: Number(qwenIfSonnetUsd.toFixed(4)),
+		savings_vs_sonnet_pct: fullSonnetUsd > 0 ? Number(((qwenIfSonnetUsd / fullSonnetUsd) * 100).toFixed(1)) : 0,
+	};
+}
+
+function parseCli(argv) {
+	const { values, positionals } = parseArgs({
+		args: argv,
+		allowPositionals: true,
+		options: {
+			"from-plan": { type: "boolean", default: false },
+			"base-sha": { type: "string" },
+			"task-file": { type: "string" },
+			planner: { type: "string", default: "claude:opus" },
+			adversary: { type: "string" },
+			implementer: { type: "string", default: "glimmer" },
+			"local-thinking": { type: "string" },
+			"switch-local": { type: "boolean", default: false },
+			escalate: { type: "string", default: "claude:sonnet" },
+			"visual-reviewer": { type: "string", default: "claude:opus" },
+			"code-reviewer": { type: "string", default: "claude:opus" },
+			effort: { type: "string", default: "high" },
+			"visual-dir": { type: "string" },
+			"skip-visual": { type: "boolean", default: false },
+			threat: { type: "boolean", default: false },
+			"skip-threat": { type: "boolean", default: false },
+			"no-archive": { type: "boolean", default: false },
+			"max-visual-fixes": { type: "string", default: "1" },
+			"max-review-fixes": { type: "string", default: "1" },
+			"qwen-timeout": { type: "string", default: "480" },
+			"frontier-timeout": { type: "string", default: "600" },
+			"log-dir": { type: "string" },
+			"dry-run": { type: "boolean", default: false },
+			help: { type: "boolean", short: "h", default: false },
+		},
+	});
+	return { values, positionals };
+}
+
+async function main() {
+	let parsed;
+	try {
+		parsed = parseCli(process.argv.slice(2));
+	} catch (err) {
+		die(`${err.message}\n${USAGE}`, 2);
+	}
+	const { values: opts, positionals } = parsed;
+	if (opts.help) {
+		process.stdout.write(USAGE);
+		process.exit(0);
+	}
+
+	const cwd = process.cwd();
+	const planner = parseRoute(opts.planner, "--planner");
+	const plannerFallback = oppositeRoute(planner);
+	const adversary = opts.adversary ? parseRoute(opts.adversary, "--adversary") : oppositeRoute(planner);
+	const implInfo = resolveImplementer(opts.implementer);
+	const escalate = opts.escalate.toLowerCase() === "none" ? null : parseRoute(opts.escalate, "--escalate");
+	const visualReviewer = parseRoute(opts["visual-reviewer"], "--visual-reviewer");
+	const codeReviewer = parseRoute(opts["code-reviewer"], "--code-reviewer");
+	const task = opts["task-file"] ? readFileSync(opts["task-file"], "utf8").trim() : positionals.join(" ").trim();
+
+	if (!opts["from-plan"] && !task) die("provide a task prompt, --task-file FILE, or --from-plan", 2);
+	if (opts["from-plan"] && !existsSync(join(cwd, "PLAN.md"))) die("--from-plan requires PLAN.md in the current directory", 2);
+
+	const logDir = opts["log-dir"] ? resolve(opts["log-dir"]) : mkdtempSync(join(tmpdir(), "etabli-hybrid-"));
+	mkdirSync(logDir, { recursive: true });
+
+	const config = {
+		cwd,
+		logDir,
+		fromPlan: opts["from-plan"],
+		planner,
+		plannerFallback,
+		adversary,
+		implementer: implInfo.model,
+		implementerFamily: implInfo.family,
+		localThinking: opts["local-thinking"] ?? (implInfo.switchName === "glimmer" ? "xhigh" : "low"),
+		switchLocal: opts["switch-local"] ? implInfo.switchName : null,
+		escalate,
+		visualReviewer,
+		codeReviewer,
+		effort: opts.effort,
+		visualDir: opts["visual-dir"] ?? null,
+		skipVisual: opts["skip-visual"],
+		archive: !opts["no-archive"],
+		maxVisualFixes: Number(opts["max-visual-fixes"]),
+		maxReviewFixes: Number(opts["max-review-fixes"]),
+		qwenTimeout: Number(opts["qwen-timeout"]),
+		frontierTimeout: Number(opts["frontier-timeout"]),
+	};
+
+	if (opts["dry-run"]) {
+		process.stdout.write(`${JSON.stringify({ mode: "dry-run", config, task: task.slice(0, 200) }, null, 2)}\n`);
+		process.exit(0);
+	}
+
+	const baseSha = opts["base-sha"] ? git("rev-parse", opts["base-sha"]) : git("rev-parse", "HEAD");
+	if (!baseSha) die("current directory must be a git repository with at least one commit", 2);
+
+	const phases = [];
+	const planLoopContract = readContract("workflow/skills/plan-loop.md");
+
+	// Phase 1 & 2: Frontier Plan + Cross-Family Plan Adversary (unless --from-plan and already READY)
+	let planText = existsSync(join(cwd, "PLAN.md")) ? readFileSync(join(cwd, "PLAN.md"), "utf8") : "";
+	const planAlreadyReady = opts["from-plan"] && /^-\s*Status:\s*READY\b/m.test(planText);
+
+	if (!planAlreadyReady) {
+		const planPrompt = [
+			"Write a concise, self-contained PLAN.md (Status: DRAFT) for the task below, following this small-model-ready plan contract strictly.",
+			"Rules:",
+			"- Keep total plan size compact (<= ~260 lines) with **6 to 10 cohesive slices** (NEVER exceed 12 slices; do NOT build multi-file custom CDP/test frameworks when a single focused E2E file suffices).",
+			"- Each slice targets 1-2 files and <= ~150 changed lines, with exact file paths, exported signatures, invariants, out-of-slice bounds, and one exact check command.",
+			"- If this is a UI or 3D web app, include ONE E2E slice using ephemeral-port (`port: 0`) headless Chromium with a temp user-data-dir that saves PNG screenshots into `screenshots/` (multi-state: >= 3 rows for list UIs or menu/gameplay/gameover for 3D) and asserts positive live state before cleanup.",
+			"- Write ONLY PLAN.md. Do not implement source files or build throwaway prototypes.",
+			"",
+			"## Contract",
+			planLoopContract,
+			"",
+			"## Task",
+			task,
+		].join("\n");
+		let p1 = await runFrontierWritePhase("01-plan", planner, opts.effort, planPrompt, config.frontierTimeout, logDir, cwd);
+		phases.push(p1);
+		if (p1.code !== 0 || !existsSync(join(cwd, "PLAN.md"))) {
+			log(`  primary planner failed (exit ${p1.code}); falling back to ${plannerFallback.runner}/${plannerFallback.model}`);
+			p1 = await runFrontierWritePhase("01-plan-fallback", plannerFallback, opts.effort, planPrompt, config.frontierTimeout, logDir, cwd);
+			phases.push(p1);
+			if (p1.code !== 0 || !existsSync(join(cwd, "PLAN.md"))) die(`Planner fallback failed (exit ${p1.code}) or did not write PLAN.md`);
+		}
+
+		const advPrompt = [
+			"You are the cross-family Plan Adversary reviewing PLAN.md before a local 35B implementer (Qwen4, 64K context) runs /implement.",
+			"Be decisive and concise (finish in <= 10 tool calls). Challenge PLAN.md for real blockers: missing scene-graph attachment checks, weak or tautological tests, oversized slices (> ~150 lines or > 2 files), slice sprawl (> 10 slices), missing persistence across server restart, missing Content-Type/body limits, Chromium profile/port leaks, or missing `screenshots/` captures for UI/3D.",
+			"Fold every accepted fix directly into PLAN.md without bloating it, record your adversary pass in `### Review Changes`, and mark `- Status: READY` once no blocker remains.",
+			"Edit ONLY PLAN.md.",
+		].join("\n");
+		const p2 = await runFrontierWritePhase("02-plan-adversary", adversary, opts.effort, advPrompt, config.frontierTimeout, logDir, cwd);
+		phases.push(p2);
+		planText = readFileSync(join(cwd, "PLAN.md"), "utf8");
+		if (p2.code !== 0 || !/^-\s*Status:\s*READY\b/m.test(planText)) die(`Plan Adversary failed (exit ${p2.code}) or did not mark PLAN.md READY`);
+	} else {
+		log("Using existing READY PLAN.md (--from-plan)");
+	}
+
+	if (config.switchLocal) {
+		const switcher = join(homedir(), "basalt/basalt-mode");
+		if (existsSync(switcher)) {
+			log(`Switching local GPU model to ${config.switchLocal} via ${switcher}...`);
+			execFileSync(switcher, [config.switchLocal], { stdio: "inherit", timeout: 300_000 });
+		}
+	}
+
+	// Phase 3: Local GPU /implement ($0) — fresh-context outer loop per pending slice
+	const initialPlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
+	const { slices: initialSlices } = parsePlanSlices(initialPlan);
+	if (initialSlices.length > 0) {
+		const maxRetriesPerSlice = 1;
+		for (let idx = 0; idx < initialSlices.length; idx++) {
+			const livePlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
+			const { sharedContext, slices: liveSlices } = parsePlanSlices(livePlan);
+			const slice = liveSlices[idx];
+			if (!slice || slice.done) continue;
+
+			let sliceDone = false;
+			for (let attempt = 0; attempt <= maxRetriesPerSlice; attempt++) {
+				const slicePrompt = [
+					`Execute ONLY this single slice from PLAN.md (slice ${idx + 1}/${liveSlices.length}${attempt > 0 ? `, retry ${attempt}` : ""}).`,
+					"Rules:",
+					"- Implement ONLY the files declared in this slice. Do NOT start later slices and do NOT delete PLAN.md.",
+					"- Never add inline comments (`no-comments` guard active) and never use bash heredocs to write code files.",
+					"- Never background a server with bare `&` in bash (it hangs); spawn and close servers inside test scripts with `try/finally`.",
+					"- Run the slice's exact check command until green; NEVER weaken numeric thresholds or skip red checks.",
+					"- For E2E/browser slices, keep generated PNG screenshots on disk in `screenshots/` for the automated Frontier Visual Gate.",
+					"- Once green, update this slice's status from `pending` to `done` in PLAN.md (and fill `Last run` if present), commit cleanly (excluding `node_modules/` and `dist/`), then stop.",
+					...(sharedContext ? ["", "## Plan Context", sharedContext] : []),
+					"",
+					"## Active Slice",
+					slice.body,
+				].join("\n");
+				const phaseName = `03-local-s${String(idx + 1).padStart(2, "0")}${attempt > 0 ? `-r${attempt}` : ""}`;
+				const pSlice = await runQwenPhase(phaseName, config.implementer, config.localThinking, slicePrompt, config.qwenTimeout, logDir, cwd);
+				phases.push(pSlice);
+
+				const afterPlan = readFileSync(join(cwd, "PLAN.md"), "utf8");
+				const afterSlice = parsePlanSlices(afterPlan).slices[idx];
+				if (afterSlice?.done) {
+					sliceDone = true;
+					break;
+				}
+				if (attempt < maxRetriesPerSlice) {
+					log(`  slice ${idx + 1} still pending after pass; retrying once with a fresh Qwen4 context`);
+				}
+			}
+			if (!sliceDone && config.escalate) {
+				log(`  slice ${idx + 1} remained pending after Qwen4 retry; escalating this slice only to ${config.escalate.runner}/${config.escalate.model}`);
+				const escPrompt = [
+					`Qwen4 got stuck on slice ${idx + 1}/${liveSlices.length} of PLAN.md. Finish ONLY this single slice cleanly.`,
+					"Rules:",
+					"- Inspect current files/git diff, fix the remaining issue in this slice, run its exact check command until green (never weaken assertions).",
+					"- Mark this slice `done` in PLAN.md, commit cleanly (excluding node_modules/ and dist/), and stop. Do NOT start later slices or delete PLAN.md.",
+					...(sharedContext ? ["", "## Plan Context", sharedContext] : []),
+					"",
+					"## Active Slice",
+					slice.body,
+				].join("\n");
+				const pEsc = await runFrontierWritePhase(`03e-escalate-s${String(idx + 1).padStart(2, "0")}`, config.escalate, opts.effort, escPrompt, config.frontierTimeout, logDir, cwd);
+				phases.push(pEsc);
+			}
+		}
+	} else {
+		const implPrompt = [
+			"Execute `/implement` on the READY `PLAN.md` in this workspace slice-by-slice.",
+			"Rules:",
+			"- Read ONLY the active slice from `PLAN.md` and its target files before editing.",
+			"- Never add inline comments (`no-comments` guard active) and never use bash heredocs to write code files.",
+			"- Run each slice's exact check command; NEVER weaken numeric thresholds or skip red checks.",
+			"- Commit each green slice cleanly (do NOT commit `node_modules/` or `dist/`), and flip its status to `done` with `Last run` updated in `PLAN.md`.",
+			"- For UI/3D apps, ensure PNG screenshots are saved in `screenshots/` and left on disk for the automated Frontier Visual Gate.",
+			"- Do NOT delete `PLAN.md` yet — the hybrid orchestrator runs the Frontier Visual Gate and Cross-Family Code Review next.",
+		].join("\n");
+		const p3 = await runQwenPhase("03-qwen4-implement", config.implementer, config.localThinking, implPrompt, config.qwenTimeout, logDir, cwd);
+		phases.push(p3);
+	}
+
+	// Phase 4: Automated Frontier Visual Verification Gate (mandatory for UI/3D repos)
+	let visualVerdict = "SKIPPED";
+	const visualExpected = isVisualProject(cwd);
+	async function runVisualGatePass(tag) {
+		let shots = findScreenshots(cwd, config.visualDir);
+		if (shots.length === 0 && visualExpected) {
+			log("Visual project has no screenshots yet; running `bun test` once to generate captures...");
+			await spawnCaptured("bun", ["test"], { timeoutSec: 120, cwd });
+			shots = findScreenshots(cwd, config.visualDir);
+		}
+		if (shots.length === 0) {
+			if (visualExpected) {
+				log("ERROR: UI/3D project produced zero screenshots for Frontier Visual Gate.");
+				return { verdict: "MISSING_SCREENSHOTS", report: "", shots: [] };
+			}
+			log("No PNG/JPG/WEBP screenshots found; skipping Frontier Visual Gate.");
+			return { verdict: "SKIPPED", report: "", shots: [] };
+		}
+		log(`Found ${shots.length} screenshot(s) for Frontier Visual Gate (${tag}): ${shots.map((s) => s.replace(`${cwd}/`, "")).join(", ")}`);
+		const visArgs = ["--images", shots.join(","), "--intent", task || "Verify rendered UI/3D screenshots against PLAN.md"];
+		let vr = await runReviewerPhase(tag, "visual", visualReviewer, opts.effort, visArgs, config.frontierTimeout, logDir, cwd);
+		phases.push(vr);
+		if (vr.code === 2 || vr.code === 3) {
+			const visualFallback = oppositeRoute(visualReviewer);
+			log(`  primary visual reviewer unavailable/timeout (exit ${vr.code}); falling back to ${visualFallback.runner}/${visualFallback.model}`);
+			vr = await runReviewerPhase(`${tag}-fallback`, "visual", visualFallback, opts.effort, visArgs, config.frontierTimeout, logDir, cwd);
+			phases.push(vr);
+		}
+		return { verdict: vr.verdict, report: vr.report, shots };
+	}
+
+	if (!config.skipVisual) {
+		for (let round = 0; round <= config.maxVisualFixes; round++) {
+			const vr = await runVisualGatePass(`04-visual-r${round + 1}`);
+			visualVerdict = vr.verdict;
+			if (vr.verdict !== "BLOCK" || round === config.maxVisualFixes) break;
+
+			const fixPrompt = [
+				"The Frontier Visual Verification Gate returned BLOCK on the rendered screenshots.",
+				"Fix EVERY `high` (and straightforward `medium`) visual defect below at its exact source root cause, rebuild (`bun run build`), re-run tests/E2E so FRESH PNGs overwrite `screenshots/`, verify all tests pass without weakening any thresholds, and commit the fix.",
+				"Do NOT add inline comments, do NOT background servers with bare `&`, and do NOT delete PLAN.md.",
+				"",
+				"## Visual Gate Report",
+				vr.report,
+			].join("\n");
+			const headBeforeVis = git("rev-parse", "HEAD");
+			let vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}`, config.implementer, config.localThinking, fixPrompt, config.qwenTimeout, logDir, cwd);
+			phases.push(vf);
+			if (vf.hadError) {
+				log("  local visual fix hit a transient error; retrying once locally...");
+				vf = await runQwenPhase(`04b-local-visual-fix-r${round + 1}-retry`, config.implementer, config.localThinking, fixPrompt, config.qwenTimeout, logDir, cwd);
+				phases.push(vf);
+			}
+			const visNoOp = git("rev-parse", "HEAD") === headBeforeVis && !git("status", "--porcelain");
+			if ((vf.code !== 0 || visNoOp) && config.escalate) {
+				log(`  local visual fix did not land changes (exit ${vf.code}, noop=${visNoOp}); escalating visual fix to ${config.escalate.runner}/${config.escalate.model}`);
+				const escFix = await runFrontierWritePhase(`04c-escalate-visual-fix-r${round + 1}`, config.escalate, opts.effort, fixPrompt, config.frontierTimeout, logDir, cwd);
+				phases.push(escFix);
+			}
+		}
+	}
+
+	// Phase 5: Cross-Family Code Review (Logic + auto Threat in parallel) with fallback
+	let logicVerdict = "SKIPPED";
+	let threatVerdict = "SKIPPED";
+	const changedFiles = git("diff", "--name-only", baseSha).split("\n").filter(Boolean);
+	const runThreat = opts.threat || (!opts["skip-threat"] && changedFiles.some((f) => THREAT_PATH_RE.test(f)));
+	const fallbackReviewer = oppositeRoute(codeReviewer);
+
+	async function runReviewerWithFallback(name, axis, extraArgs) {
+		const primary = await runReviewerPhase(name, axis, codeReviewer, opts.effort, extraArgs, config.frontierTimeout, logDir, cwd);
+		phases.push(primary);
+		if (primary.code === 0) return primary;
+		if (primary.code === 2 || primary.code === 3) {
+			log(`  primary reviewer unavailable/timeout (exit ${primary.code}); falling back to ${fallbackReviewer.runner}/${fallbackReviewer.model}`);
+			const fb = await runReviewerPhase(`${name}-fallback`, axis, fallbackReviewer, opts.effort, extraArgs, config.frontierTimeout, logDir, cwd);
+			phases.push(fb);
+			return fb;
+		}
+		return primary;
+	}
+
+	if (changedFiles.length > 0) {
+		for (let round = 0; round <= config.maxReviewFixes; round++) {
+			const logicPromise = runReviewerWithFallback(`05-logic-r${round + 1}`, "logic", [
+				"--author-family",
+				config.implementerFamily,
+				"--diff-base",
+				baseSha,
+				"--standards",
+				"yes",
+				"--intent",
+				task || "Verify local implementation against PLAN.md",
+			]);
+			const threatPromise = runThreat
+				? runReviewerWithFallback(`05b-threat-r${round + 1}`, "threat", [
+						"--author-family",
+						config.implementerFamily,
+						"--diff-base",
+						baseSha,
+						"--intent",
+						task || "Threat review of local API/server implementation",
+					])
+				: Promise.resolve(null);
+
+			const [lr, tr] = await Promise.all([logicPromise, threatPromise]);
+			logicVerdict = lr.verdict;
+			const threatReport = tr ? tr.report : "";
+			if (tr) threatVerdict = tr.verdict;
+
+			const blocked = lr.verdict === "BLOCK" || threatVerdict === "BLOCK";
+			if (!blocked || round === config.maxReviewFixes) break;
+
+			const reviewFixPrompt = [
+				"The Cross-Family Code Review returned BLOCK. Fix every `high` (and actionable `medium`) finding, add a regression test for each fix, re-run all tests + typecheck + build (and refresh screenshots if UI/3D changed), and commit cleanly.",
+				"Do NOT add inline comments and do NOT background servers with bare `&`.",
+				"",
+				"## Logic Review",
+				lr.report,
+				...(threatReport ? ["", "## Threat Review", threatReport] : []),
+			].join("\n");
+			const headBeforeRev = git("rev-parse", "HEAD");
+			let rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}`, config.implementer, config.localThinking, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
+			phases.push(rf);
+			if (rf.hadError) {
+				log("  local review fix hit a transient error; retrying once locally...");
+				rf = await runQwenPhase(`05c-local-review-fix-r${round + 1}-retry`, config.implementer, config.localThinking, reviewFixPrompt, config.qwenTimeout, logDir, cwd);
+				phases.push(rf);
+			}
+			const revNoOp = git("rev-parse", "HEAD") === headBeforeRev && !git("status", "--porcelain");
+			if ((rf.code !== 0 || revNoOp) && config.escalate) {
+				log(`  local review fix did not land changes (exit ${rf.code}, noop=${revNoOp}); escalating review fix to ${config.escalate.runner}/${config.escalate.model}`);
+				const escRf = await runFrontierWritePhase(`05d-escalate-review-fix-r${round + 1}`, config.escalate, opts.effort, reviewFixPrompt, config.frontierTimeout, logDir, cwd);
+				phases.push(escRf);
+			}
+			// If visual was previously BLOCK and review-fix refreshed the UI/screenshots, re-check Visual Gate once!
+			if (!config.skipVisual && visualVerdict === "BLOCK") {
+				const reVis = await runVisualGatePass(`04-visual-post-review-r${round + 1}`);
+				visualVerdict = reVis.verdict;
+			}
+		}
+	}
+
+	// Phase 6: Final deterministic typecheck + test gate before archiving
+	let finalCheckOk = true;
+	const pkgPath = join(cwd, "package.json");
+	if (existsSync(pkgPath)) {
+		let scripts = {};
+		try {
+			scripts = JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {};
+		} catch {}
+		const checkCmd = [scripts.typecheck ? "bun run typecheck" : "", scripts.test ? "bun test" : ""].filter(Boolean).join(" && ");
+		if (checkCmd) {
+			log(`Phase 06-final-check: ${checkCmd}`);
+			let chk = await spawnCaptured("bash", ["-lc", checkCmd], { timeoutSec: 180, cwd, logFile: join(logDir, "06-final-check.log") });
+			if (chk.code !== 0) {
+				log(`  final check failed (exit ${chk.code}); running one local fix pass...`);
+				const chkFixPrompt = [
+					`The final deterministic verification (\`${checkCmd}\`) failed after review fixes. Fix ONLY the reported typecheck/test error cleanly without weakening any assertions, re-run \`${checkCmd}\` until exit 0, and commit.`,
+					"Do NOT add inline comments.",
+					"",
+					"## Check output",
+					(chk.stdout + "\n" + chk.stderr).slice(-4000),
+				].join("\n");
+				const cf = await runQwenPhase("06b-local-check-fix", config.implementer, config.localThinking, chkFixPrompt, config.qwenTimeout, logDir, cwd);
+				phases.push(cf);
+				chk = await spawnCaptured("bash", ["-lc", checkCmd], { timeoutSec: 180, cwd, logFile: join(logDir, "06c-final-check-reverify.log") });
+			}
+			finalCheckOk = chk.code === 0;
+			log(`  final check: ${finalCheckOk ? "PASS" : `FAIL (exit ${chk.code})`}`);
+		}
+	}
+
+	const costs = summarizeCosts(phases);
+	const okVerdict = (v) => v === "GO" || v === "GO WITH NOTES" || v === "SKIPPED";
+	const pendingSlices = existsSync(join(cwd, "PLAN.md"))
+		? parsePlanSlices(readFileSync(join(cwd, "PLAN.md"), "utf8")).slices.filter((s) => !s.done).length
+		: 0;
+	const finalOk = finalCheckOk && okVerdict(visualVerdict) && okVerdict(logicVerdict) && okVerdict(threatVerdict) && pendingSlices === 0;
+
+	const summary = {
+		base_sha: baseSha,
+		head_sha: git("rev-parse", "HEAD"),
+		pending_slices: pendingSlices,
+		visual_verdict: visualVerdict,
+		logic_verdict: logicVerdict,
+		threat_verdict: threatVerdict,
+		archived_plan: null,
+		costs,
+		phases: phases.map(({ report: _r, stderr: _s, ...rest }) => rest),
+	};
+	if (finalOk && config.archive) {
+		summary.archived_plan = archivePlan(cwd, summary);
+		summary.head_sha = git("rev-parse", "HEAD");
+	}
+	const summaryPath = join(logDir, "summary.json");
+	writeFileSync(summaryPath, JSON.stringify(summary, null, 2));
+
+	log("=== Hybrid Run Summary ===");
+	log(`Verdicts: visual=${visualVerdict} | logic=${logicVerdict} | threat=${threatVerdict} | pending_slices=${pendingSlices}`);
+	if (summary.archived_plan) log(`Archived plan: ${summary.archived_plan}`);
+	log(`Frontier actual cost:       $${costs.hybrid_actual_usd.toFixed(4)}`);
+	log(`If 100% Opus (counterfact): $${costs.counterfactual_full_opus_usd.toFixed(4)} -> saved $${costs.savings_vs_opus_usd.toFixed(4)} (${costs.savings_vs_opus_pct}%)`);
+	log(`If 100% Sonnet (counterf.): $${costs.counterfactual_full_sonnet_usd.toFixed(4)} -> saved $${costs.savings_vs_sonnet_usd.toFixed(4)} (${costs.savings_vs_sonnet_pct}%)`);
+	log(`Summary JSON: ${summaryPath}`);
+
+	process.exit(finalOk ? 0 : 1);
+}
+
+main().catch((err) => die(err.stack ?? String(err)));

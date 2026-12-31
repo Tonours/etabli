@@ -25,6 +25,7 @@
     "employer-docs-writing": "user-invocable-only",
     "grilling": "on",
     "herdr": "user-invocable-only",
+    "hybrid": "on",
     "implement": "on",
     "linear-ticket-create": "on",
     "plan-implement": "on",

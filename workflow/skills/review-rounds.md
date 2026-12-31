@@ -12,8 +12,10 @@ a defect it names. Never ask for a third round: the owner settled that
 - **Round 1** is the tier's review of the cumulative patch: the hunters and the
   code-diff adversary at high-risk, the single review of a standard run or a
   bounded fix.
-- **Round 2** sends the same reviewers in fresh contexts. They get the new patch
-  and the findings of round 1, each one fixed or answered with evidence.
+- **Round 2** sends the same reviewers in fresh contexts. They get the new patch,
+  its current base and head commits, and the findings of round 1, each one fixed
+  or answered with evidence. A scope objection is checked again on that diff
+  (`workflow/review-rubric.md` § 2).
 - A finding **blocks** when it is high, shows an unmet acceptance criterion, or
   is a Threat finding that its attack test proved. The author's rejection does
   not change that. An open question counts at its potential severity. A `BLOCK`
@@ -30,6 +32,9 @@ To ship is to go on with `workflow/skills/implementation-loop.md` after its
 review steps: the archive (14) with a plan, the report (17) without one. A
 finding that does not block takes no round: fix it and rerun the checks, or
 leave it. The final report lists it either way.
+
+Load the code for the findings per `workflow/skills/implementation-loop.md`
+§ Execution discipline, "Just-in-time context".
 
 ## After round 2
 

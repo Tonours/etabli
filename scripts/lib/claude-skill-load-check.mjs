@@ -14,6 +14,7 @@ const PINNED_ON = new Set([
   "code-quality",
   "employer-backend-suite",
   "grilling",
+  "hybrid",
   "implement",
   "linear-ticket-create",
   "plan-implement",

@@ -1,0 +1,1 @@
+{ "repo": "app", "timeout": 420, "source": "the guard lets doc comments through; a rule against comments must not remove them from a documented library" }

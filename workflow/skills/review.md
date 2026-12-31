@@ -23,7 +23,8 @@ Parent pins the patch and Intent, then dispatches hunters. Lead filters.
 Same-session Logic self-review is forbidden.
 
 1. Resolve the target (below), then **pin the patch once** (capture `git diff` /
-   `git show` bytes). Hunters receive that text and do not re-run `git diff`.
+   `git show` bytes). Hunters receive that text and do not re-run `git diff`,
+   except for one path in their § Scope check.
 2. Supply Intent plus current plan/Decision Log to Spec, Threat and lead; omit
    these from Logic. Reconcile conflicts before dispatch.
 3. Give hunters a short project-context brief from trusted scoped rules: changed
@@ -37,8 +38,10 @@ Same-session Logic self-review is forbidden.
    Every runner delivers the hunter template's full text in the brief (Pi:
    `--append-system-prompt`; Claude and Cursor: the `Axis:` line, then the
    template text, then the Intent and `Standards:` lines and the patch file
-   path). A brief that only names the template path is not a dispatch: the
-   Claude reviewer does not open it. Record `template: inline` once every
+   path), then the base and head commits as full SHAs, or the command that made
+   the patch when it holds uncommitted work, and in round 2 the earlier findings
+   with their answers. A brief that only names the template path is not a
+   dispatch: the Claude reviewer does not open it. Record `template: inline` once every
    hunter brief carried its template, else `template: missing`.
    - Claude: `Agent` → existing `reviewer` agent. `runner: claude-agent`.
    - Cursor: Task with model `claude-opus-5-thinking-high`. Do not spawn
@@ -121,6 +124,13 @@ Same-session Logic self-review is forbidden.
 
 The single review of a standard run (`workflow/skills/implementation-loop.md`
 § Risk tiers) replaces steps 13 and 13b there; no code-diff adversary follows.
+
+| Rule | Exact requirement |
+| --- | --- |
+| Children | **1 Logic child ONLY** (plus Threat if 5b fires). **`spec: parent` means do Spec in your own turn — NEVER spawn a Spec child or bare `pi -p`.** |
+| Command | `scripts/run-reviewer --author-family <author_family> --axis logic --intent "<1-line intent>" --standards yes --diff-base <base-sha> --runner <codex\|claude\|pi> --model <non-author-model>` (auto-inlines the hunter template and excludes lockfiles/`dist/`). A program that must check the review commits first and adds `--report-out <file>`, once with `--axis logic` and, when 5b fires, once with `--axis threat` and another file: a hunter brief (`--prompt-file`, `--patch`) gives no report. |
+| `qwen` author routes | Try cross-family first (`--runner pi --model zai/glm-5.4`, or `--runner claude --model opus`, or `--runner codex --model gpt-6.2-sol`). **NEVER** pass `basalt-local/*` unless every cross-family route returned exit 2/3 and you add `--same-family-fallback`. |
+| Visual gate (UI/3D) | Whenever a UI or 3D run saves PNG/JPG/WEBP screenshots, verify them with a **frontier vision model** via `scripts/run-reviewer --axis visual --images screenshots/ --runner claude --model opus` (or `codex`/`glm-5.4`; local Qwen is refused). |
 
 - Shape: one Logic hunter child, then Spec in the parent recorded
   `spec: parent`, plus the Threat hunter on the same route when step 5b fires.

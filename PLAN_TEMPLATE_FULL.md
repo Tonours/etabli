@@ -96,10 +96,13 @@ One line each: `AC-n [product|process|judgment]: criterion`; a product AC adds `
 - Blocked external legs:
 
 ## Steps
-### Slice 1
+(Keep each slice bounded for small-model execution: 1–2 files, <= ~150 changed lines, interface-first order, exact target files/symbols, explicit out-of-slice bounds, and one focused happy+failure check; split broader work into sequential slices.)
+
+### Slice 1 (`pending`)
 - Goal:
-- Files / areas:
-- Checks:
+- Files / symbols:
+- Contract / invariants / out of slice:
+- Check (happy + failure/edge):
 - Rollback point:
 
 ## Checks

@@ -138,6 +138,7 @@ scripts/check-fix-symlinks.sh         # managed links intact? --fix repairs
 node scripts/validate-adrs .          # ADR format
 scripts/plan-cleanup --status         # root PLAN.md status and age, as JSON
 scripts/deploy-hosts                  # deploy the pushed main to other machines
+node agent-evals/run.mjs --eval ID    # does an agent still fail this way?
 ```
 
 ## What the guards enforce
@@ -169,6 +170,7 @@ has the details and the known blind spots.
 | `vendor/`, `skills-lock.json` | Vendored skills, pinned by `UPSTREAM_SHA` and locked |
 | `extras/` | Skills tracked but not deployed |
 | `scripts/`, `tests/` | Install, deploy, validation and regression checks |
+| `agent-evals/` | Agent failures from real sessions, replayed on the real configuration |
 | `.githooks/` | Pre-push secret scan |
 | `mcp/` | Sanitized MCP template, no credentials |
 | `docs/` | Guides, decisions in `docs/adr/`, plan archives in `docs/plan/` |
@@ -216,4 +218,17 @@ policy and how to report a leaked credential.
 - [ADR-0029](docs/adr/0029-subscription-model-routing.md) and
   [`model-routing.json`](workflow/runtime/model-routing.json): which model runs
   which task.
+- [`factory-recipe.json`](workflow/runtime/factory-recipe.json): the evidence a
+  Fleet order owes before it ships, who produces each piece, and the paths that
+  raise its tier. An order builds with no approval, so these floors are stricter
+  than the tiers of an interactive run. An order may change one that is also
+  under `threat-review`, with all that it holds: each version then owes a Threat
+  review. They hold names common to every repository: one whose guards live
+  elsewhere, like this one, takes no order.
+- [`scripts/factory-study`](scripts/factory-study): reads the traces of the last
+  Fleet orders and names up to three improvements. Each has a verified quote,
+  a measurement and a proposed remedy ([ADR-0077](docs/adr/0077-study-the-traces-of-the-factory-and-change-nothing.md)).
+- [Factory experiments](agent-evals/README.md#factory-experiments) compare a
+  proposal on synthetic work and a separate control before an owner decides
+  ([ADR-0078](docs/adr/0078-test-a-factory-proposal-on-a-synthetic-task-and-a-control.md)).
 - [`GLOSSARY.md`](GLOSSARY.md): the terms the contracts use.

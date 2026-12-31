@@ -30,7 +30,12 @@ What will the user be able to do?
 For changed behavior, pair the success case with a failure the check should catch. For persistent state, consider what happens when a saved identity or its name changes.
 
 ## Steps
-1.
+Keep each slice small (1–2 files, <= ~150 changed lines, one focused check) and ordered interface-first (types/contracts → core logic → wiring → integration).
+1. **Slice 1** (`pending`):
+   - Goal:
+   - Files / symbols:
+   - Contract / out of slice:
+   - Check (happy + failure/edge):
 
 ## Checks
 Record each run once against its criterion, with the command, observed result and any remaining gap.

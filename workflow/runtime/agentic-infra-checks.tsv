@@ -7,6 +7,8 @@ core	shell-docs	claude-usage-audit-test	tests/claude-usage-audit.test.mjs
 core	shell-docs	workflow-contract-coverage-smoke	tests/workflow-contract-coverage-smoke.sh
 core	shell-docs	plan-cleanup-smoke	tests/plan-cleanup-smoke.sh
 core	shell-docs	security-paths	tests/security-paths.test.mjs
+core	shell-docs	factory-recipe-test	tests/factory-recipe.test.mjs
+core	shell-docs	client-state-plan-test	tests/client-state-plan.test.mjs
 core	shell-docs	read-only-bash-test	tests/read-only-bash.test.mjs
 core	pi	pi-typecheck	tests/pi-typecheck-smoke.sh
 full	pi	pi-audit	builtin:pi-audit
@@ -18,6 +20,7 @@ core	shell-docs	guards-active	tests/guards-active-smoke.sh
 core	shell-docs	skill-hygiene	tests/skill-hygiene-smoke.sh
 core	shell-docs	entry-chain-budget	tests/entry-chain-budget-smoke.sh
 core	shell-docs	pr-council-review-test	tests/pr-council-review.test.mjs
+core	shell-docs	pr-attach-url-test	tests/pr-attach-url.test.mjs
 full	shell-docs	pr-review-gates-smoke	tests/pr-review-gates-smoke.sh
 full	shell-docs	pr-review-flow-smoke	tests/pr-review-flow-smoke.sh
 full	shell-docs	pr-review-signals-smoke	tests/pr-review-signals-smoke.sh
@@ -31,6 +34,9 @@ full	shell-docs	validate-adrs	builtin:validate-adrs
 full	shell-docs	agentic-infra-manifest-smoke	tests/agentic-infra-manifest-smoke.sh
 full	shell-docs	pi-paths-smoke	tests/pi-paths-smoke.sh
 full	shell-docs	run-reviewer-test	tests/run-reviewer.test.mjs
+full	shell-docs	factory-study-test	tests/factory-study.test.mjs
+full	shell-docs	factory-evals-test	tests/factory-evals.test.mjs
+full	shell-docs	agent-evals-judges-test	tests/agent-evals-judges.test.mjs
 full	pi	pi-import-smoke	builtin:pi-import-smoke
 full	shell-docs	fix-links-smoke	tests/fix-links-smoke.sh
 full	shell-docs	install-smoke	tests/install-smoke.sh

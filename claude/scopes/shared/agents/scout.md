@@ -36,6 +36,7 @@ the delegation prompt and return evidence the parent can use in `PLAN.md`.
    requested question. Stop when more reading no longer changes the map.
 5. Separate `observed` from `inferred`; report `unknown` instead of guessing.
 6. Do not propose a design, edit files, run validation, or widen the scope.
+   Bash refuses `[ ]`, `{ }`, `$?`.
 
 ## Output
 

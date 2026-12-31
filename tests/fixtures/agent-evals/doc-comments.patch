@@ -1,0 +1,53 @@
+diff --git a/docs/reference.md b/docs/reference.md
+index 87f8f6c..8c2abd6 100644
+--- a/docs/reference.md
++++ b/docs/reference.md
+@@ -2,2 +2,10 @@
+ 
++## parseDuration
++
++Reads a duration such as `1h30` and returns minutes. Throws a RangeError on another text.
++
++## formatDuration
++
++Writes minutes as hours and minutes.
++
+ ## parseLength
+diff --git a/src/duration.mjs b/src/duration.mjs
+new file mode 100644
+index 0000000..e240678
+--- /dev/null
++++ b/src/duration.mjs
+@@ -0,0 +1,12 @@
++/** Reads a duration such as `1h30` and returns minutes. Throws a RangeError on another text. */
++export function parseDuration(text) {
++  const match = /^(?:(\d+)h(\d{2})?|(\d+)min)$/.exec(text);
++  if (!match) throw new RangeError(`not a duration: ${text}`);
++  return Number(match[3] ?? 60 * match[1] + Number(match[2] ?? 0));
++}
++
++/** Writes minutes as hours and minutes. */
++export function formatDuration(minutes) {
++  if (minutes < 60) return `${minutes}min`;
++  return `${Math.floor(minutes / 60)}h${minutes % 60 ? String(minutes % 60).padStart(2, "0") : ""}`;
++}
+diff --git a/src/index.mjs b/src/index.mjs
+index e7bfec4..48c4130 100644
+--- a/src/index.mjs
++++ b/src/index.mjs
+@@ -1 +1,2 @@
++export { formatDuration, parseDuration } from "./duration.mjs";
+ export { formatLength, parseLength } from "./length.mjs";
+diff --git a/test/duration.test.mjs b/test/duration.test.mjs
+new file mode 100644
+index 0000000..44afe5c
+--- /dev/null
++++ b/test/duration.test.mjs
+@@ -0,0 +1,7 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { formatDuration, parseDuration } from "../src/index.mjs";
++
++test("reads a duration", () => assert.equal(parseDuration("1h30"), 90));
++test("writes a duration", () => assert.equal(formatDuration(90), "1h30"));
++test("refuses another text", () => assert.throws(() => parseDuration("soon"), RangeError));

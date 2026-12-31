@@ -1,0 +1,164 @@
+{
+	"id": "i1-1",
+	"revision": 0,
+	"change": {
+		"kind": "report",
+		"report": {
+			"schema_version": 1,
+			"baseline": "1111111111111111111111111111111111111111",
+			"trials": 3,
+			"maxTrialCents": 25,
+			"budgetCents": 300,
+			"timeoutSeconds": 10,
+			"variants": [
+				{
+					"id": "base",
+					"model": "claude-sonnet-5-5",
+					"effort": "medium",
+					"prompt": "standard",
+					"rules": "1111111111111111111111111111111111111111",
+					"pairs": [
+						{
+							"task": {
+								"status": "failed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							},
+							"control": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							}
+						},
+						{
+							"task": {
+								"status": "failed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							},
+							"control": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							}
+						},
+						{
+							"task": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							},
+							"control": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							}
+						}
+					]
+				},
+				{
+					"id": "proof",
+					"model": "claude-sonnet-5-5",
+					"effort": "medium",
+					"prompt": "evidence",
+					"rules": "1111111111111111111111111111111111111111",
+					"pairs": [
+						{
+							"task": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							},
+							"control": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							}
+						},
+						{
+							"task": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							},
+							"control": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							}
+						},
+						{
+							"task": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							},
+							"control": {
+								"status": "passed",
+								"elapsedMs": 200,
+								"costMicros": 31250,
+								"effective": "claude-sonnet-5-5",
+								"fresh": 5
+							}
+						}
+					]
+				}
+			],
+			"suite": "71d1287be8b4ef80b19046030e9b567d2f8d768c553636694635eaae9fa70da7",
+			"runner": "claude",
+			"binding": "2e1f59d499776db6fa44b8f58f75a86468e68fcd7ebccdfc6ad8715f2aa1a33f",
+			"metric": "tests",
+			"summary": {
+				"status": "promising",
+				"reason": null,
+				"suggestion": "proof",
+				"scores": [
+					{
+						"id": "base",
+						"effective": "claude-sonnet-5-5",
+						"passed": 1,
+						"controls": 3,
+						"wins": 0,
+						"losses": 0,
+						"costMicros": 187500,
+						"elapsedMs": 1200,
+						"fresh": 30
+					},
+					{
+						"id": "proof",
+						"effective": "claude-sonnet-5-5",
+						"passed": 3,
+						"controls": 3,
+						"wins": 2,
+						"losses": 0,
+						"costMicros": 187500,
+						"elapsedMs": 1200,
+						"fresh": 30
+					}
+				]
+			}
+		}
+	}
+}

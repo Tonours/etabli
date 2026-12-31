@@ -1610,6 +1610,7 @@ describe("pi-agent-settings-sync", () => {
 
   test("converges only the managed Qwen4 compaction reserve", () => {
     const model = "basalt-local/qwen4-35b-a3b-abliterated";
+    const { reserveTokens } = JSON.parse(readFileSync(trackedDefault)).compaction.modelOverrides[model];
     const compaction = {
       enabled: false,
       reserveTokens: 14000,
@@ -1628,12 +1629,12 @@ describe("pi-agent-settings-sync", () => {
     assert.deepEqual(JSON.parse(readFileSync(local)).compaction, compaction);
     const apply = runSync(local);
     assert.equal(apply.status, 0, apply.stderr);
-    compaction.modelOverrides[model].reserveTokens = 163840;
+    compaction.modelOverrides[model].reserveTokens = reserveTokens;
     assert.deepEqual(JSON.parse(readFileSync(local)).compaction, compaction);
     assert.equal(runSync(local, trackedDefault, "0", "smoke", "check").status, 0);
     const empty = join(tmp, "compaction-bootstrap.json");
     assert.equal(runSync(empty, trackedDefault, "0", "smoke", "managed").status, 0);
-    assert.equal(JSON.parse(readFileSync(empty)).compaction.modelOverrides[model].reserveTokens, 163840);
+    assert.equal(JSON.parse(readFileSync(empty)).compaction.modelOverrides[model].reserveTokens, reserveTokens);
   });
 
   test("refuses malformed managed compaction settings before writing", () => {

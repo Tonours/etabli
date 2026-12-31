@@ -67,13 +67,69 @@ assert_contains "$ROOT_DIR/workflow/spec.md" "A change gets two review rounds at
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" "Removing a surface that no run uses is standard too"
 assert_contains "$ROOT_DIR/claude/README.md" "## Failure ownership"
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Record four inventories"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "complete § CLI argument parsing."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name every implementation it can select, older ones included"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "help combined with an invalid flag, in both orders;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "a repeated flag, and a flag whose operand is missing or looks like a flag;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "a numeric operand that is empty, zero, negative, at a limit,"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "including text that looks like a flag."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "send flag-like text through the real caller"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "When both old and new implementations are supported, run the case against both."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "They run green before the change is first submitted for review."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "complete § Additive JSON API changes."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name with path:line the changed field, the code that produces it and the code that consumes it, older supported versions included."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Write each payload and its expected result"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the new field or value when valid, and at each valid edge;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "for a newly accepted value, the values that the field accepted before: all of them when they are few, otherwise one of each kind and the limits;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the field absent, with every kind of value that existing payloads carry;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the field empty, null and malformed. For a list or map, also one payload per kind that puts such an entry next to valid ones, an empty entry included."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "send each payload as JSON through the real consumer, or read it from the real producer"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "run the cases that can reach it against that version too."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "find the code that enforces it, cite it with path:line and send a payload that breaks the constraint through that path."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "If nothing enforces it, plan to enforce it or to correct the text."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "name the focused proofs and their command. Every proof passes before the first review request."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "After a review fix, rerun every proof it affects."
+assert_contains "$ROOT_DIR/skills/shared/hybrid/SKILL.md" "following all of \`workflow/skills/plan-loop.md\`, its conditional sections included"
+assert_contains "$ROOT_DIR/workflow/skills/hybrid-loop.md" "all of \`workflow/skills/plan-loop.md\`, its conditional sections included"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "complete § Client-side state."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Only for an order that adds or shares client-side state:"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "one row per state, one column per case below."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "names the test that proves it."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "another record, the same id in another collection, an id that changes type, an empty id;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the same subject is refreshed;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the user or session changes;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "a request is pending, is retried, or fails;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "only part of a batched request fails;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "an older request answers after a newer one;"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the item moves to another view, or changes type."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "list them by class (temporary, refusal, invalid, unknown) from the code that maps errors"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "every test the table names exists and passes before the change is first submitted for review."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "then fix and test the whole class in that round. The hand-over names the neighbors checked."
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "End the table with the line \`After a finding: § Client-side state\`"
 
 # A reviewer that never read its template, or stopped early, must not pass as clean.
 assert_contains "$ROOT_DIR/workflow/skills/review.md" "Every runner delivers the hunter template's full text in the brief"
 assert_contains "$ROOT_DIR/workflow/skills/adversary.md" "minutes fixed before launch and never shortened"
-for axis in logic spec threat; do
+for axis in logic spec threat visual; do
   assert_contains "$ROOT_DIR/workflow/templates/review-$axis-hunter.md" '`STATUS: complete`'
 done
+
+# A scope finding is proved by the diff between base and head, never by the code being in the head.
+for axis in logic spec; do
+  hunter="$ROOT_DIR/workflow/templates/review-$axis-hunter.md"
+  assert_contains "$hunter" 'Commits that reached the branch by merging its base are not part of it.'
+  assert_contains "$hunter" '(`git diff <base>...<head> -- <path>`): the only git command allowed.'
+  assert_contains "$hunter" 'a shell, the pinned patch is that diff: search it for the path.'
+  assert_contains "$hunter" 'base and head and match by content, since lines move.'
+  assert_contains "$hunter" 'The code being present in the head proves nothing.'
+  assert_contains "$hunter" 'Only the diff settles it. A hunk in it belongs to the change, whatever an'
+  assert_contains "$hunter" '`### Earlier scope objections`'
+done
+assert_contains "$ROOT_DIR/workflow/templates/review-logic-hunter.md" 'A defect in unchanged code stays reportable when the change triggers, exposes'
+assert_contains "$ROOT_DIR/workflow/templates/review-lead.md" 'holds uncommitted work, and writes the command and its empty result.'
+assert_contains "$ROOT_DIR/workflow/review-rubric.md" 'first. Empty diff: no finding. A real one keeps its severity'
+assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" 'A scope objection is checked again on that diff'
+assert_contains "$ROOT_DIR/claude/scopes/work/scripts/pr-autoreview/prompt.md" 'drop a finding whose hunk the full PR diff does not hold.'
 
 # Thin wrappers rely on these canonical gates; removing duplication must not
 # remove the obligations or each adapter's distinct delivery behavior.
@@ -142,6 +198,12 @@ assert_contains "$ROOT_DIR/workflow/spec.md" 'three identical red checks without
 assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'standard and small skip it'
 for template in PLAN_TEMPLATE.md PLAN_TEMPLATE_FULL.md; do
   assert_contains "$ROOT_DIR/$template" 'Author families:'
+  assert_contains "$ROOT_DIR/$template" 'Check (happy + failure/edge):'
 done
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" '## Slice design (small-model & context-safe)'
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" 'Interface-first sequencing:'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" '## Execution discipline (slice loop & anti-stall)'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Anti-reward-hacking:'
+assert_contains "$ROOT_DIR/workflow/skills/implementation-loop.md" 'Fail-fast recovery ladder:'
 
 printf 'workflow contract coverage smoke test: ok\n'

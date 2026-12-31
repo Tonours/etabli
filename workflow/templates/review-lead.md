@@ -29,6 +29,12 @@ in Act on, and a high one is `BLOCK`. A declared follow-up is
 `accepted risk: <ticket>` with a human checkpoint, never Dismissed;
 `pre-existing` and `out of scope` dismiss nothing when the change's goal
 depends on that code.
+Before you dismiss a scope finding that quotes no hunk, or accept that an
+earlier scope objection is resolved, the parent runs
+`git diff <base>...<head> -- <path>`, or the command that made the patch when it
+holds uncommitted work, and writes the command and its empty result. A finding
+that names no path is checked on the whole change. When the diff holds the
+change, the finding stays at its severity (rubric § 2).
 A fired Threat trigger with `threat: n/a`, or a Threat report with a missing or
 `partial:` table, forbids `GO` and `GO WITH NOTES`.
 A hunter dispatched without its template text in the brief (`template:

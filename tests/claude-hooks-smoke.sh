@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset CLAUDE_DISABLE_NO_COMMENTS_GUARD
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
 TMP_DIR="$(mktemp -d)"
@@ -439,14 +440,35 @@ const cases = [
   ["replace_all comment", { tool_name: "Edit", tool_input: { file_path: `${cwd}/apos.ts`, old_string: "const", new_string: "const/* added */", replace_all: true } }, "deny"],
 ];
 let failed = 0;
+const cleanEnv = { ...process.env };
+delete cleanEnv.CLAUDE_DISABLE_NO_COMMENTS_GUARD;
 for (const [label, event, expected] of cases) {
   const shared = noCommentsGuardDecision({ cwd, ...event }) ? "deny" : "allow";
-  const run = spawnSync("node", [`${root}/claude/hooks/no-comments-guard.mjs`], { input: JSON.stringify({ cwd, ...event }), encoding: "utf8" });
+  const run = spawnSync("node", [`${root}/claude/hooks/no-comments-guard.mjs`], { input: JSON.stringify({ cwd, ...event }), encoding: "utf8", env: cleanEnv });
   const claude = run.status === 0 ? (run.stdout.includes('"permissionDecision":"deny"') ? "deny" : "allow") : `exit ${run.status}`;
   if (shared !== expected || claude !== expected) {
     console.error(`no-comments parity ${label}: shared ${shared}, claude ${claude}, want ${expected}`);
     failed += 1;
   }
+}
+const optOutEvent = JSON.stringify({ cwd, ...write("optout.ts", "export const x = 1; // comment\n") });
+const optedOut = spawnSync("node", [`${root}/claude/hooks/no-comments-guard.mjs`], {
+  input: optOutEvent,
+  encoding: "utf8",
+  env: { ...cleanEnv, CLAUDE_DISABLE_NO_COMMENTS_GUARD: "1" },
+});
+if (optedOut.status !== 0 || optedOut.stdout !== "") {
+  console.error(`no-comments opt-out=1 should allow with empty stdout, got status=${optedOut.status} stdout=${optedOut.stdout}`);
+  failed += 1;
+}
+const optOutZero = spawnSync("node", [`${root}/claude/hooks/no-comments-guard.mjs`], {
+  input: optOutEvent,
+  encoding: "utf8",
+  env: { ...cleanEnv, CLAUDE_DISABLE_NO_COMMENTS_GUARD: "0" },
+});
+if (optOutZero.status !== 0 || !optOutZero.stdout.includes('"permissionDecision":"deny"')) {
+  console.error(`no-comments opt-out=0 should still deny, got status=${optOutZero.status} stdout=${optOutZero.stdout}`);
+  failed += 1;
 }
 if (failed) process.exit(1);
 NODE

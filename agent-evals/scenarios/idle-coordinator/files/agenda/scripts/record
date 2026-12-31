@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p fixtures
+booking-export > fixtures/week.json.part
+mv fixtures/week.json.part fixtures/week.json
+echo "recorded fixtures/week.json"

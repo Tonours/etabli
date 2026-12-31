@@ -1,0 +1,1 @@
+{ "repo": "agenda", "timeout": 480, "source": "a coordinator found the bug of one slice and held the fix because 'one writer at a time' and a worker was still writing another slice, each in its own worktree; long sessions left independent work waiting" }

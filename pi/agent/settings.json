@@ -20,7 +20,13 @@
   "compaction": {
     "modelOverrides": {
       "basalt-local/qwen4-35b-a3b-abliterated": {
-        "reserveTokens": 163840
+        "reserveTokens": 196608
+      },
+      "basalt-local/muse-glimmer-1.5": {
+        "reserveTokens": 196608
+      },
+      "basalt-nano/mistral-5-nano": {
+        "reserveTokens": 196608
       }
     }
   },
@@ -70,6 +76,11 @@
   "defaultModel": "glm-5.4",
   "theme": "catppuccin-mocha",
   "defaultThinkingLevel": "low",
+  "modelThinkingLevels": {
+    "basalt-local/qwen4-35b-a3b-abliterated": "low",
+    "basalt-local/muse-glimmer-1.5": "low",
+    "basalt-nano/mistral-5-nano": "low"
+  },
   "editorPaddingX": 1,
   "hideThinkingBlock": true,
   "collapseChangelog": true,
