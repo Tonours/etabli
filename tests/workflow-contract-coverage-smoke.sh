@@ -96,7 +96,7 @@ for axis in logic spec; do
   assert_contains "$hunter" '`### Earlier scope objections`'
 done
 assert_contains "$ROOT_DIR/workflow/templates/review-logic-hunter.md" 'A defect in unchanged code stays reportable when the change triggers, exposes'
-assert_contains "$ROOT_DIR/workflow/templates/review-lead.md" 'the parent ran `git diff <base>...<head> -- <path>` and got an empty result'
+assert_contains "$ROOT_DIR/workflow/templates/review-lead.md" 'holds uncommitted work, and writes the command and its empty result.'
 assert_contains "$ROOT_DIR/workflow/review-rubric.md" 'first. Empty diff: no finding. A real one keeps its severity'
 assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" 'A scope objection is checked again on that diff'
 assert_contains "$ROOT_DIR/claude/scopes/work/scripts/pr-autoreview/prompt.md" 'drop a finding whose hunk the full PR diff does not hold.'

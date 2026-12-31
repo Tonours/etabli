@@ -33,8 +33,8 @@ made in a merge commit, to resolve a conflict or not, are part of it and show th
 - Only the diff settles it. A hunk in it belongs to the change, whatever an
   answer, a commit message or the history says about where the code came from.
 - A failed command, or a path the brief lists as left out of the patch, is not
-  an empty diff: say that the check is missing, and keep an earlier objection
-  open at its severity.
+  an empty diff: write the finding, or the earlier objection again, at its
+  severity and quote the failed command or the left-out path.
 
 ## Output — one final message, terse, starting directly with `Findings`
 

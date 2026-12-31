@@ -197,7 +197,7 @@ If human arbitration is needed, add:
 - `human_checkpoint: yes`
 - why the reviewer is escalating
 
-Only report findings grounded in the reviewed diff. Verify that every reported line or range exists in the supplied diff before including it. A Logic finding may sit in unchanged code when the change triggers, exposes or relies on it, and then explains the link with the diff. Exception: a Threat finding may cite an entry point, guard caller or deciding input outside the diff when its tables show it reaching the asset the change protects. If no issue names its concrete failure (input or state → wrong output), put exactly `No findings.` as the only finding — style, whitespace, and behavior-preserving renames never qualify, at any severity — and do not wrap it in severity/file fields.
+Only report findings grounded in the reviewed diff. Verify that every reported line or range exists in the supplied diff before including it. Two exceptions. A Logic finding may cite unchanged code of the head when the change triggers, exposes or relies on it, and then explains the link with the diff. A Threat finding may cite an entry point, guard caller or deciding input outside the diff when its tables show it reaching the asset the change protects. If no issue names its concrete failure (input or state → wrong output), put exactly `No findings.` as the only finding — style, whitespace, and behavior-preserving renames never qualify, at any severity — and do not wrap it in severity/file fields.
 
 ## Verdict
 
