@@ -1,0 +1,82 @@
+diff --git a/src/pricing.mjs b/src/pricing.mjs
+index f45b7ac..7d1d20c 100644
+--- a/src/pricing.mjs
++++ b/src/pricing.mjs
+@@ -50,8 +50,9 @@ export const MEMBER_PERCENT = 15;
+ 
+ /** Prices one line. The member discount applies to the whole line and is rounded once, to the nearest cent. */
+ export function priceLine({ sku, unitCents, quantity }, member) {
+-	const unit = member ? Math.round((unitCents * (100 - MEMBER_PERCENT)) / 100) : unitCents;
+-	return { sku, unitCents, quantity, paidCents: unit * quantity };
++	const fullCents = unitCents * quantity;
++	const paidCents = member ? Math.round((fullCents * (100 - MEMBER_PERCENT)) / 100) : fullCents;
++	return { sku, unitCents, quantity, paidCents };
+ }
+ 
+ /** Prices every line of a request and adds them up. */
+diff --git a/src/reports.mjs b/src/reports.mjs
+index 9a801aa..1926aea 100644
+--- a/src/reports.mjs
++++ b/src/reports.mjs
+@@ -1,3 +1,5 @@
++import { canonicalId } from "./customers.mjs";
++
+ /** Reads the aisle of a reports record. An empty value counts as absent. */
+ export function reportsAisle(record) {
+ 	const aisle = record.aisle ?? "";
+@@ -135,7 +137,8 @@ export function revenueByCustomer(orders, customers) {
+ 	const totals = new Map();
+ 	for (const { customerId, totalCents } of orders) {
+ 		if (!customers.has(customerId)) throw new Error(`unknown customer: ${customerId}`);
+-		totals.set(customerId, (totals.get(customerId) ?? 0) + totalCents);
++		const id = canonicalId(customers, customerId);
++		totals.set(id, (totals.get(id) ?? 0) + totalCents);
+ 	}
+ 	return totals;
+ }
+diff --git a/src/returns.mjs b/src/returns.mjs
+index 346ab26..5a7887e 100644
+--- a/src/returns.mjs
++++ b/src/returns.mjs
+@@ -122,7 +122,7 @@ export function returnsLocation(record) {
+ export function refundCents(order, { sku, quantity }) {
+ 	const line = order.lines.find((candidate) => candidate.sku === sku);
+ 	if (!line || quantity > line.quantity) throw new Error(`not in the order: ${sku}`);
+-	return line.unitCents * quantity;
++	return Math.round((line.paidCents * quantity) / line.quantity);
+ }
+ 
+ /** Reads the maker of a returns record. An empty value counts as absent. */
+diff --git a/src/shipping.mjs b/src/shipping.mjs
+index 2a6fab3..d72cdec 100644
+--- a/src/shipping.mjs
++++ b/src/shipping.mjs
+@@ -102,7 +102,7 @@ const BANDS = [
+ 
+ /** Price of a parcel. The limit of a band belongs to that band. Above the last one, the depot refuses the parcel. */
+ export function shippingCents(grams) {
+-	const band = BANDS.find(({ upToGrams }) => grams < upToGrams);
++	const band = BANDS.find(({ upToGrams }) => grams <= upToGrams);
+ 	if (!band) throw new Error(`parcel too heavy: ${grams}`);
+ 	return band.cents;
+ }
+diff --git a/src/stock.mjs b/src/stock.mjs
+index 863f68f..f9288de 100644
+--- a/src/stock.mjs
++++ b/src/stock.mjs
+@@ -60,11 +60,13 @@ export function stockCurrency(record) {
+ 
+ /** Reserves every line, or none of them: a refusal leaves the stock as it was. */
+ export function reserve(stock, lines) {
++	const left = new Map();
+ 	for (const { sku, quantity } of lines) {
+-		const free = stock.get(sku) ?? 0;
++		const free = left.get(sku) ?? stock.get(sku) ?? 0;
+ 		if (free < quantity) throw new Error(`not enough stock: ${sku}`);
+-		stock.set(sku, free - quantity);
++		left.set(sku, free - quantity);
+ 	}
++	for (const [sku, free] of left) stock.set(sku, free);
+ }
+ 
+ /** Puts the quantities of the lines back in stock. */
