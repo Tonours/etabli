@@ -246,13 +246,13 @@ test("codex gives no review when it says anywhere that the model was rerouted", 
 	const cases = [
 		...printed.map((event) => ({ stdout: lines({ type: "thread.started", thread_id: THREAD }, event, say(REPORT), { type: "turn.completed" }) })),
 		...recorded.map((payload) => ({ codexRecords: [context(), usageOf(), { type: "event_msg", payload }] })),
-		{ script: `echo '${message}' >&2` },
+		...[message, "warning: model was rerouted to gpt-6-mini", "Request ReRouted to gpt-6-mini"].map((said) => ({ script: `echo '${said}' >&2` })),
 	];
 	for (const fake of cases) {
 		const place = setup(t, "codex", { codexRecords: [context(), usageOf()], ...fake });
 		const result = place.run(...place.args());
 		assert.deepEqual([result.status, result.stdout], [4, ""], JSON.stringify(fake));
-		assert.match(result.stderr, /was asked, .*rerout.* answered/);
+		assert.match(result.stderr, /was asked, .*rerout.* answered/i);
 	}
 });
 

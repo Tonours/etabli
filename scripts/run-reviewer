@@ -52,7 +52,7 @@ const RUNNERS = {
 			const models = [
 				...codexModels(events.find(({ type }) => type === "thread.started")?.thread_id),
 				...reroutes(events.flatMap((event) => [event, event.item])),
-				...(log.match(/^.*model rerouted.*$/im) ?? []),
+				...(log.match(/^.*rerout.*$/im) ?? []),
 			];
 			const usage = end?.usage
 				? {

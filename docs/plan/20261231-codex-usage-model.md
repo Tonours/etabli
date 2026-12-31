@@ -23,7 +23,7 @@
 - Context: the context names the model that was asked. Before the fix, a rerouted answer of 0.158.0 was refused only because its usage records were blank.
 - Choice: what codex says of a reroute joins the list of models, where it proves nothing.
 - Rejected options: dropping blank values, which would accept a record that matches no turn.
-- Consequences: an unrelated codex error that speaks of a reroute voids the review. The text of a prompt or a review does not.
+- Consequences: an unrelated codex error that speaks of a reroute voids the review. The text of a prompt or a review does not. A line of stderr that quotes the word, such as a failed command, does.
 
 ## Validation Evidence
 - `node --test tests/run-reviewer.test.mjs`: red first with the observed message, then 47 of 47.
@@ -34,6 +34,7 @@
 - Plan adversary `zai/glm-5.4`, two passes, CHALLENGED twice, findings folded, no high left open.
 - Round 1: Logic GO, Spec 2 medium, Threat GO WITH NOTES (all `zai/glm-5.4`), code adversary `gpt-6-astra` GO. One Threat finding proven and fixed.
 - Round 2: Logic BLOCK on an open question, Spec 1 medium, Threat 1 high (all `zai/glm-5.4`), code adversary `gpt-6-astra` GO. The other shapes of a reroute were reproduced on a fake codex and fixed. No review followed that last fix (ADR-0075).
+- PR review: 1 high. The check of stderr knew only the words `model rerouted`. Reproduced with another wording (exit 0), then fixed: any line of stderr that speaks of a reroute voids the review.
 - Escaped-defect replay with `gpt-6-astra`: A hit, B hit, `replay: unavailable (C and control D ended twice in STATUS: truncated)`.
 
 ## Follow-up State
