@@ -157,19 +157,19 @@ function repetitions(read) {
 	let repeatedReads = 0;
 	let repeatedCalls = 0;
 	let sawRead = false;
-	let previous;
+	const previous = new Map();
 	let changingUntil = -Infinity;
 	for (const { trace, step: { at = 0, ms = 0, name, input, file } } of calls) {
 		const key = JSON.stringify([trace, name, input]);
 		// Reads are local to a trace, but any participant can change the checkout.
 		if (!file && !/^(?:glob|grep|search|list_dir)$/i.test(name)) {
-			if (previous === key) repeatedCalls++;
-			previous = key;
+			if (previous.get(trace) === key) repeatedCalls++;
+			previous.set(trace, key);
 			seen.clear();
 			changingUntil = Math.max(changingUntil, at + ms);
 			continue;
 		}
-		previous = undefined;
+		previous.delete(trace);
 		if (at < changingUntil) continue;
 		sawRead ||= Boolean(file);
 		if (seen.has(key)) {

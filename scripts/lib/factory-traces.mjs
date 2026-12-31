@@ -86,7 +86,20 @@ function belongs(events, pane, agent) {
 	const matches = (cwd) => typeof cwd === "string" && canonical(cwd) === pane.real;
 	if (pane.harness === "codex") {
 		if (first?.type !== "session_meta" || !matches(first.payload?.cwd) || first.payload.source === "exec") return false;
-		return !events.slice(1).some((e) => e.type === "session_meta" || (e.type === "turn_context" && e.payload?.cwd && !matches(e.payload.cwd)));
+		// Directory context persists across the start of a window. A later
+		// turn cannot invalidate events from an earlier window.
+		let here = true;
+		for (const event of events.slice(1)) {
+			if (event.type === "session_meta") return false;
+			const at = Date.parse(event.timestamp);
+			if (at > pane.to) continue;
+			if (event.type === "turn_context" && event.payload?.cwd != null) {
+				if (!Number.isFinite(at)) return false;
+				here = matches(event.payload.cwd);
+			}
+			if (!here && at >= pane.from) return false;
+		}
+		return true;
 	}
 	if (pane.harness === "pi") return first?.type === "session" && matches(first.cwd) && !events.slice(1).some((e) => e.type === "session");
 	const firstCwd = events.find((e) => e.cwd)?.cwd;

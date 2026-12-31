@@ -567,6 +567,30 @@ test("legacy repeated sessions of one order can share a window but not another o
 	assert.doesNotMatch(digestOf(place), /return after handover|Map the area/);
 });
 
+test("Codex only uses directory changes that can affect the selected window", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const meta = { type: "session_meta", timestamp: AT, payload: { cwd: "/work", source: "cli" } };
+	const context = (n, cwd) => ({ type: "turn_context", timestamp: later(n), payload: { cwd } });
+	const message = (n, content) => ({ type: "response_item", timestamp: later(n), payload: { type: "message", role: "user", content } });
+	const read = (...events) => {
+		place.order.windows = [window(place, "codex", [meta, ...events], { from: later(10), to: later(20) })];
+		return digestOf(place);
+	};
+	const own = message(15, "known earlier work");
+	const after = context(21, "/elsewhere");
+	const text = read(context(1, "/elsewhere"), context(8, "/work"), own, after, message(22, "later unrelated work"));
+	assert.match(text, /known earlier work/);
+	assert.match(text, /full coverage: true/);
+	assert.doesNotMatch(text, /later unrelated work/);
+	for (const n of [9, 10, 14]) {
+		assert.doesNotMatch(read(context(n, "/elsewhere"), own), /known earlier work/);
+	}
+	assert.doesNotMatch(read(own, context(20, "/elsewhere"), message(20, "other work")), /other work/);
+	assert.doesNotMatch(read({ ...after, timestamp: "invalid" }, own), /known earlier work/);
+	assert.doesNotMatch(read(own, { ...meta, timestamp: later(40) }), /known earlier work/);
+});
+
 test("a Claude directory change leaves attributable messages visible with partial coverage", (t) => {
 	const place = setup(t, answer());
 	place.order.sessions[0].cwd = "/work";
@@ -677,6 +701,17 @@ test("the study sees qualified edited work and decisions beyond the local twenty
 	assert.match(row, /"edited":true/);
 	assert.match(row, /"varies":\["rules"\]/);
 	assert.match(row, /"value":"harmed"/);
+});
+
+test("interleaved sessions keep independent runs of consecutive calls", async () => {
+	const { counts } = await import("../scripts/lib/factory-events.mjs");
+	const call = (at, name = "shell") => ({ kind: "call", name, at, input: "a.rs", file: name === "Read" ? "a.rs" : undefined });
+	const repeats = (...parts) => counts(parts.map(steps => ({ steps, models: [] })), parts.flat()).repeatedCalls;
+	assert.equal(repeats([call(1), call(3)], [call(2, "Read")]), 1);
+	assert.equal(repeats([call(1), call(3)], [call(2), call(4)]), 2);
+	assert.equal(repeats([call(1), call(2, "Read"), call(4)], [call(3)]), 0);
+	assert.equal(repeats([call(1), call(3, "Edit")], [call(2)]), 0);
+	assert.equal(repeats([call(1, "Read"), call(3, "Read")], [call(2, "Edit")]), 0);
 });
 
 test("a possible change in a sibling trace separates reads, not their eligibility", async () => {
