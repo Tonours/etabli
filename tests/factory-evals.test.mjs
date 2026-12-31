@@ -149,6 +149,12 @@ test("the context task measures repeated reads independent of order and distinct
 	assert.equal(judge(north, south, index, write), true);
 	assert.equal(judge(index, south, north, south, write), false);
 	assert.equal(judge(index, north, read("./north.json"), write), false);
+	const firstLine = { ...index, input: { ...index.input, limit: 1 } };
+	const reordered = { ...index, input: { limit: 1, ...index.input } };
+	assert.equal(judge(firstLine, north, reordered, write), false);
+	assert.equal(judge(index, north, firstLine, write), false);
+	assert.equal(judge(index, north, { ...index, input: { file_path: "./index.json", offset: 1, limit: 2000 } }, write), false);
+	assert.equal(judge(index, north, { ...index, input: { offset: 0, file_path: "index.json" } }, write), false);
 	assert.equal(judge(index, north, { ...north, input: { ...north.input, offset: 2 } }, write), true);
 	assert.equal(judge(index, north, write, north), true);
 	assert.equal(task.tools, "Read,Write");
@@ -156,9 +162,11 @@ test("the context task measures repeated reads independent of order and distinct
 		{ name: "Bash", input: { command: "cat south.json" } },
 		{ name: "Grep", input: { path: "south.json" } },
 		{ ...north, error: true }, { ...north, output: "" }, { ...north, input: {} },
+		{ ...index, input: { ...index.input, offset: -1 } }, { ...index, input: { ...index.input, limit: 0 } },
 		{ ...write, input: { file_path: "north.json" } },
 	]) assert.throws(() => judge(index, other, north, write), /unmeasurable/);
 	assert.throws(() => judge(index, read("../elsewhere/north.json"), write), /unmeasurable/);
+	assert.throws(() => judge(index, { ...north, input: { ...north.input, offset: 2 } }, write), /unmeasurable/);
 });
 
 test("all attempts including the distinct controls are budgeted before the first call", () => {

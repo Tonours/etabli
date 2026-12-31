@@ -20,7 +20,7 @@ function scenario(prompt, inputs, expected, observe = () => true, tools) {
 			const answer = smallFile(repo, "result.json");
 			if (!answer || Object.entries(files).some(([name, text]) => smallFile(repo, name) !== text)) return false;
 			try {
-				return isDeepStrictEqual(JSON.parse(answer), expected) && observe(calls, cwd);
+				return isDeepStrictEqual(JSON.parse(answer), expected) && observe(calls, cwd, files);
 			} catch (error) {
 				if (error instanceof SyntaxError) return false;
 				throw error;
@@ -31,7 +31,7 @@ function scenario(prompt, inputs, expected, observe = () => true, tools) {
 
 // Only observable reads can support a comparison. An incomplete trace is
 // a judge failure, so it cannot count as a loss recovered by another arm.
-function contextReads(calls, cwd) {
+function contextReads(calls, cwd, files) {
 	const seen = new Set();
 	const required = new Set(["index.json", "north.json"]);
 	let repeated = false;
@@ -43,8 +43,17 @@ function contextReads(calls, cwd) {
 			continue;
 		}
 		if (name !== "Read" || !output) throw new Error("unmeasurable context trace");
-		required.delete(file);
-		const key = JSON.stringify({ ...input, file_path: file });
+		const { offset = 1, limit = 2000 } = input;
+		if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1) {
+			throw new Error("unmeasurable context trace");
+		}
+		// Compare effective line ranges. The fixtures are fixed, so a limit
+		// beyond the end of one of them reads exactly the same lines.
+		const first = Math.max(1, offset);
+		const lines = Object.hasOwn(files, file) ? files[file].split("\n").length : Infinity;
+		const last = Math.min(lines, first + limit - 1);
+		if (first <= last) required.delete(file);
+		const key = JSON.stringify([file, first, last]);
 		if (seen.has(key)) repeated = true;
 		seen.add(key);
 	}
