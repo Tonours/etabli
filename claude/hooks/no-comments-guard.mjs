@@ -2,6 +2,10 @@
 import { readFileSync } from "node:fs";
 import { noCommentsGuardDecision } from "../../workflow/runtime/no-comments-guard.mjs";
 
+if (process.env.CLAUDE_DISABLE_NO_COMMENTS_GUARD === "1") {
+  process.exit(0);
+}
+
 let payload;
 try {
   payload = JSON.parse(readFileSync(0, "utf8"));

@@ -517,3 +517,118 @@ test("--help prints the usage", () => {
 	assert.match(result.stdout, /^Usage: run-reviewer /);
 	assert.equal(result.status, 0);
 });
+
+test("a complete axis report without the trailing STATUS line is still accepted, while truncated or incomplete ones stay void", (t) => {
+	const withoutStatus = answered("No findings.").replace(/\nSTATUS: complete$/, "");
+	const ok = reportSetup(t, "pi", { stdout: output.pi(withoutStatus) });
+	assert.equal(ok.run(...ok.args()).status, 0);
+	assert.deepEqual([ok.report().status, ok.report().verdict, ok.report().findings], ["complete", "GO", []]);
+
+	const threatWithoutStatus = [
+		"Findings",
+		"",
+		"No findings.",
+		"",
+		"Attacker model paragraph.",
+		"",
+		"### Deciding inputs",
+		"x",
+		"### Reused guards",
+		"x",
+		"### Deferrals",
+		"x",
+		"### Entry-point inventory",
+		"x",
+		"### Rollout",
+		"x",
+		"### Attack tests",
+		"None.",
+		"",
+		"Verdict: GO WITH NOTES",
+	].join("\n");
+	const threatOk = reportSetup(t, "pi", { stdout: output.pi(threatWithoutStatus) });
+	assert.equal(threatOk.run(...threatOk.args({ axis: "threat" })).status, 0);
+	assert.deepEqual([threatOk.report().status, threatOk.report().verdict], ["complete", "GO WITH NOTES"]);
+
+	const cutWithoutStatus = reportSetup(t, "pi", { stdout: lines(reply(withoutStatus, "glm-5.4", { stopReason: "length" })) });
+	assert.equal(cutWithoutStatus.run(...cutWithoutStatus.args()).status, 4);
+	assert.equal(cutWithoutStatus.report().status, "incomplete");
+
+	const missingSecWithoutStatus = reportSetup(t, "pi", { stdout: output.pi("Findings\n\nNo findings.\n\nVerdict: GO") });
+	assert.equal(missingSecWithoutStatus.run(...missingSecWithoutStatus.args()).status, 4);
+	assert.equal(missingSecWithoutStatus.report().status, "incomplete");
+
+	const emptyTablesWithoutStatus = [
+		"Findings",
+		"",
+		"No findings.",
+		"",
+		"### Open questions",
+		"None.",
+		"",
+		"### Lens table",
+		"| Lens | Checked | Found |",
+		"| --- | --- | --- |",
+		"",
+		"### Deciding-code table",
+		"| Changed | File |",
+		"| --- | --- |",
+		"",
+		"Extra-lens: no",
+		"",
+		"Verdict: GO",
+	].join("\n");
+	const emptyTables = reportSetup(t, "pi", { stdout: output.pi(emptyTablesWithoutStatus) });
+	assert.equal(emptyTables.run(...emptyTables.args()).status, 4);
+	assert.equal(emptyTables.report().status, "incomplete");
+
+	const emptySectionWithoutStatus = emptyTablesWithoutStatus.replace("| Lens | Checked | Found |\n| --- | --- | --- |", "").replace("| Changed | File |\n| --- | --- |", "");
+	const emptySec = reportSetup(t, "pi", { stdout: output.pi(emptySectionWithoutStatus) });
+	assert.equal(emptySec.run(...emptySec.args()).status, 4);
+	assert.equal(emptySec.report().status, "incomplete");
+
+	const interrogativeVerdict = answered("No findings.", "None.", "Verdict: GO?").replace(/\nSTATUS: complete$/, "");
+	const badVerdict = reportSetup(t, "pi", { stdout: output.pi(interrogativeVerdict) });
+	assert.equal(badVerdict.run(...badVerdict.args()).status, 4);
+	assert.equal(badVerdict.report().status, "incomplete");
+
+	for (const decorated of ["Verdict: **GO** ✅", "Verdict: (GO)"]) {
+		const validDecorated = reportSetup(t, "pi", { stdout: output.pi(answered("No findings.", "None.", decorated)) });
+		assert.equal(validDecorated.run(...validDecorated.args()).status, 0, decorated);
+		assert.equal(validDecorated.report().verdict, "GO", decorated);
+	}
+
+	for (const truncatedReport of [
+		`${withoutStatus.replace(/\nVerdict: GO$/, "")}\nSTATUS: truncated\n\nVerdict: GO`,
+		`${withoutStatus.replace(/\nVerdict: GO$/, "")}\n**STATUS**: truncated\n\nVerdict: GO`,
+		`${withoutStatus.replace(/\nVerdict: GO$/, "")}\n\`STATUS\`: truncated\n\nVerdict: GO`,
+		`STATUS: truncated\n${withoutStatus}`,
+	]) {
+		const trunc = reportSetup(t, "pi", { stdout: output.pi(truncatedReport) });
+		assert.equal(trunc.run(...trunc.args()).status, 4);
+		assert.equal(trunc.report().status, "incomplete");
+	}
+});
+
+test("Open questions ignores None with colon or dash remarks, but keeps graded or interrogative remarks", (t) => {
+	for (const remark of ["None: clean-checkout tests were not run.", "None — build checked elsewhere.", "None - no runtime ambiguity."]) {
+		const place = reportSetup(t, "pi", { stdout: output.pi(answered("No findings.", remark)) });
+		assert.equal(place.run(...place.args()).status, 0);
+		assert.deepEqual(place.report().open_questions, [], remark);
+	}
+	for (const realQuestion of [
+		"None: could this fail on empty input?",
+		"None — severity: high on edge case.",
+		"None: High. The lock is lost when the write fails.",
+		"None: see below\n+ Missing guard on empty input",
+		"None-blocking: the write is dropped under retry.",
+		"None: see below\n• Missing guard on empty input",
+		"None: see below\n\nA follow-up paragraph with high impact.",
+		"None: see below\n| high | lock lost |",
+		"None — the lock is lost, potential severity is high.",
+	]) {
+		const place = reportSetup(t, "pi", { stdout: output.pi(answered("No findings.", realQuestion)) });
+		assert.equal(place.run(...place.args()).status, 0);
+		assert.ok(place.report().open_questions.length >= 1, realQuestion);
+	}
+});

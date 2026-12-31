@@ -317,19 +317,41 @@ function readFindings(text, axis) {
 /** What the brief of each axis asks for besides the findings. An answer without one of them looked at less than it was asked. */
 const SECTIONS = { logic: ["Open questions", "Lens table", "Deciding-code table", "Extra-lens"], threat: ["Deciding inputs", "Reused guards", "Deferrals", "Entry-point inventory", "Rollout", "Attack tests"] };
 const missingSection = (text, axis) => SECTIONS[axis].find((name) => !new RegExp(`^[#*\\s]*${name}\\b`, "im").test(text));
+const hasSectionContent = (body) => {
+	const lines = body.split("\n").map((line) => line.trim()).filter(Boolean);
+	if (!lines.length) return false;
+	if (lines.every((line) => line.startsWith("|"))) {
+		const sep = lines.findIndex((line) => /^\|[\s|:-]+\|$/.test(line));
+		return sep < 0 ? lines.length > 0 : lines.length > sep + 1;
+	}
+	return true;
+};
+const emptySection = (text, axis) =>
+	SECTIONS[axis].find((name) => {
+		const header = new RegExp(`^[#*\\s]*${name}\\b([^\\n]*)$`, "im").exec(text);
+		if (!header) return true;
+		const inline = header[1].replace(/^[*_`\s]*[:—–-]\s*/, "").trim();
+		if (inline && /^[*_`\s]*[:—–-]/.test(header[1])) return false;
+		const after = text.slice(header.index + header[0].length).replace(/^\n/, "");
+		const end = after.search(/^(?:#+\s|\*\*[^*\n]+\*\*\s*$|(?:Extra-lens|Verdict)\s*:|STATUS\s*:)/im);
+		return !hasSectionContent((end < 0 ? after : after.slice(0, end)).trim());
+	});
 
 /** A grade given as a label: `severity high`, `high:`, `(high)`, `**high**`. In a sentence the word grades nothing. */
-const GRADE = /\b(?:severity|potential)\W+(?:high|medium|low)\b|[*_`([](?:high|medium|low)\b|\b(?:high|medium|low)[*_`)\]]*\s*[:/]/i;
+const GRADE = /\b(?:severity|potential)\W+(?:high|medium|low)\b|[*_`([](?:high|medium|low)\b|\b(?:high|medium|low)[*_`)\]]*\s*(?:[:/—–]|-\s)|\bnone[*_]*\s*[.:—–-]\s*(?:high|medium|low)\b/i;
 
-/** `None.` alone, or followed by a remark that asks nothing, such as what the review could not run. */
-const asksNothing = (section) => /^\W*none\W*$/i.test(section) || (/^\W*none[*_]*\./i.test(section) && !GRADE.test(section) && !/\?|\n\s*(?:[-*]|\d+[.)])\s/.test(section));
+/** `None.` alone or followed by a non-question remark, or a single-paragraph `None:` / `None —` / `None - ` remark with no severity grade, list, table, or question mark. */
+const asksNothing = (section) =>
+	/^\W*none\W*$/i.test(section) ||
+	(/^\W*none[*_]*\./i.test(section) && !GRADE.test(section) && !/\?|\n\s*(?:[-*+•]|\d+[.)])\s/.test(section)) ||
+	(/^\W*none\b[*_]*(?:\s*[:—–]|\s+-\s)/i.test(section) && !/\b(?:critical|high|medium|low)\b|\?|\n\s*\n|\n\s*(?:[-*+•|]|\d+[.)]\s)/i.test(section));
 
 /** An open question counts at the highest severity it names, and at high when it names none. */
 function readOpenQuestions(text) {
 	const section = text.match(/^#+\s*open questions\W*$([\s\S]*?)(?=^#+\s|^Verdict\s*:|(?![\s\S]))/im)?.[1].trim() ?? "";
 	if (!section || asksNothing(section)) return [];
 	return section
-		.split(/\n(?=\s*(?:[-*]|\d+[.)])\s)/)
+		.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)/)
 		.filter((question) => question.trim())
 		.map((question) => ({ severity: ["high", "medium", "low"].find((level) => new RegExp(`\\b${level}\\b`, "i").test(question)) ?? "high", text: question.trim() }));
 }
@@ -525,15 +547,20 @@ reviewer.on("exit", (code, signal) => {
 	const alias = options.runner === "claude" && !wanted.startsWith("claude-");
 	const proven = models.length && models.every((name) => name === wanted || (alias ? name?.includes(`-${wanted}-`) : name?.replace(/-\d{4}-?\d\d-?\d\d$/, "") === wanted));
 	const answer = body.trimEnd();
+	const nonEmpty = answer.split("\n").filter((line) => line.trim());
+	const hasStatus = answer.split("\n").at(-1).trim() === LAST_LINE;
+	const hasAnyStatus = /^\W*STATUS\b\W*:/im.test(answer.replace(/<[^>]+>/g, ""));
+	const verdictOf = (line) => (line && !/[?|]/.test(line) ? line.match(/^\W*Verdict\W*:\W*(GO WITH NOTES|GO|BLOCK)\W*$/i)?.[1].toUpperCase() : undefined);
+	const verdict = hasStatus ? verdictOf(nonEmpty.at(-2)) : report ? verdictOf(nonEmpty.at(-1)) : undefined;
+	const findings = readFindings(answer, axis);
+	const absent = report && missingSection(answer, axis);
+	const empty = report && !absent && emptySection(answer, axis);
+	const completeWithoutStatus = Boolean(!hasStatus && !hasAnyStatus && report && verdict && findings && !absent && !empty);
 	const flaw =
 		(!proven && `${model} was asked, ${effective} answered`) ||
 		(cut && "the answer stops at the model's length limit") ||
-		(answer.split("\n").at(-1).trim() !== LAST_LINE && `the answer does not end with "${LAST_LINE}"`);
+		(!hasStatus && !completeWithoutStatus && `the answer does not end with "${LAST_LINE}"`);
 	if (!flaw) {
-		const beforeStatus = answer.split("\n").filter((line) => line.trim()).at(-2);
-		const verdict = beforeStatus?.match(/^\W*Verdict\W*:\W*(GO WITH NOTES|GO|BLOCK)\W*$/i)?.[1].toUpperCase();
-		const findings = readFindings(answer, axis);
-		const absent = report && missingSection(answer, axis);
 		const unread = (absent && `it has no "${absent}"`) || (!findings && "its findings are in a form the runner does not read") || (!verdict && "it does not end with a verdict");
 		writeReport({
 			...(unread ? { reason: `the review is complete, but ${unread}` } : { status: "complete", reason: null }),

@@ -22,6 +22,7 @@
   "tier_floors": {
     "match": "whole-path-part-any-depth-ignore-case",
     "high-risk": [
+      ".agents",
       ".claude",
       ".codex",
       ".githooks",
@@ -35,6 +36,6 @@
       "skills",
       "workflow"
     ],
-    "threat-review": [".claude"]
+    "threat-review": [".claude", "scripts", "skills"]
   }
 }
