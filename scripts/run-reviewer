@@ -5,7 +5,8 @@
  *
  * Exit 0: a complete report. The other exits leave stdout empty:
  * 2, REVIEWER_UNAVAILABLE: the reviewer gave no answer.
- * 3, REVIEWER_TIMEOUT: it was stopped at its deadline.
+ * 3, REVIEWER_TIMEOUT: it was stopped at its deadline. The last thing it said
+ *    follows, such as a sign-in that it was waiting for.
  * 4, REVIEWER_VOID: its answer is cut short, or comes from another model.
  *    stderr shows that answer.
  */
@@ -36,7 +37,8 @@ const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/i;
 
 /**
  * `answer` leaves `body` out when the reviewer failed, and `error` says why. With
- * `cut`, the model stopped at its length limit.
+ * `cut`, the model stopped at its length limit. When `late`, codex session files stay
+ * unread: a scan that throws would hide the timeout.
  */
 const RUNNERS = {
 	codex: {
@@ -47,10 +49,10 @@ const RUNNERS = {
 			...(images?.length ? images.flatMap((img) => ["--image", img]) : []),
 			"-",
 		],
-		answer: (events, log) => {
+		answer: (events, log, late) => {
 			const end = events.findLast(({ type }) => type?.startsWith("turn."));
 			const models = [
-				...codexModels(events.find(({ type }) => type === "thread.started")?.thread_id),
+				...(late ? [] : codexModels(events.find(({ type }) => type === "thread.started")?.thread_id)),
 				...reroutes(events.flatMap((event) => [event, event.item])),
 				...(log.match(/^.*rerout.*$/im) ?? []),
 			];
@@ -551,8 +553,10 @@ reviewer.on("exit", (code, signal) => {
 	clearTimeout(deadline);
 	/** Now rather than on the way out: nobody may be reading the report. */
 	signalGroup("SIGKILL");
-	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s`);
-	const { body, models, usage, error, cut } = runner.answer(readEvents(stdout), readFileSync(stderr, "utf8"));
+	const log = readFileSync(stderr, "utf8");
+	const { body, models, usage, error, cut } = runner.answer(readEvents(stdout), log, late);
+	const reason = () => (error ?? log.trim().split("\n").slice(-5).join("\n")).slice(-4000);
+	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s: ${reason() || "it said nothing"}`);
 	const effective = [...new Set(models)].join(", ") || "unknown";
 	writeReport({ effective_model: effective, duration_ms: Date.now() - startedAt, usage: usage ?? null });
 	if (options["usage-out"]) {
@@ -575,8 +579,7 @@ reviewer.on("exit", (code, signal) => {
 		} catch {}
 	}
 	if (code !== 0 || !body?.trim()) {
-		const reason = error ?? readFileSync(stderr, "utf8").trim().split("\n").slice(-5).join("\n");
-		unavailable(`${options.runner} ended with ${signal ?? `exit ${code}`} and no answer: ${reason}`);
+		unavailable(`${options.runner} ended with ${signal ?? `exit ${code}`} and no answer: ${reason()}`);
 	}
 	/** Claude takes `opus` or `claude-opus-5-6[1m]`. A model may answer under its dated name. */
 	const wanted = model.replace(/\[.*/, "");

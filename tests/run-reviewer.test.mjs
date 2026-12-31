@@ -298,12 +298,38 @@ test("the deadline ends a reviewer that ignores TERM, and its children", async (
 	const place = setup(t, "codex", { script: `${STUBBORN}\ntrap 'echo asked > term' TERM\nwhile :; do sleep 0.1; done` });
 	const started = performance.now();
 	const result = place.run(...place.args("--timeout", "3"));
-	assert.match(result.stderr, /^REVIEWER_TIMEOUT: codex was stopped after 3 s$/m);
+	assert.match(result.stderr, /^REVIEWER_TIMEOUT: codex was stopped after 3 s/m);
 	assert.deepEqual([result.status, result.stdout], [3, ""]);
 	assert.ok(performance.now() - started < 15_000);
 	assert.equal(place.read("repo/term"), "asked\n");
 	assert.ok(await ends(place));
 	assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
+});
+
+test("the deadline tells what the reviewer was waiting for", (t) => {
+	const signIn = "Session expired. Open https://login.example.test and enter ABCD-EFGH";
+	const cases = [
+		["pi", { stdout: "", script: `head -c 1000000 /dev/zero | tr '\\0' x >&2; echo >&2; echo '${signIn}' >&2; exec sleep 30` }, signIn],
+		["codex", { stdout: lines({ type: "thread.started", thread_id: THREAD }, { type: "error", message: signIn }), script: "exec sleep 30" }, `after 2 s: ${signIn}`],
+		["claude", { stdout: "", script: "exec sleep 30" }, "after 2 s: it said nothing"],
+	];
+	for (const [runner, fake, end] of cases) {
+		const place = setup(t, runner, fake);
+		const result = place.run(...place.args("--timeout", "2"));
+		assert.match(result.stderr, new RegExp(`^REVIEWER_TIMEOUT: ${runner} was stopped after 2 s: `, "m"));
+		assert.ok(result.stderr.endsWith(`${end}\n`), result.stderr.slice(-200));
+		assert.deepEqual([result.status, result.stdout], [3, ""]);
+	}
+});
+
+test("an unreadable codex session record does not hide the deadline", (t) => {
+	const place = setup(t, "codex", { stdout: lines({ type: "thread.started", thread_id: THREAD }, { type: "error", message: "sign in" }), script: "exec sleep 30" });
+	const record = join(place.dir, ".codex/sessions/2026/12/24", `rollout-2026-12-24T10-00-00-${THREAD}.jsonl`);
+	rmSync(record);
+	mkdirSync(record);
+	const result = place.run(...place.args("--timeout", "2"));
+	assert.match(result.stderr, /^REVIEWER_TIMEOUT: codex was stopped after 2 s: sign in$/m);
+	assert.deepEqual([result.status, result.stdout], [3, ""]);
 });
 
 test("a child left behind neither delays the report nor survives it", async (t) => {
