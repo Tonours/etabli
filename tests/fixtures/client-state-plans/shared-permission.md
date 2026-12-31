@@ -18,13 +18,13 @@ The list and the drawer read one cached permission answer instead of asking twic
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | cached answer | another record: its own entry, test `asks for another record`<br>same id, other collection: its own entry, test `separates collections`<br>`1` then `"1"`: the same entry, test `shares a retyped id`<br>empty id: refused, no request, test `refuses an empty id` | asked again, old answer kept meanwhile, test `asks again on refresh` | cache emptied, test `forgets the previous user` | pending: "Edit" disabled, test `disables edit while pending`<br>retried: one request for both views, test `retries once`<br>fails: not cached, test `does not cache a failure` | the failed rows are asked again, the others kept, test `keeps the rows that answered` | dropped, test `ignores a late answer` | both views read the same entry, test `list and drawer agree`<br>n/a: a record keeps its collection |
 
+After a finding: § Client-side state
+
 Failures, from `src/errors.js:12`:
 - temporary: "Edit" stays disabled with a retry, the typed draft is kept.
 - refusal: "Edit" is hidden, the typed draft is kept read-only.
 - invalid: an error replaces the button, the typed draft is kept.
 - unknown: same as temporary, and reported.
-
-After a finding: § Client-side state
 
 ## Risks and decisions
 None.

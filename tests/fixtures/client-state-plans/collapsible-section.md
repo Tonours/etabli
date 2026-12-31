@@ -17,9 +17,9 @@ The user folds and unfolds "Details" in the drawer. The drawer stays mounted and
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `open` | another record: opens unfolded, test `resets for another record`<br>same id, other collection: unfolded, test `resets for the same id in another collection`<br>`1` then `"1"`: the same record, stays folded, test `keeps the fold when the id is retyped`<br>empty id: no section, test `renders no section without an id` | stays folded, test `keeps the fold on refresh` | n/a: the drawer unmounts at logout | n/a: no request<br>n/a: no request<br>n/a: no request | n/a: no request | n/a: no request | n/a: the drawer is the only view<br>n/a: a record has no type of its own |
 
-Failures: n/a, the toggle sends no request.
-
 After a finding: § Client-side state
+
+Failures: n/a, the toggle sends no request.
 
 ## Risks and decisions
 None.

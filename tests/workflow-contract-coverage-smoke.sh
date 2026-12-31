@@ -105,7 +105,7 @@ assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "the item moves to anot
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "list them by class (temporary, refusal, invalid, unknown) from the code that maps errors"
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "every test the table names exists and passes before the change is first submitted for review."
 assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "then fix and test the whole class in that round. The hand-over names the neighbors checked."
-assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "Under the table, write \`After a finding: § Client-side state\`"
+assert_contains "$ROOT_DIR/workflow/skills/plan-loop.md" "End the table with the line \`After a finding: § Client-side state\`"
 
 # A reviewer that never read its template, or stopped early, must not pass as clean.
 assert_contains "$ROOT_DIR/workflow/skills/review.md" "Every runner delivers the hunter template's full text in the brief"

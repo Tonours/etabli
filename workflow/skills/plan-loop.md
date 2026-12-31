@@ -76,7 +76,7 @@ Only for an order that adds an optional field or a newly accepted value to JSON 
 
 Only for an order that adds or shares client-side state: a UI toggle, draft, dialog or result kept on screen, or a cached server answer read by more than one view. Complete it in the plan before READY:
 
-- **Table:** one row per state, one column per case below. Each cell gives the expected behavior for every part of the case and names the test that proves it. Mark a part that cannot happen `n/a`, with the reason in a few words.
+- **Table:** one row per state, one column per case below. Each cell gives the expected behavior for every part of the case and names the test that proves it. Mark a part that cannot happen `n/a`, with the reason in a few words. End the table with the line `After a finding: § Client-side state`, since the plan is what stays open during review.
   - the subject changes: another record, the same id in another collection, an id that changes type, an empty id;
   - the same subject is refreshed;
   - the user or session changes;
@@ -86,7 +86,7 @@ Only for an order that adds or shares client-side state: a UI toggle, draft, dia
   - the item moves to another view, or changes type.
 - **Failures:** list them by class (temporary, refusal, invalid, unknown) from the code that maps errors, cited with path:line, not by one status code. For each class, say what happens to what is on screen and to what the user typed.
 - **Before first hand-over:** every test the table names exists and passes before the change is first submitted for review. They add to the existing CI, review, scope and proof requirements and replace none.
-- **After an accepted finding on such state:** name the class the finding belongs to, go through the table for its neighbors, then fix and test the whole class in that round. The hand-over names the neighbors checked. Under the table, write `After a finding: § Client-side state`: the plan is what stays open during review.
+- **After an accepted finding on such state:** name the class the finding belongs to, go through the table for its neighbors, then fix and test the whole class in that round. The hand-over names the neighbors checked.
 
 ## Completion Evidence
 
