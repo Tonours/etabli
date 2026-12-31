@@ -14,7 +14,7 @@ const WORK = join(HOME, "work");
 const CLAUDE = join(HOME, ".claude");
 const SUITE = [
 	"agent-evals/factory.mjs", "agent-evals/run.mjs", "agent-evals/factory/input.mjs",
-	"agent-evals/factory/scenarios.mjs", "agent-evals/factory/runner.mjs", "scripts/lib/factory-metrics.mjs",
+	"agent-evals/factory/scenarios.mjs", "agent-evals/factory/report.mjs", "agent-evals/factory/runner.mjs", "scripts/lib/factory-metrics.mjs",
 ];
 
 function git(...args) {

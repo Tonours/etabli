@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { METRICS } from "../scripts/lib/factory-metrics.mjs";
 import { incident } from "../agent-evals/factory/input.mjs";
 import { configuration } from "../agent-evals/factory/input.mjs";
-import { measure, schedule } from "../agent-evals/factory/runner.mjs";
+import { compare, ownerRecord } from "../agent-evals/factory/report.mjs";
+import { measure, schedule, suiteDigest } from "../agent-evals/factory/runner.mjs";
 import { scenarios } from "../agent-evals/factory/scenarios.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -217,6 +218,8 @@ test("pin the evaluator, isolate each pair and deliver the exact limits through 
 	assert.equal(status, 0, stderr);
 	const report = JSON.parse(stdout).change.report;
 	assert.equal(report.runner, "offline");
+	assert.equal(report.summary.reason, "offline");
+	assert.equal(report.summary.suggestion, null);
 	const [base, proof] = report.variants;
 	assert.equal(base.pairs[0].task.status, "failed", stdout);
 	assert.equal(base.pairs[0].control.status, "passed");
@@ -252,4 +255,70 @@ test("a timeout or overspend stops further calls without pretending a retry pass
 	assert.equal(first.task.status, "not_finished");
 	assert.ok(first.task.elapsedMs >= 900);
 	assert.equal(first.control.elapsedMs, 0);
+});
+
+function paired() {
+	const plan = config();
+	const pass = { status: "passed", elapsedMs: 200, costMicros: 31250, effective: plan.variants[0].model, fresh: 5 };
+	const fail = { ...pass, status: "failed" };
+	const variants = plan.variants.map((variant, index) => ({
+		...variant,
+		pairs: [1, 2, 3].map(trial => ({ task: { ...(index || trial === 3 ? pass : fail) }, control: { ...pass } })),
+	}));
+	return { ...plan, trials: 3, budgetCents: 300, variants, suite: suiteDigest(), runner: "claude", binding: sample.binding, metric: sample.metric };
+}
+
+test("a suggestion needs repeated paired wins with no loss, no guardrail failure and complete evidence", () => {
+	const positive = paired();
+	const { status, suggestion, scores } = compare(positive);
+	assert.equal(status, "promising");
+	assert.equal(suggestion, "proof");
+	assert.deepEqual(scores.map(({ passed, wins, losses, controls }) => [passed, wins, losses, controls]), [[1, 0, 0, 3], [3, 2, 0, 3]]);
+	assert.equal(scores[1].costMicros, 187500);
+	assert.equal(scores[1].elapsedMs, 1200);
+	assert.equal(scores[1].fresh, 30);
+	const expected = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/factory/report.json")));
+	assert.deepEqual(expected, ownerRecord(sample, positive));
+	for (const [why, edit] of [
+		["offline", data => data.runner = "offline"],
+		["small_sample", data => { data.trials = 1; data.variants.forEach(v => v.pairs.splice(1)); }],
+		["no_failure", (_, base) => base.pairs.forEach(pair => pair.task.status = "passed")],
+		["control", (_, base) => base.pairs[1].control.status = "failed"],
+		["control", (_, base, trial) => trial.pairs[2].control.status = "failed"],
+		["incomplete", (_, base, trial) => trial.pairs[0].task.status = "judge_failed"],
+		["incomplete", (_, base, trial) => trial.pairs[0].task.fresh = null],
+		["incomplete", (_, base, trial) => trial.pairs[1].task.costMicros = null],
+		["incomplete", (_, base) => base.pairs[0].control.status = "setup_failed"],
+		["incomplete", (_, base) => base.pairs[0].task.effective = "claude-other"],
+		["incomplete", (_, base) => base.pairs[0].task.effective = null],
+		["budget", (_, base) => base.pairs[1].task.costMicros = 250001],
+		["loss", (_, base, trial) => trial.pairs[2].task.status = "failed"],
+		["insufficient_wins", (_, base, trial) => trial.pairs[0].task.status = "failed"],
+		["insufficient_wins", data => data.metric = "cost"],
+	]) {
+		const data = paired();
+		edit(data, ...data.variants);
+		const summary = compare(data);
+		assert.equal(summary.reason, why);
+		assert.equal(summary.suggestion, null);
+		assert.notEqual(summary.status, "promising");
+	}
+});
+
+test("tie breaking gives priority to recovered failures then lower spend, with no route changes", () => {
+	const data = paired();
+	const third = structuredClone(data.variants[1]);
+	third.id = "minimal";
+	third.prompt = "minimal";
+	data.variants.push(third);
+	data.budgetCents = 450;
+	assert.equal(compare(data).suggestion, "proof");
+	third.pairs[1].task.costMicros--;
+	assert.equal(compare(data).suggestion, "minimal");
+	third.pairs[0].task.status = "failed";
+	assert.equal(compare(data).suggestion, "proof");
+	third.pairs[0].task.status = "passed";
+	data.metric = "cost";
+	third.pairs[0].task.fresh--;
+	assert.equal(compare(data).suggestion, "minimal");
 });

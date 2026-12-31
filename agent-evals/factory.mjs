@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { configuration, incident, readInput } from "./factory/input.mjs";
+import { ownerRecord } from "./factory/report.mjs";
 import { execute } from "./factory/runner.mjs";
 import { scenarios } from "./factory/scenarios.mjs";
 
@@ -30,7 +31,7 @@ if (args.includes("--help") || args.includes("-h")) {
 		if (paths["--config"]) {
 			const config = configuration(readInput(paths["--config"], "experiment config"), data);
 			const report = execute(data, config, paths["--claude"]);
-			console.log(JSON.stringify({ id: data.id, revision: data.revision, change: { kind: "report", report } }));
+			console.log(JSON.stringify(ownerRecord(data, report)));
 		} else {
 			const { task, control } = scenarios(data.metric);
 			console.log(JSON.stringify({ prepared: true, task: task.prompt, control: control.prompt }));
