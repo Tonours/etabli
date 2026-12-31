@@ -549,7 +549,7 @@ reviewer.on("exit", (code, signal) => {
 	const answer = body.trimEnd();
 	const nonEmpty = answer.split("\n").filter((line) => line.trim());
 	const hasStatus = answer.split("\n").at(-1).trim() === LAST_LINE;
-	const hasAnyStatus = /^\W*STATUS\b\W*:/im.test(answer);
+	const hasAnyStatus = /^\W*STATUS\b\W*:/im.test(answer.replace(/<[^>]+>/g, ""));
 	const verdictOf = (line) => (line && !/[?|]/.test(line) ? line.match(/^\W*Verdict\W*:\W*(GO WITH NOTES|GO|BLOCK)\W*$/i)?.[1].toUpperCase() : undefined);
 	const verdict = hasStatus ? verdictOf(nonEmpty.at(-2)) : report ? verdictOf(nonEmpty.at(-1)) : undefined;
 	const findings = readFindings(answer, axis);
