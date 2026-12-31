@@ -45,7 +45,8 @@ export function readInput(path, label) {
 
 export function incident(data) {
 	if (
-		!exact(data, ["schema_version", "id", "revision", "binding", "metric", "target", "signals"]) ||
+		!exact(data, ["schema_version", "id", "revision", "binding", "suite", "metric", "target", "signals"]) ||
+		typeof data.suite !== "string" || !/^[a-f0-9]{64}$/.test(data.suite) ||
 		data.schema_version !== 1 || typeof data.id !== "string" || !/^i[1-9]\d{0,18}-[1-3]$/.test(data.id) ||
 		!between(data.revision, 0, Number.MAX_SAFE_INTEGER) || typeof data.binding !== "string" || !/^[a-f0-9]{64}$/.test(data.binding) ||
 		typeof data.metric !== "string" || !Object.hasOwn(METRICS, data.metric) || !["fleet", "etabli", "project"].includes(data.target) ||

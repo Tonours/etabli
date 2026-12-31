@@ -126,7 +126,7 @@
 					]
 				}
 			],
-			"suite": "a31340808ee5205a1fb4f23798e7d569d4ae267fda768c2a44c269535ef00c48",
+			"suite": "4d43ec8439dca662de375e498694ab0a48ab47d468b952b0862b203cf676a65d",
 			"runner": "claude",
 			"binding": "2e1f59d499776db6fa44b8f58f75a86468e68fcd7ebccdfc6ad8715f2aa1a33f",
 			"metric": "tests",

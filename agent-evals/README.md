@@ -70,7 +70,7 @@ fleet order study --experiment i1-1 > "$dir/case.json"
 node agent-evals/factory.mjs < "$dir/case.json"
 ```
 
-Replace `i1-1` with the pending or started improvement. Preparation writes the two synthetic prompts to stdout and makes no model call. The case holds only the schema, id, revision, binding, target class, metric and counts. Use a fresh export after any new assessment or change in the measurements. The binding is a consistency check. Fleet trusts the person importing the report.
+Replace `i1-1` with the pending or started improvement. Preparation writes the two synthetic prompts to stdout and makes no model call. The case holds only the schema, id, revision, binding, suite digest, target class, metric and counts. Preparation and execution both check the digest before starting any trial. Use a matching checkout and a fresh export after any new assessment or change in the measurements. The binding is a consistency check. Fleet trusts the person importing the report.
 
 ### Prepare a comparison
 

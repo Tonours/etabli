@@ -42,10 +42,22 @@ test("dry preparation uses a fixed task for each metric and a separate control, 
 	assert.equal(stdout, cli(sample).stdout);
 });
 
+test("refuse an incompatible suite before resolving the trial client", t => {
+	const { run, executable } = experimentRepo(t);
+	rmSync(executable);
+	const incompatible = { ...sample, suite: "0".repeat(64), target: "etabli" };
+	for (const result of [cli(incompatible), run(incompatible)]) {
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /suite/);
+		assert.equal(result.stdout, "");
+	}
+});
+
 test("reject malformed cases and options before any runner is started", () => {
 	const bad = ["", "x".repeat(9000), "null", "[]", '{"schema_version":2,' + JSON.stringify(sample).slice(1)];
 	for (const [key, values] of Object.entries({
 		unknown: [true], schema_version: [0], id: ["i0-1", "-i1", "i1-1\n"], binding: ["deadbeef", "F".repeat(64)],
+		suite: [undefined, "0", "A".repeat(64), 1],
 		metric: ["constructor", "toString", "other"], revision: [-1, 0.1, 2 ** 53], target: ["orders", {}],
 		signals: [null, {}, ...[{ orders: 11 }, { cited: 0 }, { eligible: 2 }, { affected: 1 }, { text: "prompt" }].map(patch => ({ ...sample.signals, ...patch }))],
 	})) for (const value of values) bad.push({ ...sample, [key]: value });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { configuration, incident, readInput } from "./factory/input.mjs";
 import { ownerRecord } from "./factory/report.mjs";
-import { execute } from "./factory/runner.mjs";
+import { checkSuite, execute } from "./factory/runner.mjs";
 import { scenarios } from "./factory/scenarios.mjs";
 
 const usage = `node agent-evals/factory.mjs [--config FILE [--claude OFFLINE-CLIENT]] < case.json
@@ -33,6 +33,7 @@ if (args.includes("--help") || args.includes("-h")) {
 			const report = execute(data, config, paths["--claude"]);
 			console.log(JSON.stringify(ownerRecord(data, report)));
 		} else {
+			checkSuite(data);
 			const { task, control } = scenarios(data.metric);
 			console.log(JSON.stringify({ prepared: true, task: task.prompt, control: control.prompt }));
 		}

@@ -31,6 +31,12 @@ export function suiteDigest(baseline) {
 	return hash.digest("hex");
 }
 
+export function checkSuite(data, baseline) {
+	const suite = suiteDigest(baseline);
+	if (suite !== data.suite) throw new Error("incompatible factory suite, use the matching Etabli checkout and export a fresh case");
+	return suite;
+}
+
 // Only an explicit rule or skill edit may vary between commits. In particular
 // the candidate cannot bring its own executable hooks, fixtures or judge.
 function snapshot(dir, baseline, ref) {
@@ -141,7 +147,7 @@ function attempt(dir, spec, variant, source, config, stub) {
 }
 
 export function execute(data, config, client) {
-	const suite = suiteDigest(config.baseline);
+	const suite = checkSuite(data, config.baseline);
 	const stub = client && realpathSync(client);
 	const dir = mkdtempSync(join(tmpdir(), "factory-replay-"));
 	try {
