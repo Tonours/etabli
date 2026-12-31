@@ -12,7 +12,7 @@ const textOf = (content) =>
 					.join("\n")
 			: "";
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
-const modelLabel = (label) => typeof label === "string" && /^[a-zA-Z0-9._:/-]{1,120}$/.test(label);
+const modelLabel = (label) => typeof label === "string" && /^[a-zA-Z0-9._:/@[\]-]{1,120}$/.test(label);
 
 function usage(harness, data) {
 	const pi = harness === "pi";

@@ -374,6 +374,25 @@ test("Claude, Codex and Pi contribute only within their own windows", (t) => {
 	assert.deepEqual(row.effectiveModels, ["claude-effective", "codex-effective", "pi-effective"]);
 });
 
+test("model labels retain version tags and context sizes without including paths or addresses", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const reply = (model, n) => ({
+		type: "assistant", cwd: "/work", timestamp: later(n), message: { model, content: "ok" },
+	});
+	place.order.windows = [window(place, "claude", [
+		reply("claude-sonnet@20250514", 1),
+		reply("sonnet[1m]", 2),
+		reply("someone@example.test", 3),
+		reply("/home/work/project", 4),
+	], { requestedModel: "provider/model[1m]@beta" })];
+	const result = place.run();
+	assert.equal(result.status, 0, result.stderr);
+	const [row] = place.report().coverage;
+	assert.deepEqual(row.requestedModels, ["provider/model[1m]@beta"]);
+	assert.deepEqual(row.effectiveModels, ["claude-sonnet@20250514", "sonnet[1m]"]);
+});
+
 test("ambiguous roots, a shared pane and a mismatched subagent disclose no conversation", (t) => {
 	const place = setup(t, answer());
 	const { cwd } = place.order.sessions[0];
