@@ -260,6 +260,14 @@ function collectImages(spec) {
 
 const REVIEWED = [".", ":(exclude)dist/**", ":(exclude)build/**", ":(exclude)bun.lock", ":(exclude)package-lock.json", ":(exclude)pnpm-lock.yaml", ":(exclude)yarn.lock"];
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 20_000_000 });
+/** Where the change starts: a base that is not merged yet has commits of its own, and they are not part of it. */
+function forkPoint(baseSha) {
+	try {
+		return execFileSync("git", ["merge-base", baseSha, "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+	} catch {
+		return baseSha;
+	}
+}
 const changed = (range, paths) => git("diff", "--name-only", "-z", ...range, "--", ...paths).split("\0").filter(Boolean);
 /** What the patch shows. A change made of generated files only is read whole: nothing else would be. */
 const shown = (range) => (changed(range, REVIEWED).length ? REVIEWED : ["."]);
@@ -277,7 +285,7 @@ function pinCommits(baseSha) {
 		return {
 			base: git("rev-parse", "--verify", `${baseSha}^{commit}`).trim(),
 			head: git("rev-parse", "HEAD").trim(),
-			not_reviewed: leftOut([baseSha]),
+			not_reviewed: leftOut([forkPoint(baseSha)]),
 		};
 	} catch (error) {
 		return unavailable(`--report-out cannot read the commits: ${error.message}`);
@@ -358,10 +366,11 @@ function readOpenQuestions(text) {
 
 function buildDiffFromBase(baseSha) {
 	try {
-		const range = report ? [report.base, report.head] : [baseSha];
+		const range = report ? [forkPoint(report.base), report.head] : [forkPoint(baseSha)];
 		const out = git("diff", ...range, "--", ...shown(range));
 		const missing = leftOut(range);
-		if (out.trim()) return missing.length ? `Also changed, and left out of this patch: ${missing.join(", ")}\n\n${out}` : out;
+		const command = `Made by: git diff ${range.join(" ")}\n`;
+		if (out.trim()) return missing.length ? `${command}Also changed, and left out of this patch: ${missing.join(", ")}\n\n${out}` : `${command}\n${out}`;
 	} catch (error) {
 		return unavailable(`--diff-base failed: ${error.message}`);
 	}

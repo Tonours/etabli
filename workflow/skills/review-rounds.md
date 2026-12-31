@@ -12,8 +12,10 @@ a defect it names. Never ask for a third round: the owner settled that
 - **Round 1** is the tier's review of the cumulative patch: the hunters and the
   code-diff adversary at high-risk, the single review of a standard run or a
   bounded fix.
-- **Round 2** sends the same reviewers in fresh contexts. They get the new patch
-  and the findings of round 1, each one fixed or answered with evidence.
+- **Round 2** sends the same reviewers in fresh contexts. They get the new patch,
+  its current base and head commits, and the findings of round 1, each one fixed
+  or answered with evidence. A scope objection is checked again on that diff
+  (`workflow/review-rubric.md` § 2).
 - A finding **blocks** when it is high, shows an unmet acceptance criterion, or
   is a Threat finding that its attack test proved. The author's rejection does
   not change that. An open question counts at its potential severity. A `BLOCK`

@@ -2,8 +2,8 @@
 
 First line: `Axis: Logic`.
 Self-contained brief: read no other doc to reconstruct it. The pinned patch
-is the complete change; never re-read or re-derive it. Do not open `PLAN.md`
-or the PR body as correctness authority.
+is the complete change; never re-read or re-derive it, except for § Scope check.
+Do not open `PLAN.md` or the PR body as correctness authority.
 Hunt what breaks. Extra-lens bugs reportable. Refute each candidate
 once, argue the opposite, and if it does not stick, ship it —
 a finding ships only with a concrete failure (specific input or state → wrong output).
@@ -29,12 +29,39 @@ Never spawn another agent.
 
 Open deciding code, imports/APIs, resolver, siblings and tests needed to
 confirm or refute candidates. Failed reads are not coverage: resolve them or
-report incomplete inspection. No git commands or call quota. Stop when further
+report incomplete inspection. No git commands, except the one of § Scope check,
+and no call quota. Stop when further
 reading stops changing the verdict. Use the project's scoped rules and nearby
 intentional patterns as context; only code confirms or refutes a failure.
 For a large patch, inventory the touched behaviors, inspect them in groups with
 their callers and shared state, then check interactions between groups. A group
 not inspected means incomplete coverage and BLOCK, never a silent omission.
+
+## Scope check
+
+The change under review is the diff between the base and head commits of the
+brief: `git diff <base>...<head>`, or the command written above the patch.
+Commits that reached the branch by merging its base are not part of it. Edits
+made in a merge commit, to resolve a conflict or not, show in this diff and are.
+
+- Before writing that the change adds, removes or alters something outside the
+  authorised scope, run that diff for the path, from the top of the repository
+  (`git diff <base>...<head> -- <path>`): the only git command allowed. Without
+  a shell, the pinned patch is that diff: search it for the path. The finding
+  names the path and quotes the hunk. Empty diff: the change did not do it,
+  raise nothing.
+- For an earlier scope objection in the brief, repeat this check on the current
+  base and head and match by content, since lines move. It stands only while
+  the diff still holds the change: report it again at its severity and quote
+  the hunk. The code being present in the head proves nothing. Empty diff: it
+  is resolved.
+- Only the diff settles it. A hunk in it belongs to the change, whatever an
+  answer, a commit message or the history says about where the code came from.
+- A failed command, or a path the brief lists as left out of the patch, is not
+  an empty diff: put it under `### Open questions` at its severity.
+
+A defect in unchanged code stays reportable when the change triggers, exposes
+or relies on it: explain that link with the diff.
 
 ## Lenses (answer every one)
 
@@ -86,6 +113,9 @@ deciding-code table on a runtime diff.
 
 Then `### Deciding-code table` — header verbatim
 `| Changed behavior | Deciding code opened (file:line) | Sibling / resolver | Result |`
+Then, only when the brief carries earlier scope objections,
+`### Earlier scope objections`: one line each, `stands` with the hunk or
+`resolved` with the command (or the patch search) and its empty result.
 Then `Extra-lens: yes | no`.
 
 Then the line `Verdict: GO | GO WITH NOTES | BLOCK`, and last `STATUS: complete`,

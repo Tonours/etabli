@@ -96,8 +96,8 @@ plan. High-risk only, after the fresh-context review (Logic + Spec hunters, then
 3. Hunt for: correctness bugs, regressions, unhandled edge cases, acceptance
    criteria not actually met, client-controlled inputs that decide access,
    entry points to the same asset the change leaves ungated, silent scope
-   drift, unrequested abstraction or new dependency, reinvented
-   stdlib/native feature, and simpler or safer
+   drift (proved as in `workflow/review-rubric.md` § 2), unrequested
+   abstraction or new dependency, reinvented stdlib/native feature, and simpler or safer
    implementations that were overlooked (same rungs as implementation-loop 12b).
 4. **Arbitration of findings:**
    - `low` / `medium`: implementer may accept or reject with concrete evidence.

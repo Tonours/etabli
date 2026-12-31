@@ -23,7 +23,8 @@ Parent pins the patch and Intent, then dispatches hunters. Lead filters.
 Same-session Logic self-review is forbidden.
 
 1. Resolve the target (below), then **pin the patch once** (capture `git diff` /
-   `git show` bytes). Hunters receive that text and do not re-run `git diff`.
+   `git show` bytes). Hunters receive that text and do not re-run `git diff`,
+   except for one path in their § Scope check.
 2. Supply Intent plus current plan/Decision Log to Spec, Threat and lead; omit
    these from Logic. Reconcile conflicts before dispatch.
 3. Give hunters a short project-context brief from trusted scoped rules: changed
@@ -37,8 +38,10 @@ Same-session Logic self-review is forbidden.
    Every runner delivers the hunter template's full text in the brief (Pi:
    `--append-system-prompt`; Claude and Cursor: the `Axis:` line, then the
    template text, then the Intent and `Standards:` lines and the patch file
-   path). A brief that only names the template path is not a dispatch: the
-   Claude reviewer does not open it. Record `template: inline` once every
+   path), then the base and head commits as full SHAs, or the command that made
+   the patch when it holds uncommitted work, and in round 2 the earlier findings
+   with their answers. A brief that only names the template path is not a
+   dispatch: the Claude reviewer does not open it. Record `template: inline` once every
    hunter brief carried its template, else `template: missing`.
    - Claude: `Agent` → existing `reviewer` agent. `runner: claude-agent`.
    - Cursor: Task with model `claude-opus-5-thinking-high`. Do not spawn
