@@ -202,6 +202,7 @@ test("codex names the model of a usage record in the context of its turn", (t) =
 		[usageOf(), context()],
 		[context({ model: `${MODELS.codex}-2026-12-01` }), usageOf()],
 		[context(), usageOf(), context({ turn_id: OTHER_TURN }), usageOf({ turn_id: OTHER_TURN })],
+		[context(), usageOf(), { type: "event_msg", payload: { type: "agent_message", message: "The patch reroutes a call." } }],
 	];
 	for (const codexRecords of accepted) {
 		const place = setup(t, "codex", { codexRecords });
@@ -217,6 +218,7 @@ const refused = {
 		[context(), usageOf({ turn_id: OTHER_TURN })],
 		[context(), usageOf(), usageOf({ turn_id: OTHER_TURN })],
 		...[undefined, null, ""].map((turn_id) => [context({ turn_id }), usageOf({ turn_id })]),
+		[context({ turn_id: undefined }), usageOf()],
 		[context(), context({ turn_id: OTHER_TURN, model: undefined }), usageOf({ turn_id: OTHER_TURN })],
 	],
 	"a record names another model": [
@@ -246,6 +248,19 @@ test("codex gives no review when it says that the model was rerouted", (t) => {
 		assert.deepEqual([result.status, result.stdout], [4, ""]);
 		assert.match(result.stderr, /was asked, .*-> gpt-6-mini .*answered/);
 	}
+});
+
+test("codex gives no review when only its session record says that the model was rerouted", (t) => {
+	const reroute = { type: "event_msg", payload: { type: "model_reroute", from_model: MODELS.codex, to_model: "gpt-6-mini" } };
+	const place = setup(t, "codex", { codexRecords: [context(), usageOf(), reroute] });
+	const result = place.run(...place.args());
+	assert.deepEqual([result.status, result.stdout], [4, ""]);
+});
+
+test("codex may speak of a reroute in its review", (t) => {
+	const text = `The patch reroutes a call.\n\n${REPORT}`;
+	const place = setup(t, "codex", { codexRecords: [context(), usageOf()], stdout: output.codex(text) });
+	assert.equal(place.run(...place.args()).status, 0);
 });
 
 test("codex keeps its sessions under CODEX_HOME", (t) => {

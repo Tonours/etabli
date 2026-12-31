@@ -49,7 +49,7 @@ const RUNNERS = {
 		],
 		answer: (events) => {
 			const end = events.findLast(({ type }) => type?.startsWith("turn."));
-			/** The session record of a rerouted turn may still name the model that was asked. */
+			/** A rerouted turn may still name the model that was asked in its context. */
 			const reroutes = events.map(({ message, item }) => message ?? item?.message).filter((message) => /rerout/i.test(message));
 			const models = [...codexModels(events.find(({ type }) => type === "thread.started")?.thread_id), ...reroutes];
 			const usage = end?.usage
@@ -124,7 +124,8 @@ const RUNNERS = {
 /**
  * Codex names the model of each answer in its session record only. CLI 0.158.0 leaves it
  * out of a usage record, which then takes the model of its turn. A record without any model
- * stays in the list as undefined, so the answer is not proven.
+ * stays in the list as undefined, and a reroute under its event name, so the answer is not
+ * proven.
  */
 function codexModels(thread) {
 	const sessions = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
@@ -133,8 +134,9 @@ function codexModels(thread) {
 	const records = readEvents(join(sessions, record));
 	const contexts = records.filter(({ type }) => type === "turn_context");
 	const usages = records.filter(({ type }) => type === "token_usage_record");
+	const reroutes = records.filter(({ type, payload }) => type === "event_msg" && /rerout/i.test(payload?.type));
 	const modelOfTurn = (turn) => (turn ? contexts.find(({ payload }) => payload?.turn_id === turn)?.payload.model : undefined);
-	return [...contexts.map(({ payload }) => payload?.model), ...usages.map(({ payload }) => payload?.model ?? modelOfTurn(payload?.turn_id))];
+	return [...contexts.map(({ payload }) => payload?.model), ...usages.map(({ payload }) => payload?.model ?? modelOfTurn(payload?.turn_id)), ...reroutes.map(({ payload }) => payload.type)];
 }
 
 function readEvents(file) {
