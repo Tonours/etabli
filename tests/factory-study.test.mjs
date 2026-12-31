@@ -315,7 +315,7 @@ test("Claude, Codex and Pi contribute only within their own windows", (t) => {
 	const event = (type, payload, n = 1) => ({ type, timestamp: later(n), payload });
 	const item = (payload, n) => event("response_item", payload, n);
 	const command = (id, n) => [
-		item({ type: "function_call", name: "read_file", arguments: '{"path":"src/x.rs"}', call_id: id }, n),
+		item({ type: "function_call", name: "read_file", arguments: id === "first" ? '{"path":"src/x.rs","limit":1}' : '{"limit":1,"path":"src/x.rs"}', call_id: id }, n),
 		item({ type: "function_call_output", call_id: id, output: "Process exited with code 1\nFixture unavailable" }, n + 1),
 	];
 	const message = (role, content, n, more = {}) => ({ type: "message", timestamp: later(n), message: { role, content, ...more } });
@@ -526,6 +526,25 @@ test("one transcript spanning two disjoint windows cannot stand for two sessions
 	place.order.sessions[0].to = later(420);
 	place.order.sessions[1].from = later(440);
 	assert.match(digestOf(place), /sessions 2, subagents 1/);
+});
+
+test("disjoint orders claiming one transcript both lose the root and its subagents", (t) => {
+	const place = setup(t, answer());
+	const [session] = place.order.sessions;
+	place.order.sessions = [{ ...session, from: AT, to: later(150) }];
+	place.input.orders.push({ ...place.order, id: "o2", sessions: [{ ...session, from: later(190), to: later(480) }] });
+	for (const orders of [place.input.orders, [...place.input.orders].reverse()]) {
+		place.input.orders = orders;
+		const folder = mkdtempSync(join(place.dir, "digest-"));
+		const run = place.run("--digest", folder);
+		assert.equal(run.status, 0, run.stderr);
+		for (const id of ["o1", "o2"]) {
+			const text = readFileSync(join(folder, id + ".md"), "utf8");
+			assert.match(text, /sessions 0, subagents 0/);
+			assert.match(text, /full coverage: false/);
+			assert.doesNotMatch(text, /Map the area|Fix it\. Ask|Done, 12 tokens/);
+		}
+	}
 });
 
 test("legacy repeated sessions of one order can share a window but not another order's traces", (t) => {

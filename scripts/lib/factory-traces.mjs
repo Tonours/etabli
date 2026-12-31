@@ -172,49 +172,41 @@ export function prepareTraces(orders) {
 	const budget = { left: 128 * 1024 * 1024 };
 	const sessions = new Map(orders.map(windowsOf));
 	const all = [...sessions.values()].flat();
+	// A transcript can span disjoint windows, even in different orders.
+	// Resolve every claim before publishing the first digest.
+	const claims = new Map();
+	for (const pane of all) {
+		pane.traces = [];
+		const overlaps = all.some(
+			(other) => other !== pane && other.real === pane.real && other.harness === pane.harness && other.from <= pane.to && pane.from <= other.to,
+		);
+		if (overlaps || !(pane.from <= pane.to) || !isAbsolute(pane.cwd)) continue;
+		try {
+			pane.traces = collect(pane, budget);
+		} catch {
+			/* Leave an unreadable window out. */
+		}
+		for (const { root, agent } of pane.traces) {
+			if (!agent) claims.set(root, (claims.get(root) ?? 0) + 1);
+		}
+	}
 	return (order) => {
-		const candidates = [];
-		const seen = new Set();
-		const ambiguous = new Set();
+		const read = [];
 		const panes = sessions.get(order.id);
 		const count = (order.windows ?? order.sessions).length;
 		let missing = (order.omittedSessions ?? 0) + Math.max(0, count - MAX_SESSIONS);
 		const unread = new Set();
 		for (const pane of panes) {
-			let found = [];
-			const overlaps = all.some(
-				(other) => other !== pane && other.real === pane.real && other.harness === pane.harness && other.from <= pane.to && pane.from <= other.to,
-			);
-			if (!overlaps && pane.from <= pane.to && isAbsolute(pane.cwd)) {
-				try {
-					found = collect(pane, budget);
-				} catch {
-					/* Leave an unreadable window out. */
-				}
+			let absent = pane.expected;
+			for (const trace of pane.traces) {
+				if (claims.get(trace.root) !== 1) continue;
+				if (!trace.agent) absent--;
+				read.push({ ...trace, name: trace.harness + " " + (read.length + 1) });
 			}
-			const absent = pane.expected - found.filter(({ agent }) => !agent).length;
 			if (absent > 0) {
 				missing += absent;
 				unread.add(pane.harness);
 			}
-			for (const trace of found) {
-				candidates.push(trace);
-				if (trace.agent) continue;
-				if (seen.has(trace.root)) ambiguous.add(trace.root);
-				seen.add(trace.root);
-			}
-		}
-		// Even disjoint windows can select one transcript. Omit both claims and their children.
-		const read = [];
-		for (const trace of candidates) {
-			if (ambiguous.has(trace.root)) {
-				if (!trace.agent) {
-					missing++;
-					unread.add(trace.harness);
-				}
-				continue;
-			}
-			read.push({ ...trace, name: trace.harness + " " + (read.length + 1) });
 		}
 		read.sort((a, b) => a.steps[0].at - b.steps[0].at);
 		return { read, missing, unread: [...unread], count: count + (order.omittedSessions ?? 0) };

@@ -69,7 +69,11 @@ export function timeline(events, { harness, from, to }) {
 		}
 		const input = argumentsOf(args);
 		const path = /^(read|read_file)$/i.test(name) ? (input?.file_path ?? input?.path) : undefined;
-		const call = { at, kind: "call", name, input: JSON.stringify(input), file: typeof path === "string" ? path : undefined };
+		// Read arguments are named. Preserve explicit ranges even if the
+		// provider serialized the same fields in a different order.
+		const file = typeof path === "string" ? path : undefined;
+		const fields = file ? Object.fromEntries(Object.keys(input).sort().map(key => [key, input[key]])) : input;
+		const call = { at, kind: "call", name, input: JSON.stringify(fields), file };
 		calls.set(id, call);
 		steps.push(call);
 	};
