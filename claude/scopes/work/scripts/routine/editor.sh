@@ -88,7 +88,7 @@ loaded_matches() { # expected plist, calendar key. JOB_OUT comes from job_state.
 # plist or a loaded job with different arguments/triggers needs owner repair.
 restore_edit() {
   local label="$1" f="$2" margin="$3" dst prev_key disk_key disk_hash calendars zone
-  case "$label" in ''|*[!A-Za-z0-9._-]*|"$RESERVED_LABEL") return 1 ;; esac
+  valid_label "$label" && [ "$label" != "$RESERVED_LABEL" ] || return 1
   read_pending "$f" && check_plists "$f" || return 1
   dst="$(launch_dir)/$label.plist"
   [ "$(pb 'Print :Label' "$f/plist.prev")" = "$label" ] && is_wrapped "$f/plist.prev" "${f##*/}" &&
@@ -200,7 +200,7 @@ settle_before_publication() {
   local f="$1" manifest="$1/routine.json" label E_RUN_LOCKED=0
   [ "$(editor_data revision "$manifest")" = "$P_BEFORE" ] || return 1
   label=$(manifest_get "$manifest" label) || return 1
-  case "$label" in ''|*[!A-Za-z0-9._-]*|"$RESERVED_LABEL") return 1 ;; esac
+  valid_label "$label" && [ "$label" != "$RESERVED_LABEL" ] || return 1
   if [ "$P_PROOF" = staging ] || [ "$P_PROOF" = none ]; then
     C_FOLDER="$f"; C_NAME="${f##*/}"
     inspect_request "$P_BEFORE" '{}' >/dev/null && verify_edit_base || return 1

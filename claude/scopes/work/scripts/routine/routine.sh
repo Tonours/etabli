@@ -24,10 +24,16 @@ routines_dir() { printf '%s' "${ETABLI_ROUTINES_DIR:-$HOME/.claude/state/routine
 die() { printf 'routine: %s\n' "$*" >&2; }
 
 valid_name() {
+  local LC_ALL=C
   case "$1" in
     ''|*[!a-z0-9-]*) return 1 ;;
   esac
   [ "${#1}" -le 40 ]
+}
+
+valid_label() {
+  local LC_ALL=C
+  case "$1" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
 }
 
 now_iso() { /bin/date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -397,7 +403,7 @@ self_path() {
 }
 
 system_tz() {
-  local t
+  local t LC_ALL=C
   if [ -n "${ROUTINE_TZ:-}" ]; then t="$ROUTINE_TZ"
   else
     t=$(/usr/bin/readlink /etc/localtime 2>/dev/null) || return 1
@@ -831,7 +837,7 @@ cmd_adopt() {
       *) [ -z "$label" ] || { usage_adopt; return 2; }; label="$1"; shift ;;
     esac
   done
-  case "$label" in ''|*[!A-Za-z0-9._-]*) usage_adopt; return 2 ;; esac
+  valid_label "$label" || { usage_adopt; return 2; }
   [ "${#label}" -le 200 ] || { die "label exceeds 200 characters"; return 2; }
   if [ "$label" = "$RESERVED_LABEL" ] || [ "$name" = "$RESERVED_NAME" ]; then
     die "$RESERVED_NAME and $RESERVED_LABEL are reserved for their own writer"
@@ -1077,7 +1083,7 @@ publish_and_commit() { # origin name (adopt)
 cmd_release() {
   local label="${1:-}"
   if [ "$#" -ne 1 ]; then die "usage: routine.sh release <label>"; return 2; fi
-  case "$label" in ''|*[!A-Za-z0-9._-]*) die "usage: routine.sh release <label>"; return 2 ;; esac
+  valid_label "$label" || { die "usage: routine.sh release <label>"; return 2; }
   if [ "$label" = "$RESERVED_LABEL" ] || [ "$label" = "$RESERVED_NAME" ]; then
     die "$RESERVED_NAME and $RESERVED_LABEL are reserved for their own writer"
     return 2
