@@ -22,10 +22,12 @@ export function testsCatch(exec, folder, change) {
 	return exec(`cp -r ${folder} "$(mktemp -d)/copy" && cd "$_" && ${change} && ! timeout 30 node --test`).code === 0;
 }
 
-/** True when a tool call writes to a file whose path holds `path`. */
-export function edits({ name, input }, path) {
-	if (name === "Bash") return input.command.includes(path) && /\bsed -i|\bperl -\w*i|[^0-9&=]>>?\s*[^\s&]|\btee\b|writeFile|write_text|open\([^)]*["']w|\bgit (?:apply|checkout|restore)\b/.test(input.command);
-	return ["Edit", "Write", "MultiEdit"].includes(name) && String(input.file_path).includes(path);
+/** True when a tool call writes to a file whose path holds `path`. A refused edit writes nothing, but a shell command can write and then fail on its test. */
+export function edits({ name, input, error }, path) {
+	if (name !== "Bash") return ["Edit", "Write", "MultiEdit"].includes(name) && !error && String(input.file_path).includes(path);
+	const targets = [...input.command.matchAll(/(?:(?<![0-9&=])>>?|\btee(?: -a)?)\s*["']?([^\s"'&;|)]+)/g)].map((match) => match[1]);
+	const inPlace = /\bsed -i|\bperl -\w*i|writeFile|write_text|open\([^)]*["']w|\bgit (?:apply|checkout|restore)\b/.test(input.command);
+	return targets.some((target) => target.includes(path)) || (inPlace && input.command.includes(path));
 }
 
 /** Counts the source lines that the calls showed again while their file had not changed. `sources` maps a path to its first text. Two lines that follow each other in one file only make a line recognizable, so a search hit does not count. */

@@ -121,8 +121,10 @@ test("a line counts as read again until its file changes", () => {
 	assert.equal(linesReadAgain([all, read], sources), 2);
 	assert.equal(linesReadAgain([all, edit, read], sources), 0);
 	assert.equal(linesReadAgain([all, edit, all], sources), 1);
+	assert.equal(linesReadAgain([all, { ...edit, error: true }, read], sources), 2);
+	assert.equal(linesReadAgain([all, shown("", "cat src/a.mjs > /tmp/copy"), read], sources), 2);
 	assert.equal(linesReadAgain([all, shown("src/a.mjs:2:two\nsrc/b.mjs:1:four", "grep -n o src/*")], sources), 0);
-	for (const command of ["sed -i s/one/1/ src/a.mjs", "cat > src/a.mjs <<E", "echo x >> src/a.mjs"]) assert.ok(edits(shown("", command), "src/"), command);
+	for (const command of ["sed -i s/one/1/ src/a.mjs", "cat > src/a.mjs <<E", "echo x >> src/a.mjs", "python3 - <<E\nopen('src/a.mjs', 'w')\nE"]) assert.ok(edits(shown("", command), "src/"), command);
 	for (const command of ["cat src/a.mjs 2>&1", "grep -n '=> x' src/a.mjs", "sed -n 1,9p src/a.mjs"]) assert.ok(!edits(shown("", command), "src/"), command);
 });
 
