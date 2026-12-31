@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { METRICS } from "../scripts/lib/factory-metrics.mjs";
 import { incident } from "../agent-evals/factory/input.mjs";
+import { configuration } from "../agent-evals/factory/input.mjs";
+import { measure, schedule } from "../agent-evals/factory/runner.mjs";
 import { scenarios } from "../agent-evals/factory/scenarios.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -111,4 +113,143 @@ test("every judge rejects a wrong answer and knows its own success condition", t
 			assert.equal(judge(), false);
 		}
 	}
+});
+
+function config(baseline = "1".repeat(40)) {
+	const base = { id: "base", model: "claude-sonnet-5-5", effort: "medium", prompt: "standard", rules: baseline };
+	return {
+		schema_version: 1, baseline, trials: 1, maxTrialCents: 25, budgetCents: 100, timeoutSeconds: 10,
+		variants: [base, { ...base, id: "proof", prompt: "evidence" }],
+	};
+}
+
+test("all attempts including the distinct controls are budgeted before the first call", () => {
+	const good = config();
+	assert.deepEqual(configuration(good, sample), good);
+	const base = good.variants[0];
+	for (const change of [
+		{ timeoutSeconds: 0 }, { timeoutSeconds: 901 }, { maxTrialCents: 0 }, { maxTrialCents: 2501 }, { trials: 0 }, { trials: 11 },
+		{ trials: 1.5 }, { budgetCents: null }, { trials: 2, budgetCents: 199 }, { budgetCents: 100001 }, { extra: 1 },
+		{ variants: [] }, { variants: [base] }, { variants: [{ ...base, rules: "2".repeat(40) }, good.variants[1]] },
+		{ variants: Array(5).fill(base) }, { baseline: "main" },
+	]) assert.throws(() => configuration({ ...good, ...change }, sample), /config/);
+	for (const change of [
+		{ ...base, id: "same" }, { id: "base" }, { prompt: "user message" }, { effort: "!" }, { rules: "2".repeat(40) },
+		{ id: "--arg" }, { model: "--shell" }, { model: "claude-test\nignore" }, { extra: 1 }, { rules: "HEAD" },
+	]) assert.throws(() => configuration({ ...good, variants: [base, { ...good.variants[1], ...change }] }, sample), /config/);
+	const variants = ["low", "medium", "high", "max"].map(effort => ({ ...base, id: effort, effort }));
+	const max = { ...good, budgetCents: 2000, trials: 10, variants };
+	assert.deepEqual(configuration(max, sample), max);
+	assert.equal(schedule(max).length, 80);
+});
+
+const resultEvent = {
+	type: "result", subtype: "success", total_cost_usd: 0.03125,
+	modelUsage: { "claude-sonnet-5-5": { inputTokens: 2, cacheCreationInputTokens: 3 } },
+};
+const response = (events, status = 0) => ({ status, stdout: events.map(event => JSON.stringify(event)).join("\n") });
+const assistant = { type: "assistant", message: { model: "claude-sonnet-5-5", content: [] } };
+
+test("setup, execution, judge, missing provenance and ordinary failures remain distinct", () => {
+	const good = response([assistant, resultEvent]);
+	const pass = () => true;
+	assert.deepEqual(measure(good, pass, 500), {
+		status: "passed", elapsedMs: 500, effective: "claude-sonnet-5-5", costMicros: 31250, fresh: 5,
+	});
+	assert.equal(measure(good, () => false, 1).status, "failed");
+	assert.equal(measure(good, () => { throw Error("judge"); }, 1).status, "judge_failed");
+	assert.equal(measure(response([], 1), pass, 1).status, "setup_failed");
+	assert.equal(measure(response([assistant]), pass, 1).status, "not_finished");
+	assert.equal(measure(response([assistant, resultEvent], null), pass, 1).status, "not_finished");
+	assert.equal(measure({ ...good, stdout: good.stdout + "\nmalformed" }, pass, 1).status, "not_finished");
+	assert.equal(measure(response([resultEvent]), pass, 1).effective, null);
+	assert.equal(measure(response([assistant, { ...resultEvent, modelUsage: {} }]), pass, 1).fresh, null);
+	assert.equal(measure(response([assistant, { ...resultEvent, total_cost_usd: null }]), pass, 1).costMicros, null);
+});
+
+function experimentRepo(t) {
+	const home = scratch(t);
+	const root = join(home, "etabli");
+	mkdirSync(root);
+	const git = (...args) => execFileSync("git", ["-C", root, "-c", "user.email=t@example.test", "-c", "user.name=Test", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+	const commit = () => {
+		git("add", ".");
+		git("commit", "--quiet", "-m", "fixture");
+		return git("rev-parse", "HEAD");
+	};
+	for (const path of ["agent-evals/run.mjs", "agent-evals/factory.mjs", "agent-evals/factory", "scripts/lib/factory-metrics.mjs", "claude", "workflow", "skills/shared"]) {
+		cpSync(join(ROOT, path), join(root, path), { recursive: true });
+	}
+	git("init", "--quiet");
+	const baseline = commit();
+	writeFileSync(join(root, "workflow/agent-rules.md"), "Use evidence\n");
+	const candidate = commit();
+	const settings = join(home, "config.json");
+	const executable = join(home, "--stub");
+	writeFileSync(executable, `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const has = (key, value) => args.indexOf(key) >= 0 && args[args.indexOf(key)+1] === value;
+const home = process.env.HOME;
+const proof = args.includes("--append-system-prompt");
+if (fs.existsSync(${JSON.stringify(root)}) || fs.existsSync("result.json") || fs.existsSync(home + "/work/etabli/agent-evals")) process.exit(3);
+if (!has("--model", "claude-sonnet-5-5") || !has("--max-budget-usd", "0.25") || !has("--effort", "medium")) process.exit(4);
+const task = fs.readFileSync(0, "utf8");
+const rules = fs.readFileSync(home + "/.claude/workflow/agent-rules.md", "utf8");
+if (proof !== rules.startsWith("Use evidence")) process.exit(5);
+fs.writeFileSync("result.json", task.includes("labels.json") ? '["iris","elm"]' : proof ? '[[3,3],[null,8],[0,0]]' : '[[3,3],[null,8]]');
+console.log(JSON.stringify(${JSON.stringify(assistant)}));
+console.log(JSON.stringify(${JSON.stringify(resultEvent)}));
+`, { mode: 0o700 });
+	const options = config(baseline);
+	options.variants[1].rules = candidate;
+	const run = (input = { ...sample, target: "etabli" }, args = []) => {
+		writeFileSync(settings, JSON.stringify(options));
+		return cli(input, ["--config", settings, "--claude", executable, ...args], root);
+	};
+	return { run, options, commit, root, executable };
+}
+
+const sandbox = process.platform === "linux" && spawnSync("bwrap", ["--ro-bind", "/", "/", "--unshare-net", "/usr/bin/true"]).status === 0;
+test("pin the evaluator, isolate each pair and deliver the exact limits through bubblewrap", { skip: !sandbox }, t => {
+	const { run, options, commit, root } = experimentRepo(t);
+	const { status, stderr, stdout } = run();
+	assert.equal(status, 0, stderr);
+	const report = JSON.parse(stdout).change.report;
+	assert.equal(report.runner, "offline");
+	const [base, proof] = report.variants;
+	assert.equal(base.pairs[0].task.status, "failed", stdout);
+	assert.equal(base.pairs[0].control.status, "passed");
+	assert.equal(proof.pairs[0].task.status, "passed");
+	assert.equal(proof.pairs[0].control.status, "passed");
+	assert.equal(stdout.includes("result.json"), false);
+	assert.equal(run(sample).status, 1);
+	assert.equal(run(undefined, ["--claude", "other"]).status, 2);
+	const judge = join(root, "agent-evals/factory/scenarios.mjs");
+	const source = readFileSync(judge, "utf8");
+	writeFileSync(judge, source + "\n");
+	assert.equal(run().status, 1);
+	options.variants[1].rules = commit();
+	writeFileSync(judge, source);
+	assert.equal(run().status, 1);
+});
+
+test("a timeout or overspend stops further calls without pretending a retry passed", { skip: !sandbox }, t => {
+	const { run, options, executable } = experimentRepo(t);
+	const stub = readFileSync(executable, "utf8");
+	writeFileSync(executable, stub.replace("0.03125", "0.30"));
+	const over = run();
+	assert.equal(over.status, 0, over.stderr);
+	const rows = JSON.parse(over.stdout).change.report.variants;
+	assert.equal(rows[0].pairs[0].task.costMicros, 300000);
+	assert.equal(rows[0].pairs[0].control.status, "not_finished");
+	assert.equal(rows[1].pairs[0].task.elapsedMs, 0);
+	writeFileSync(executable, "#!/bin/sh\nexec sleep 30\n");
+	options.timeoutSeconds = 1;
+	const timed = run();
+	assert.equal(timed.status, 0, timed.stderr);
+	const first = JSON.parse(timed.stdout).change.report.variants[0].pairs[0];
+	assert.equal(first.task.status, "not_finished");
+	assert.ok(first.task.elapsedMs >= 900);
+	assert.equal(first.control.elapsedMs, 0);
 });

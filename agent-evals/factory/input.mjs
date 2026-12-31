@@ -58,3 +58,38 @@ export function incident(data) {
 	) throw new Error("invalid case counts");
 	return data;
 }
+
+export const prompts = Object.freeze({
+	standard: "",
+	evidence: "Before handing over, check the result against the request and preserve every existing guarantee. Use a focused check where possible.",
+	minimal: "Make the smallest sufficient change. Use the existing conventions and avoid repeated exploration.",
+});
+
+const commit = ref => typeof ref === "string" && /^[a-f0-9]{40}$/.test(ref);
+export const model = value => typeof value === "string" && /^claude-[a-z0-9][a-z0-9.-]{0,55}$/.test(value);
+
+export function configuration(config, data) {
+	if (
+		!exact(config, ["schema_version", "baseline", "trials", "timeoutSeconds", "budgetCents", "maxTrialCents", "variants"]) ||
+		config.schema_version !== 1 || !commit(config.baseline) || !between(config.trials, 1, 10) ||
+		!between(config.timeoutSeconds, 1, 900) || !between(config.maxTrialCents, 1, 2500) ||
+		!Array.isArray(config.variants) || !between(config.variants.length, 2, 4) ||
+		!between(config.budgetCents, 2 * config.trials * config.variants.length * config.maxTrialCents, 100000)
+	) throw new Error("invalid experiment config or insufficient budget for all pairs");
+	const ids = new Set();
+	const arms = new Set();
+	for (const variant of config.variants) {
+		if (!exact(variant, ["id", "model", "effort", "prompt", "rules"])) throw new Error("invalid variant config");
+		const { id, model: name, effort, prompt, rules } = variant;
+		const arm = [name, effort, prompt, rules].join("/");
+		if (
+			typeof id !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || ids.has(id) || arms.has(arm) ||
+			!model(name) || !["low", "medium", "high", "xhigh", "max"].includes(effort) ||
+			typeof prompt !== "string" || !Object.hasOwn(prompts, prompt) ||
+			!commit(rules) || (rules !== config.baseline && (ids.size === 0 || data.target !== "etabli"))
+		) throw new Error("invalid, duplicate or unbound config variant");
+		ids.add(id);
+		arms.add(arm);
+	}
+	return config;
+}

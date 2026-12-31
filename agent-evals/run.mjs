@@ -20,7 +20,9 @@ const REFUSED = /^PreToolUse:\w+ hook error/;
 const BLOCKED = /^Read of .+ lines\) is blocked\. Run:/m;
 const STAMP = 'require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => console.log(line.replace(/^{/, "{\\"at\\":" + Math.floor(Date.now() / 1000) + ",")))';
 
+const mainModule = process.argv[1] === fileURLToPath(import.meta.url);
 const { values: options } = parseArgs({
+	args: mainModule ? process.argv.slice(2) : [],
 	options: {
 		eval: { type: "string" },
 		rules: { type: "string", default: "worktree" },
@@ -57,15 +59,15 @@ function exportRules(ref) {
 	return { label, target };
 }
 
-function settingsFor(rules, extra) {
+export function settingsFor(rules, extra) {
 	const [base, wired] = ["settings.skill-overrides.json", "settings.workflow-hooks.json"].map((name) => JSON.parse(readFileSync(join(rules, "claude", name), "utf8")));
 	const guards = [...wired.hooks.PreToolUse, { matcher: extra.rtkMatcher ?? "Bash", hooks: [{ type: "command", command: "rtk hook claude" }] }];
 	return { ...base, cleanupPeriodDays: 36500, skipDangerousModePermissionPrompt: true, hooks: { ...wired.hooks, PreToolUse: guards } };
 }
 
-function isolation(visible, ...claude) {
+export function isolation(visible, ...claude) {
 	const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid", "--die-with-parent", "--tmpfs", HOME];
-	for (const path of [...VISIBLE, ...visible].map((name) => join(HOME, name))) if (existsSync(path)) args.push("--ro-bind", path, path);
+	for (const path of visible.map((name) => join(HOME, name))) if (existsSync(path)) args.push("--ro-bind", path, path);
 	args.push(...claude, "--tmpfs", join(CLAUDE, "projects"), "--tmpfs", join(CLAUDE, "sessions"));
 	if (existsSync("/run/user")) args.push("--tmpfs", "/run/user");
 	if (existsSync("/run/docker.sock")) args.push("--ro-bind", "/dev/null", "/run/docker.sock");
@@ -73,7 +75,7 @@ function isolation(visible, ...claude) {
 }
 
 function inSandbox({ run, visible, hidden }, command) {
-	const args = [...isolation(visible, "--tmpfs", CLAUDE), "--unshare-net", "--bind", join(run, "work"), WORK];
+	const args = [...isolation([...VISIBLE, ...visible], "--tmpfs", CLAUDE), "--unshare-net", "--bind", join(run, "work"), WORK];
 	if (existsSync(hidden)) args.push("--ro-bind", hidden, "/mnt");
 	const child = spawnSync("bwrap", [...args, "--chdir", WORK, "bash", "-c", command], { encoding: "utf8", timeout: 120000, env: { PATH: process.env.PATH, HOME, GIT_CONFIG_GLOBAL: "/dev/null" } });
 	return { code: child.status, out: `${child.stdout}${child.stderr}` };
@@ -146,7 +148,7 @@ ${spec.command} 8<&- 9>&- </dev/fd/7 | node -e '${STAMP}'
 code=\${PIPESTATUS[0]}
 cd "$HOME/work/${repo}" && timeout --kill-after=10 120 bash /dev/fd/8 >&9 2>&1
 exit $code`;
-	const args = isolation(spec.visible, "--bind", CLAUDE, CLAUDE, "--ro-bind", join(run, "settings.json"), join(CLAUDE, "settings.json"));
+	const args = isolation([...VISIBLE, ...spec.visible], "--bind", CLAUDE, CLAUDE, "--ro-bind", join(run, "settings.json"), join(CLAUDE, "settings.json"));
 	args.push("--new-session", "--tmpfs", resolve(options.scenarios), "--bind", join(run, "work"), WORK, "--ro-bind", rules, join(WORK, "etabli"));
 	args.push("--chdir", HOME, "bash", "-c", inner);
 	return args;
@@ -248,4 +250,4 @@ async function main() {
 	}
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (mainModule) await main();
