@@ -20,10 +20,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = `Usage: factory-study --orders FILE --out FILE [--language NAME] [--timeout SECONDS] [--digest DIR]
 
 FILE is what Fleet knows of the orders:
-{"targets":[{"name","about","repo"}],"settled":[{"title","state"}],
- "orders":[{"id","project","slug","request","phase","facts":[],"sessions":[{"harness","cwd","from","to"}]}]}
-A target's repo is optional: its commits since the first order say what is mended already.
-A session's from and to are optional ISO dates: what its folder holds outside of them belongs to another order.
+{"targets":[{"name","about","repo"}],"settled":[{"title","state","stage","verdict","report"}],
+ "orders":[{"id","project","slug","request","phase","facts":[],"windows":[{"harness","home","files","cwd","from","to"}]}]}
+Fleet supplies trace windows and optional outcomes, signals and diagnostics.
+An older caller may supply sessions with harness, cwd and optional ISO dates from and to instead.
+Recent commits in each optional target repo show what is mended already.
 --digest writes the condensed traces to an empty folder and asks no model.
 `;
 const MAX_PROBLEMS = 3;
