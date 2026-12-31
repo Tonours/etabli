@@ -331,8 +331,10 @@ async function autoReview(repo, number, me, command, modes, effort, { root, veri
   // The plugin only comments. The machine's settings may set its verdict mode and win over the environment, not over --settings.
   const pinned = { [modes.unattended]: "1", [modes.autoVerdict]: "0" };
   const env = { ...process.env, ETABLI_REVIEW_HEAD: outcome.head, ENABLE_TOOL_SEARCH: "true", ...pinned };
+  // Auto mode reviews the calls of one response together: a hook that rewrites one voids the review of the others, which
+  // then never run, and claude exits 1.
   const args = ["-p", command, "--effort", effort, "--permission-mode", "auto", "--permission-prompts", "none",
-    "--settings", JSON.stringify({ env: pinned }), "--output-format", "json"];
+    "--settings", JSON.stringify({ env: pinned, disableAllHooks: true }), "--output-format", "json"];
   const stamp = () => new Date().toISOString().replace(/\D/g, "").slice(0, 14);
   const assertHead = () => {
     const pr = readPr(number, repo);

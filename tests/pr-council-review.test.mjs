@@ -331,7 +331,7 @@ test('the plugin only comments, whatever the machine settings, and the runner po
   assert.equal(r.work.ETABLI_REVIEW_HEAD, r.HEAD);
   assert.equal(r.work.ACME_AUTO_VERDICT, '0');
   assert.equal(r.work.ACME_UNATTENDED, '1');
-  assert.deepEqual(JSON.parse(r.work.args[r.work.args.indexOf('--settings') + 1]), { env: { ACME_UNATTENDED: '1', ACME_AUTO_VERDICT: '0' } });
+  assert.deepEqual(JSON.parse(r.work.args[r.work.args.indexOf('--settings') + 1]), { env: { ACME_UNATTENDED: '1', ACME_AUTO_VERDICT: '0' }, disableAllHooks: true });
   assert.equal(r.work.args.includes('bypassPermissions'), false);
   approved(r);
   assert.match(r.post.body, /^Approved after \/validate run 7-\d{14}-reviewer: nothing blocking posted, 0 preferential[^\n]*$/);
