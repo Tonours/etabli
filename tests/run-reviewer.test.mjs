@@ -489,12 +489,67 @@ test("--report-out tells a program what was reviewed, by whom, and what was foun
 test("the reviewer is told which files the patch leaves out, and reads them when nothing else changed", (t) => {
 	const place = reportSetup(t, "codex", { stdout: lines(say(answered("No findings.")), { type: "turn.completed" }) });
 	place.run(...place.args());
-	assert.match(place.read("stdin"), /left out of this patch: bun\.lock\n\ndiff --git a\/app\.ts/);
+	assert.match(place.read("stdin"), /\nMade by: git diff [0-9a-f]{40} [0-9a-f]{40}\nAlso changed, and left out of this patch: bun\.lock\n\ndiff --git a\/app\.ts/);
 	writeFileSync(join(place.cwd, "bun.lock"), "newer\n");
 	spawnSync("git", ["-c", "user.email=t@local", "-c", "user.name=Test", "commit", "-qam", "lock"], { cwd: place.cwd });
 	place.run(...place.args({ "diff-base": place.head }));
 	assert.match(place.read("stdin"), /^\+newer$/m);
 	assert.deepEqual(place.report().not_reviewed, []);
+});
+
+test("a report that answers earlier scope objections is read like any other", (t) => {
+	const findings = "severity: high\nfile: folder-b/limits.ts\nissue: Outside the scope.";
+	for (const [found, answer, verdict, wanted] of [["No findings.", "- resolved: `git diff a...b -- folder-b` is empty", "GO", []], [findings, "- stands:\n-export const limit = 50;\n+export const limit = 90;", "BLOCK", ["high"]]]) {
+		const text = answered(found, "None.", `Verdict: ${verdict}`).replace("Extra-lens:", `### Earlier scope objections\n\n${answer}\n\nExtra-lens:`);
+		const place = reportSetup(t, "pi", { stdout: output.pi(text) });
+		place.run(...place.args());
+		const { status, verdict: given, findings: read, open_questions } = place.report();
+		assert.deepEqual([status, given, read.map(({ severity }) => severity), open_questions], ["complete", verdict, wanted, []]);
+	}
+});
+
+test("the patch holds the commits of the branch and the edits of its merges, never the commits of its base", (t) => {
+	const place = reportSetup(t, "codex", { stdout: lines(say(answered("No findings.")), { type: "turn.completed" }) });
+	const git = (...args) => spawnSync("git", ["-c", "user.email=t@local", "-c", "user.name=Test", ...args], { cwd: place.cwd, encoding: "utf8" }).stdout.trim();
+	const write = (name, text) => {
+		writeFileSync(join(place.cwd, name), text);
+		git("add", ".");
+	};
+	git("branch", "feature");
+	write("limits.ts", "export const limit = 50;\n");
+	write("yarn.lock", "base lock\n");
+	git("commit", "-qm", "base moves");
+	const base = git("rev-parse", "HEAD");
+	const forkPoint = place.head;
+	git("checkout", "-q", "feature");
+	write("app.ts", "export const v = 3;\n");
+	git("commit", "-qm", "feature");
+	const patch = (report = true) => {
+		const change = report ? {} : { "report-out": undefined };
+		const result = place.run(...place.args({ "diff-base": base, ...change }));
+		if (report) assert.deepEqual([place.report().base, place.report().not_reviewed], [base, []], result.stderr);
+		return place.read("stdin").split("## Pinned patch")[1];
+	};
+	for (const report of [true, false]) {
+		assert.match(patch(report), new RegExp(`Made by: git diff ${forkPoint}[\\s\\S]*\\+export const v = 3;`));
+		assert.doesNotMatch(patch(report), /limits\.ts|yarn\.lock/);
+	}
+	const shallow = join(place.cwd, ".git", "shallow");
+	writeFileSync(shallow, `${base}\n${git("rev-parse", "HEAD")}\n`);
+	for (const change of [{}, { "report-out": undefined }]) {
+		const result = place.run(...place.args({ "diff-base": base, ...change }));
+		assert.equal(result.status, 2);
+		assert.match(result.stderr, /REVIEWER_UNAVAILABLE: .*have no common ancestor here: fetch the missing history/);
+	}
+	rmSync(shallow);
+	git("merge", "-q", "--no-ff", "-m", "merge", "main");
+	assert.match(patch(), new RegExp(`Made by: git diff ${base} `));
+	assert.doesNotMatch(patch(), /limits\.ts/);
+	for (const [text, line] of [["export const limit = 90;\n", "+export const limit = 90;"], ["", "-export const limit = 50;"]]) {
+		write("limits.ts", text);
+		git("commit", "-q", "--amend", "--no-edit");
+		assert.ok(patch().includes(`\n${line}\n`));
+	}
 });
 
 test("a clean Threat report keeps its paragraph on the attacker", (t) => {

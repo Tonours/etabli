@@ -29,7 +29,7 @@ gh pr checks {{PR_NUMBER}} --repo {{REPO}}
 
 If CI is still running, note it in the report but continue the review.
 
-When the last commit reviewed is not `none`, this PR was already reviewed at that commit. If `git -C {{WORKTREE}} merge-base --is-ancestor {{PREV_SHA}} {{HEAD_SHA}}` succeeds, review only what `git -C {{WORKTREE}} diff {{PREV_SHA}} {{HEAD_SHA}}` changed: every finding is anchored in that delta, and the full PR diff is context. Otherwise (a rebase or a force push), review the full diff.
+When the last commit reviewed is not `none`, this PR was already reviewed at that commit. If `git -C {{WORKTREE}} merge-base --is-ancestor {{PREV_SHA}} {{HEAD_SHA}}` succeeds, review only what `git -C {{WORKTREE}} diff {{PREV_SHA}} {{HEAD_SHA}}` changed: every finding is anchored in that delta and in the full PR diff. The delta also holds commits merged from the base branch, which are not part of the PR: drop a finding whose hunk the full PR diff does not hold. Otherwise (a rebase or a force push), review the full diff.
 
 Read the inline comments already posted, so you never repeat what was already said:
 

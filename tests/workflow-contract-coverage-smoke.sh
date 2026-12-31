@@ -99,6 +99,23 @@ for axis in logic spec threat visual; do
   assert_contains "$ROOT_DIR/workflow/templates/review-$axis-hunter.md" '`STATUS: complete`'
 done
 
+# A scope finding is proved by the diff between base and head, never by the code being in the head.
+for axis in logic spec; do
+  hunter="$ROOT_DIR/workflow/templates/review-$axis-hunter.md"
+  assert_contains "$hunter" 'Commits that reached the branch by merging its base are not part of it.'
+  assert_contains "$hunter" '(`git diff <base>...<head> -- <path>`): the only git command allowed.'
+  assert_contains "$hunter" 'a shell, the pinned patch is that diff: search it for the path.'
+  assert_contains "$hunter" 'base and head and match by content, since lines move.'
+  assert_contains "$hunter" 'The code being present in the head proves nothing.'
+  assert_contains "$hunter" 'Only the diff settles it. A hunk in it belongs to the change, whatever an'
+  assert_contains "$hunter" '`### Earlier scope objections`'
+done
+assert_contains "$ROOT_DIR/workflow/templates/review-logic-hunter.md" 'A defect in unchanged code stays reportable when the change triggers, exposes'
+assert_contains "$ROOT_DIR/workflow/templates/review-lead.md" 'holds uncommitted work, and writes the command and its empty result.'
+assert_contains "$ROOT_DIR/workflow/review-rubric.md" 'first. Empty diff: no finding. A real one keeps its severity'
+assert_contains "$ROOT_DIR/workflow/skills/review-rounds.md" 'A scope objection is checked again on that diff'
+assert_contains "$ROOT_DIR/claude/scopes/work/scripts/pr-autoreview/prompt.md" 'drop a finding whose hunk the full PR diff does not hold.'
+
 # Thin wrappers rely on these canonical gates; removing duplication must not
 # remove the obligations or each adapter's distinct delivery behavior.
 for skill in implement plan-implement; do
