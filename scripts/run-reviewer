@@ -47,9 +47,13 @@ const RUNNERS = {
 			...(images?.length ? images.flatMap((img) => ["--image", img]) : []),
 			"-",
 		],
-		answer: (events) => {
+		answer: (events, log) => {
 			const end = events.findLast(({ type }) => type?.startsWith("turn."));
-			const models = codexModels(events.find(({ type }) => type === "thread.started")?.thread_id);
+			const models = [
+				...codexModels(events.find(({ type }) => type === "thread.started")?.thread_id),
+				...reroutes(events.flatMap((event) => [event, event.item])),
+				...(log.match(/^.*rerout.*$/im) ?? []),
+			];
 			const usage = end?.usage
 				? {
 						input_tokens: end.usage.input_tokens ?? 0,
@@ -119,14 +123,33 @@ const RUNNERS = {
 	},
 };
 
-/** Codex names the model of each answer in its session record only. */
+/**
+ * Codex names the model of each answer in its session record only. CLI 0.158.0 leaves it
+ * out of a usage record, which then takes the model of its turn. A record without any model
+ * stays in the list as undefined, so the answer is not proven.
+ */
 function codexModels(thread) {
 	const sessions = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
 	const record = existsSync(sessions) && readdirSync(sessions, { recursive: true }).find((name) => name.endsWith(`-${thread}.jsonl`));
 	if (!record) return [];
-	return readEvents(join(sessions, record))
-		.filter(({ type }) => type === "turn_context" || type === "token_usage_record")
-		.map(({ payload }) => payload?.model);
+	const records = readEvents(join(sessions, record));
+	const contexts = records.filter(({ type }) => type === "turn_context");
+	const usages = records.filter(({ type }) => type === "token_usage_record");
+	const notices = records.filter(({ type }) => type === "event_msg").map(({ payload }) => payload);
+	const modelOfTurn = (turn) => (turn ? contexts.find(({ payload }) => payload?.turn_id === turn)?.payload.model : undefined);
+	return [...contexts.map(({ payload }) => payload?.model), ...usages.map(({ payload }) => payload?.model ?? modelOfTurn(payload?.turn_id)), ...reroutes(notices)];
+}
+
+/**
+ * A rerouted turn may still name the model that was asked in its context. What codex says of
+ * a reroute goes in the list of models, where it proves nothing. A prompt or a review may
+ * speak of one.
+ */
+function reroutes(notices) {
+	return notices.flatMap((notice) => {
+		if (/rerout/i.test(notice?.type)) return [notice.type];
+		return ["error", "warning"].includes(notice?.type) && /rerout/i.test(notice.message) ? [notice.message] : [];
+	});
 }
 
 function readEvents(file) {
@@ -516,7 +539,7 @@ reviewer.on("exit", (code, signal) => {
 	/** Now rather than on the way out: nobody may be reading the report. */
 	signalGroup("SIGKILL");
 	if (late) stop(3, `REVIEWER_TIMEOUT: ${options.runner} was stopped after ${options.timeout} s`);
-	const { body, models, usage, error, cut } = runner.answer(readEvents(stdout));
+	const { body, models, usage, error, cut } = runner.answer(readEvents(stdout), readFileSync(stderr, "utf8"));
 	const effective = [...new Set(models)].join(", ") || "unknown";
 	writeReport({ effective_model: effective, duration_ms: Date.now() - startedAt, usage: usage ?? null });
 	if (options["usage-out"]) {

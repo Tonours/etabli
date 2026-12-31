@@ -22,11 +22,11 @@ const output = {
 };
 
 /** A program named like the runner comes first on PATH: it records its call, prints `stdout`, then runs `script`. */
-function setup(t, runner, { stdout = output[runner](REPORT), script = "exit 0", codexModel = MODELS.codex, codexHome } = {}) {
+function setup(t, runner, { stdout = output[runner](REPORT), script = "exit 0", codexModel = MODELS.codex, codexRecords, codexHome } = {}) {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "run-reviewer-test-")));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	for (const name of ["bin", "tmp", "repo", ".codex/sessions/2026/12/24"]) mkdirSync(join(dir, name), { recursive: true });
-	writeFileSync(join(dir, ".codex/sessions/2026/12/24", `rollout-2026-12-24T10-00-00-${THREAD}.jsonl`), lines({ type: "turn_context", payload: { model: MODELS.codex } }, { type: "token_usage_record", payload: { model: codexModel } }));
+	writeFileSync(join(dir, ".codex/sessions/2026/12/24", `rollout-2026-12-24T10-00-00-${THREAD}.jsonl`), lines(...(codexRecords ?? [{ type: "turn_context", payload: { model: MODELS.codex } }, { type: "token_usage_record", payload: { model: codexModel } }])));
 	writeFileSync(join(dir, "prompt.md"), "Review.\nLast line: STATUS: complete\n");
 	writeFileSync(join(dir, "change.diff"), "+added line\n");
 	writeFileSync(join(dir, "stdout"), stdout);
@@ -187,6 +187,79 @@ test("an answer from another model, or from an unknown one, does not count", (t)
 		assert.ok(result.stderr.endsWith(`REVIEWER_VOID: ${MODELS[runner]} was asked, ${effective} answered. This answer is no review:\n\n${REPORT}\n`), result.stderr);
 		assert.deepEqual([result.status, result.stdout], [4, ""]);
 	}
+});
+
+const TURN = "01a2a748-8102-73b1-bb07-5b45cee157db";
+const OTHER_TURN = "01a2a748-9181-7793-8c98-16fff67118f5";
+const context = (payload = {}) => ({ type: "turn_context", payload: { turn_id: TURN, root_turn_id: TURN, model: MODELS.codex, ...payload } });
+/** Codex CLI 0.158.0 leaves the model out of a usage record. */
+const usageOf = (payload = {}) => ({ type: "token_usage_record", payload: { thread_id: THREAD, turn_id: TURN, session_id: THREAD, root_turn_id: TURN, response_id: "resp_1", usage: { input_tokens: 1 }, ...payload } });
+
+test("codex names the model of a usage record in the context of its turn", (t) => {
+	const accepted = [
+		[context(), usageOf(), usageOf()],
+		[context(), usageOf({ model: null })],
+		[usageOf(), context()],
+		[context({ model: `${MODELS.codex}-2026-12-01` }), usageOf()],
+		[context(), usageOf(), context({ turn_id: OTHER_TURN }), usageOf({ turn_id: OTHER_TURN })],
+	];
+	for (const codexRecords of accepted) {
+		const place = setup(t, "codex", { codexRecords });
+		const result = place.run(...place.args());
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(result.stdout.includes(`EFFECTIVE_MODEL: ${codexRecords.find(({ type }) => type === "turn_context").payload.model}\n`), result.stdout);
+	}
+});
+
+const refused = {
+	"no record names a model": [[context({ model: undefined }), usageOf()], [context({ model: undefined })], [usageOf()], []],
+	"a usage record without a model matches no context": [
+		[context(), usageOf({ turn_id: OTHER_TURN })],
+		[context(), usageOf(), usageOf({ turn_id: OTHER_TURN })],
+		...[undefined, null, ""].map((turn_id) => [context({ turn_id }), usageOf({ turn_id })]),
+		[context({ turn_id: undefined }), usageOf()],
+		[context(), context({ turn_id: OTHER_TURN, model: undefined }), usageOf({ turn_id: OTHER_TURN })],
+	],
+	"a record names another model": [
+		[context(), usageOf({ model: "gpt-6-mini" })],
+		[context({ model: "gpt-6-mini" }), usageOf()],
+		[context(), usageOf(), context({ turn_id: OTHER_TURN, model: "gpt-6-mini" })],
+		[context(), context({ model: "gpt-6-mini" }), usageOf()],
+		[context(), usageOf({ model: "" })],
+	],
+};
+for (const [reason, sessions] of Object.entries(refused)) {
+	test(`codex gives no review when ${reason}`, (t) => {
+		for (const codexRecords of sessions) {
+			const place = setup(t, "codex", { codexRecords });
+			const result = place.run(...place.args());
+			assert.deepEqual([result.status, result.stdout], [4, ""], JSON.stringify(codexRecords));
+			assert.match(result.stderr, /^REVIEWER_VOID: gpt-6\.2-sol was asked, .*answered\./m);
+		}
+	});
+}
+
+test("codex gives no review when it says anywhere that the model was rerouted", (t) => {
+	const message = `model rerouted: ${MODELS.codex} -> gpt-6-mini (HighRiskCyberActivity)`;
+	const printed = [{ type: "item.completed", item: { type: "error", message } }, { type: "error", message }, { type: "model_rerouted", to_model: "gpt-6-mini" }];
+	const recorded = [{ type: "model_reroute", to_model: "gpt-6-mini" }, { type: "warning", message }];
+	const cases = [
+		...printed.map((event) => ({ stdout: lines({ type: "thread.started", thread_id: THREAD }, event, say(REPORT), { type: "turn.completed" }) })),
+		...recorded.map((payload) => ({ codexRecords: [context(), usageOf(), { type: "event_msg", payload }] })),
+		...[message, "warning: model was rerouted to gpt-6-mini", "Request ReRouted to gpt-6-mini"].map((said) => ({ script: `echo '${said}' >&2` })),
+	];
+	for (const fake of cases) {
+		const place = setup(t, "codex", { codexRecords: [context(), usageOf()], ...fake });
+		const result = place.run(...place.args());
+		assert.deepEqual([result.status, result.stdout], [4, ""], JSON.stringify(fake));
+		assert.match(result.stderr, /was asked, .*rerout.* answered/i);
+	}
+});
+
+test("codex may speak of a reroute in its review", (t) => {
+	const text = `The patch reroutes a call.\n\n${REPORT}`;
+	const place = setup(t, "codex", { codexRecords: [context(), usageOf(), ...["user_message", "agent_message"].map((type) => ({ type: "event_msg", payload: { type, message: text } }))], stdout: output.codex(text) });
+	assert.equal(place.run(...place.args()).status, 0);
 });
 
 test("codex keeps its sessions under CODEX_HOME", (t) => {
