@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-12-29
 tags: [factory, evals, review]
-affected_components: [scripts/factory-study, agent-evals/factory.mjs, workflow/runtime/model-routing.json, README.md]
+affected_components: [scripts/factory-study, workflow/runtime/model-routing.json, README.md]
 ---
 
 # Study the traces of the factory, and change nothing
@@ -21,14 +21,6 @@ The script holds what a model could get wrong:
 - **What was merged since the orders began is told**, so that a trouble already mended is not proposed.
 - **Nothing that loosens a check, a review or a guard may be proposed.** This is an instruction, not a proof: the owner decides.
 
-## Amendment on 2026-12-31
-
-Fleet supplies bounded session windows for Claude Code, Codex and Pi. Read only attributable turns. Keep omissions visible. A study may use facts with no trace at all. Previous dismissals, outcomes, comparisons and owner verdicts travel with the next study in the same scope. The model may suggest a correction. The owner judges its effect after activation.
-
-The [factory experiment](../../agent-evals/README.md#factory-experiments) turns each metric into a small task with a deterministic judge. It pairs each trial with an unrelated control, records setup and grading failures separately, and keeps the evaluator at the trusted baseline. No incident text becomes an instruction or an executable. A replay can identify a useful candidate for a repository test. It cannot establish that the real defect is fixed.
-
-This follows the separation of tasks, trials and outcome checks in [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents). Prefer a focused check or tool when a recurring failure has a mechanical remedy, as in [Harness engineering](https://openai.com/index/harness-engineering/).
-
 ## Considered options
 
 - **A study after each order.** One order seldom shows a cause, and each study costs tokens.
@@ -39,7 +31,7 @@ This follows the separation of tasks, trials and outcome checks in [Demystifying
 
 - Good: a study of three orders took 81 seconds and 72,000 fresh tokens.
 - Bad: the model can be of the family that wrote the orders. A study judges no change, and its quotes are checked all the same.
-- Bad: overlaps, missing sessions and incomplete attribution can bias the observed sample. Show the coverage with the result.
+- Bad: only the transcripts of Claude Code are read. The report says when a session was left out.
 - Bad: a cause can be wrong with true quotes. A correction of the rules ships with a replayed scenario (ADR-0076) when one can show it.
 
-**Review date: 2027-03-31.** Remove the script if no improvement it named was merged by then. Retire the experiment entry point if no measured improvement used it.
+**Review date: 2027-03-31.** Remove the script if no improvement it named was merged by then.

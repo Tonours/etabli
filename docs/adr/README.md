@@ -79,3 +79,4 @@ Decisions live in this directory. Run `/adr` to record one.
 - [0075](0075-stop-reviews-after-two-rounds.md) — Stop reviews after two rounds [accepted]
 - [0076](0076-replay-agent-failures-on-the-real-configuration.md) — Replay agent failures on the real configuration [accepted]
 - [0077](0077-study-the-traces-of-the-factory-and-change-nothing.md) — Study the traces of the factory, and change nothing [accepted]
+- [0078](0078-test-a-factory-proposal-on-a-synthetic-task-and-a-control.md) — Test a factory proposal on a synthetic task and a control [accepted]

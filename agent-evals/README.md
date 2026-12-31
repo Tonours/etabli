@@ -41,6 +41,18 @@ A sentence can say the opposite with the same words, so a judge looks for facts:
 
 ## Factory experiments
 
+A study reads the parts of Claude Code, Codex and Pi sessions that Fleet can
+attribute to the order. The digest shows omissions. A missing session or two
+agents working in the same directory can leave only the recorded facts.
+Follow-up studies receive earlier decisions in scope. Use the quotes to
+check what happened, then test the proposed cause separately.
+
+The [experiment](../docs/adr/0078-test-a-factory-proposal-on-a-synthetic-task-and-a-control.md)
+separates the task, repeated attempts and outcome checks as described in
+[Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).
+When the same failure has a mechanical remedy, prefer a focused check or tool
+as in [Harness engineering](https://openai.com/index/harness-engineering/).
+
 A factory improvement can be tested without exporting a real request. Run these commands on the owner terminal in an Etabli checkout. The installed Fleet must support `--experiment` and `--record-file`. Both repositories can otherwise be updated independently. An older study without a metric needs a new study.
 
 ```sh
@@ -62,9 +74,9 @@ cat > "$dir/experiment.json" <<JSON
 {
   "schema_version": 1,
   "baseline": "$base",
-  "trials": 3,
+  "trials": 5,
   "maxTrialCents": 100,
-  "budgetCents": 1200,
+  "budgetCents": 2000,
   "timeoutSeconds": 120,
   "variants": [
     {"id":"base","model":"claude-sonnet-5-5","effort":"medium","prompt":"standard","rules":"$base"},
@@ -78,7 +90,7 @@ Choose installed model ids and supported efforts. Prompt choices are `standard`,
 
 ### Run and inspect
 
-**The next command starts paid trials.** The example requests 12 calls with a combined limit of 12 USD. Linux needs Bubblewrap, the system Claude CLI, Node, Git, tar, rtk and an existing Claude login. The sandbox mounts a disposable home with a read-only login for the client and the selected rules. It has network access for the provider. Run only trusted rules. The production client receives a per-call budget. Actual charges are determined by the provider. Missing or excessive spend stops the remaining calls. An explicit `--claude /absolute/path/to/fixture` selects an offline client with no network or login and can never produce a recommendation.
+**The next command starts paid trials.** The example requests 20 calls with a combined limit of 20 USD. Linux needs Bubblewrap, the system Claude CLI, Node, Git, tar, rtk and an existing Claude login. The sandbox mounts a disposable home with a read-only login for the client and the selected rules. It has network access for the provider. Run only trusted rules. The production client receives a per-call budget. Actual charges are determined by the provider. Missing or excessive spend stops the remaining calls. An explicit `--claude /absolute/path/to/fixture` selects an offline client with no network or login and can never produce a recommendation.
 
 ```sh
 node agent-evals/factory.mjs --config "$dir/experiment.json" < "$dir/case.json" > "$dir/record.json"
@@ -88,6 +100,11 @@ node -e 'console.log(require(process.argv[1]).change.report.summary)' "$dir/reco
 The runner removes each workspace after checking the result. It retains no transcripts. Keep the report for the individual paired results. `costMicros` is in millionths of a US dollar. `fresh` counts input and new cache tokens. Scores include the controls in cost and time. A missing measurement stays unknown. A failed launch, unfinished attempt or failed judge differs from a completed task that failed its check.
 
 A suggestion requires at least three repetitions, two recovered failures, no loss, successful controls and complete measurements for every arm. Each reported execution model must match its requested id. The cost task also requires a reduction in fresh tokens. More recovered failures win, then lower spend, then input order. An already passing baseline leaves the comparison inconclusive. These thresholds select a candidate for investigation. The same small cases repeat, so they cannot measure generalization or predict a production effect.
+
+For a change to the instructions, follow [ADR-0076](../docs/adr/0076-replay-agent-failures-on-the-real-configuration.md)
+and use at least five trials per variant. A shorter comparison can help decide
+what to investigate. The experiment runs Claude Code. A study of a Pi or
+Codex session gives no evidence that the change works with those clients.
 
 After inspecting the report, import it from the owner terminal.
 
