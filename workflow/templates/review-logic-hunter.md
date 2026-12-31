@@ -42,7 +42,7 @@ not inspected means incomplete coverage and BLOCK, never a silent omission.
 The change under review is the diff between the base and head commits of the
 brief: `git diff <base>...<head>`, or the command written above the patch.
 Commits that reached the branch by merging its base are not part of it. Edits
-made in a merge commit, to resolve a conflict or not, show in this diff and are.
+made in a merge commit, to resolve a conflict or not, are part of it and show there.
 
 - Before writing that the change adds, removes or alters something outside the
   authorised scope, run that diff for the path, from the top of the repository

@@ -424,6 +424,17 @@ test("the reviewer is told which files the patch leaves out, and reads them when
 	assert.deepEqual(place.report().not_reviewed, []);
 });
 
+test("a report that answers earlier scope objections is read like any other", (t) => {
+	const findings = "severity: high\nfile: folder-b/limits.ts\nissue: Outside the scope.";
+	for (const [found, answer, verdict, wanted] of [["No findings.", "- resolved: `git diff a...b -- folder-b` is empty", "GO", []], [findings, "- stands:\n-export const limit = 50;\n+export const limit = 90;", "BLOCK", ["high"]]]) {
+		const text = answered(found, "None.", `Verdict: ${verdict}`).replace("Extra-lens:", `### Earlier scope objections\n\n${answer}\n\nExtra-lens:`);
+		const place = reportSetup(t, "pi", { stdout: output.pi(text) });
+		place.run(...place.args());
+		const { status, verdict: given, findings: read, open_questions } = place.report();
+		assert.deepEqual([status, given, read.map(({ severity }) => severity), open_questions], ["complete", verdict, wanted, []]);
+	}
+});
+
 test("the patch holds the commits of the branch and the edits of its merges, never the commits of its base", (t) => {
 	const place = reportSetup(t, "codex", { stdout: lines(say(answered("No findings.")), { type: "turn.completed" }) });
 	const git = (...args) => spawnSync("git", ["-c", "user.email=t@local", "-c", "user.name=Test", ...args], { cwd: place.cwd, encoding: "utf8" }).stdout.trim();

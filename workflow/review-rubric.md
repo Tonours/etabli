@@ -32,7 +32,7 @@ Standards lens, lead filter):
   non-goals, invariants, done criteria, changed-file alignment, complexity drift
 - the change is the diff between the base and head commits given to the reviewer
   (`git diff <base>...<head>`). Commits that came by merging the base are not
-  part of it. Edits made in a merge commit are
+  part of it. Edits made in a merge commit are part of it
 - a finding that the change adds, removes or alters something outside the
   authorised scope names a path and a hunk of that diff, run for that path
   first. Empty diff: no finding. A real one keeps its severity
