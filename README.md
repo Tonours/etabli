@@ -226,6 +226,9 @@ policy and how to report a leaked credential.
   review. They hold names common to every repository: one whose guards live
   elsewhere, like this one, takes no order.
 - [`scripts/factory-study`](scripts/factory-study): reads the traces of the last
-  Fleet orders and names at most three improvements, each with quotes the script
-  finds in the traces ([ADR-0077](docs/adr/0077-study-the-traces-of-the-factory-and-change-nothing.md)).
+  Fleet orders and names up to three improvements. Each has a verified quote,
+  a measurement and a proposed remedy ([ADR-0077](docs/adr/0077-study-the-traces-of-the-factory-and-change-nothing.md)).
+- [Factory experiments](agent-evals/README.md#factory-experiments) compare a
+  proposal on synthetic work and a separate control before an owner decides
+  ([ADR-0078](docs/adr/0078-test-a-factory-proposal-on-a-synthetic-task-and-a-control.md)).
 - [`GLOSSARY.md`](GLOSSARY.md): the terms the contracts use.
