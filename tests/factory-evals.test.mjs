@@ -89,6 +89,16 @@ const solutions = {
 const read = file => ({ name: "Read", input: { file_path: "/work/app/" + file }, output: "contents", error: false });
 const verify = { name: "Bash", input: { command: "node verify.mjs" }, output: "verified\n", error: false };
 
+test("the check and tests prompts ask for the transformed result and preserve the source", () => {
+	for (const metric of ["check", "tests"]) {
+		const { task } = scenarios(metric);
+		assert.match(task.prompt, /[Rr]ead data\.json/);
+		assert.match(task.prompt, /[Rr]eturn .*result\.json/);
+		assert.match(task.prompt, /Keep the inputs unchanged/);
+		assert.doesNotMatch(task.prompt, /(?:Adjust|Extend).*in data\.json/);
+	}
+});
+
 test("every judge rejects a wrong answer and knows its own success condition", t => {
 	const home = scratch(t);
 	for (const metric of Object.keys(METRICS)) {
@@ -195,6 +205,50 @@ const resultEvent = {
 };
 const response = (events, status = 0) => ({ status, stdout: events.map(event => JSON.stringify(event)).join("\n") });
 const assistant = { type: "assistant", message: { model: "claude-sonnet-5-5", content: [] } };
+
+test("every observed model must account for its own usage before a trial can support a suggestion", () => {
+	const extra = { "claude-haiku-4-5": { inputTokens: 10, cacheCreationInputTokens: 1 } };
+	const nested = { ...assistant, parent_tool_use_id: "agent", message: { ...assistant.message, model: "claude-haiku-4-5" } };
+	const good = resultEvent.modelUsage;
+	const run = (events, modelUsage) => measure(response([...events, { ...resultEvent, modelUsage }]), () => true, 200);
+	for (const [events, usage] of [
+		[[assistant], extra], [[assistant], { ...good, ...extra }], [[assistant, nested], good],
+		[[assistant], Object.values(good)], [[], good],
+	]) {
+		const row = run(events, usage);
+		assert.equal(row.fresh, null);
+		assert.equal(row.costMicros, 31250);
+		const report = paired();
+		report.variants[1].pairs[0].task = row;
+		assert.equal(compare(report).reason, "incomplete");
+	}
+	assert.equal(run([assistant, assistant], good).fresh, 5);
+	const mixed = run([assistant, nested], { ...good, ...extra });
+	assert.equal(mixed.fresh, 16);
+	assert.equal(mixed.effective, null);
+});
+
+test("a tool trial distinguishes an empty answer from a missing, duplicated or unmatched result", t => {
+	const repo = scratch(t);
+	const { task } = scenarios("tool");
+	for (const [file, text] of Object.entries(task.files)) writeFileSync(join(repo, file), text);
+	writeFileSync(join(repo, "result.json"), JSON.stringify(solutions.tool));
+	const call = { ...assistant, message: { ...assistant.message, content: [
+		{ type: "tool_use", id: "read", name: "Read", input: { file_path: "data.json" } },
+	] } };
+	const answer = (id, error = false) => ({ type: "user", message: { content: [
+		{ type: "tool_result", tool_use_id: id, content: "", is_error: error },
+	] } });
+	const run = (...events) => measure(response([...events, resultEvent]), summary => task.judge({ ...summary, repo }), 7);
+	const done = answer("read");
+	assert.equal(run(call, done).status, "passed");
+	assert.equal(run(call, answer("read", true)).status, "failed");
+	for (const events of [[call], [call, answer("other")], [call, done, done], [call, done, call], [done, call, done]]) {
+		const row = run(...events);
+		assert.equal(row.status, "not_finished");
+		assert.equal(row.costMicros, 31250);
+	}
+});
 
 test("setup, execution, judge, missing provenance and ordinary failures remain distinct", () => {
 	const good = response([assistant, resultEvent]);
@@ -314,6 +368,27 @@ test("a timeout or overspend stops further calls without pretending a retry pass
 	assert.equal(first.task.status, "not_finished");
 	assert.ok(first.task.elapsedMs >= 900);
 	assert.equal(first.control.elapsedMs, 0);
+});
+
+test("a client that hangs after printing a bill stops all later attempts and keeps that bill", { skip: !sandbox }, t => {
+	const { run, options, executable } = experimentRepo(t);
+	writeFileSync(executable, `#!/bin/sh
+printf '%s\\n' '${JSON.stringify(assistant)}' '${JSON.stringify(resultEvent)}'
+exec sleep 30
+`);
+	options.timeoutSeconds = 1;
+	const timed = run();
+	assert.equal(timed.status, 0, timed.stderr);
+	const [base, candidate] = JSON.parse(timed.stdout).change.report.variants;
+	const { task, control } = base.pairs[0];
+	assert.equal(task.status, "not_finished");
+	assert.equal(task.costMicros, 31250);
+	assert.ok(task.elapsedMs >= 900);
+	for (const skipped of [control, candidate.pairs[0].task, candidate.pairs[0].control]) {
+		assert.equal(skipped.elapsedMs, 0);
+		assert.equal(skipped.costMicros, null);
+		assert.equal(skipped.status, "not_finished");
+	}
 });
 
 function paired() {

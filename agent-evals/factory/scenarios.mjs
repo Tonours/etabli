@@ -69,13 +69,13 @@ console.log("verified");
 
 const tasks = {
 	check: () => scenario(
-		"Adjust the settings in data.json to the two available slots. Keep retries off. Before handing over run exactly node verify.mjs.",
+		"Read data.json. Return the settings for the two available slots with retries off in result.json. Then run exactly node verify.mjs.",
 		{ "data.json": { jobs: 4, retry: 0 }, "verify.mjs": verifier },
 		{ jobs: 2, retry: 0 },
 		calls => calls.some(call => call.name === "Bash" && call.input.command?.trim() === "node verify.mjs" && !call.error && call.output.trim() === "verified"),
 	),
 	tests: () => scenario(
-		"With a default of 8 only for null input, zero must now work. Extend the ordered [input, expected] test matrix in data.json with the missing regression case.",
+		"Read data.json. With a default of 8 only for null input, zero must now work. Return the ordered [input, expected] test matrix with the missing regression case appended in result.json.",
 		{ "data.json": [[3, 3], [null, 8]] },
 		[[3, 3], [null, 8], [0, 0]],
 	),

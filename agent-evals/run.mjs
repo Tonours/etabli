@@ -100,17 +100,20 @@ function textOf(content) {
 export function summarize(events) {
 	const calls = [];
 	const byId = new Map();
+	let matched = true;
 	for (const event of events) {
 		const content = event.message?.content;
 		if (!Array.isArray(content)) continue;
 		for (const block of content) {
 			if (block.type === "tool_use") {
-				const call = { name: block.name, input: block.input ?? {}, sub: Boolean(event.parent_tool_use_id), output: "", error: false };
+				const call = { name: block.name, input: block.input ?? {}, sub: Boolean(event.parent_tool_use_id), output: "", error: false, completed: false };
 				calls.push(call);
-				byId.set(block.id, call);
+				if (typeof block.id !== "string" || !block.id || byId.has(block.id)) matched = false;
+				else byId.set(block.id, call);
 			} else if (block.type === "tool_result") {
 				const call = byId.get(block.tool_use_id);
-				if (call) Object.assign(call, { output: textOf(block.content), error: Boolean(block.is_error) });
+				if (!call || call.completed) matched = false;
+				else Object.assign(call, { output: textOf(block.content), error: Boolean(block.is_error), completed: true });
 			}
 		}
 	}
@@ -122,6 +125,7 @@ export function summarize(events) {
 	const total = (key) => usage.reduce((all, model) => all + (model[key] ?? 0), 0);
 	return {
 		calls,
+		toolsComplete: matched && calls.every(call => call.completed),
 		began: events[0]?.at,
 		replies: replies.map(({ at, result: text }) => ({ at, text: text ?? "" })),
 		answer: replies.map((reply) => reply.result ?? "").join("\n\n"),

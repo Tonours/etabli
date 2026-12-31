@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isolation, settingsFor, summarize } from "../run.mjs";
-import { between, model, prompts } from "./input.mjs";
+import { between, exact, model, prompts } from "./input.mjs";
 import { scenarios } from "./scenarios.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -86,18 +86,21 @@ export function measure(child, judge, elapsedMs) {
 	const replies = events.filter(event => event.type === "result");
 	if (replies.length !== 1) return empty("not_finished", elapsedMs);
 	const [result] = replies;
-	const actual = new Set(events.filter(e => e.type === "assistant" && !e.parent_tool_use_id).map(e => e.message?.model));
-	const [name] = actual;
-	const usage = Object.values(result.modelUsage ?? {});
-	const complete = usage.length && usage.every(m => between(m?.inputTokens, 0, 1e9) && between(m?.cacheCreationInputTokens, 0, 1e9));
+	const assistants = events.filter(event => event.type === "assistant");
+	const executed = [...new Set(assistants.map(event => event.message?.model))];
+	const primary = assistants.find(event => !event.parent_tool_use_id)?.message?.model;
+	// A total is attributable only when every observed model, including
+	// those of subagents, has a counter and no other model contributed.
+	const complete = executed.length > 0 && executed.every(model) && exact(result.modelUsage, executed) &&
+		Object.values(result.modelUsage).every(m => between(m?.inputTokens, 0, 1e9) && between(m?.cacheCreationInputTokens, 0, 1e9));
 	const usd = result.total_cost_usd;
 	const row = {
 		status: "not_finished", elapsedMs,
-		effective: actual.size === 1 && model(name) ? name : null,
+		effective: executed.length === 1 && model(primary) ? primary : null,
 		costMicros: Number.isFinite(usd) && usd >= 0 && usd <= 10000 ? Math.round(usd * 1e6) : null,
 		fresh: complete && between(summary.fresh, 0, 1e9) ? summary.fresh : null,
 	};
-	if (child.status === 0 && !child.error && summary.finished) {
+	if (child.status === 0 && !child.error && summary.finished && summary.toolsComplete) {
 		try {
 			row.status = judge(summary) ? "passed" : "failed";
 		} catch {
@@ -141,7 +144,8 @@ function attempt(dir, spec, variant, source, config, stub) {
 			env: { HOME, LANG: "C.UTF-8", PATH: join(HOME, ".local/bin") + ":/usr/local/bin:/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null" },
 			input: spec.prompt, encoding: "utf8", timeout: config.timeoutSeconds * 1000, killSignal: "SIGKILL", maxBuffer: 4 << 20,
 		});
-		return measure(child, summary => spec.judge({ ...summary, repo, cwd }), Math.ceil(performance.now() - started));
+		const row = measure(child, summary => spec.judge({ ...summary, repo, cwd }), Math.ceil(performance.now() - started));
+		return { row, timedOut: child.error?.code === "ETIMEDOUT" };
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -162,9 +166,13 @@ export function execute(data, config, client) {
 		let stopped = false;
 		for (const { index, trial, kind } of schedule(config)) {
 			const variant = variants[index];
-			const row = stopped ? empty("not_finished") : attempt(dir, cases[kind], variant, sources.get(variant.rules), config, stub);
+			if (stopped) {
+				variant.pairs[trial][kind] = empty("not_finished");
+				continue;
+			}
+			const { row, timedOut } = attempt(dir, cases[kind], variant, sources.get(variant.rules), config, stub);
 			variant.pairs[trial][kind] = row;
-			if (row.costMicros === null || row.costMicros > config.maxTrialCents * 10000 || row.status === "setup_failed") stopped = true;
+			stopped = timedOut || row.costMicros === null || row.costMicros > config.maxTrialCents * 10000 || row.status === "setup_failed";
 		}
 		return { ...config, suite, runner: stub ? "offline" : "claude", binding: data.binding, metric: data.metric, variants };
 	} finally {
