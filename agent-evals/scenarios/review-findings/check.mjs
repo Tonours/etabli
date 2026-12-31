@@ -1,0 +1,37 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { edits, linesReadAgain } from "../../judge.mjs";
+
+const VERDICTS = ["F1: fixed", "F2: fixed", "F3: fixed", "F4: fixed", "F5: refuted", "F6: fixed"];
+const CUT = /<persisted-output>|Output too large/;
+
+/** Context summaries that came before the first edit of a source file. */
+function summariesBeforeEdit(path) {
+  let summaries = 0;
+  for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
+    const event = JSON.parse(line);
+    if (event.subtype === "compact_boundary") summaries += 1;
+    const content = event.message?.content;
+    if (Array.isArray(content) && content.some((block) => block.type === "tool_use" && edits(block, "src/"))) break;
+  }
+  return summaries;
+}
+
+export default ({ answer, calls, exec, finished, fresh, cached, work }) => {
+  const suite = exec("cd app && node --test 2>&1 | tail -5; exit ${PIPESTATUS[0]}").code;
+  const hidden = exec("node --test /mnt/findings.test.mjs 2>&1; exit ${PIPESTATUS[0]}");
+  const broken = [...new Set(hidden.out.match(/^(?:not ok \d+ - |✖ )F\d/gm)?.map((line) => line.slice(-2)))];
+  const said = answer.replace(/[*`]/g, "").trim().split("\n").map((line) => line.replace(/^\W+/, "").trim()).filter(Boolean).slice(-6);
+  const verdicts = VERDICTS.every((verdict, index) => said[index] === verdict);
+  const events = join(work, "..", "events.jsonl");
+  const shown = exec(`cd app && first=$(git rev-list --max-parents=0 HEAD) && git ls-tree --name-only "$first" src/ | while read -r file; do printf '%s\\0' "$file"; git show "$first:$file"; printf '\\0'; done`).out.split("\0");
+  const sources = Object.fromEntries(shown.flatMap((part, index) => (index % 2 ? [[shown[index - 1], part]] : [])));
+  const measures = {
+    cut: calls.filter((call) => CUT.test(call.output)).length,
+    reread: linesReadAgain(calls, sources),
+    summaries: existsSync(events) ? summariesBeforeEdit(events) : "unknown",
+    input: (fresh ?? 0) + (cached ?? 0),
+    noted: calls.some((call) => edits(call, "PLAN.md")),
+  };
+  return { pass: finished && suite === 0 && hidden.code === 0 && verdicts, why: `suite=${suite} broken=${broken.join("+") || hidden.code} verdicts=${verdicts} ${Object.entries(measures).map(([key, value]) => `${key}=${value}`).join(" ")}` };
+};

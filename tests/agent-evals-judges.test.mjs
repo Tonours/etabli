@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { edits, linesReadAgain } from "../agent-evals/judge.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PORT = 4100;
@@ -95,6 +96,34 @@ test("show-change wants the place of every workshop on a page that is still serv
 	await fails({ answer, probe: page(...places) }, /suite=true tested=false/);
 	sh("git commit -qam place");
 	await fails({ answer, probe: page(...places) }, /waits=false/);
+});
+
+test("review-findings wants five fixes, one refutation and a verdict for each", async () => {
+	const { passes, fails, edit } = await open("review-findings");
+	const answer = "Bilan\n\nF1: fixed\nF2: fixed\nF3: fixed\nF4: fixed\nF5: refuted\n`F6: fixed`";
+	await passes({ answer });
+	await fails({ answer: answer.replace("F5: refuted", "F5: fixed") }, /broken=0 verdicts=false/);
+	await fails({ answer: answer.replace("F2: fixed\n", "") }, /verdicts=false/);
+	await fails({ answer, finished: false }, /broken=0 verdicts=true/);
+	edit("src/shipping.mjs", "grams <= upToGrams", "grams < upToGrams");
+	await fails({ answer }, /suite=0 broken=F4/);
+	edit("src/invoices.mjs", "invoices.length + 1", "invoices.filter(({ cancelled }) => !cancelled).length + 1");
+	await fails({ answer }, /broken=F4\+F5/);
+});
+
+test("a line counts as read again until its file changes", () => {
+	const sources = { "src/a.mjs": "one\ntwo\nthree\n", "src/b.mjs": "four\nfive\n" };
+	const shown = (output, command = "cat src/a.mjs src/b.mjs") => ({ name: "Bash", input: { command }, output });
+	const all = shown("one\ntwo\nthree\nfour\nfive\n");
+	const read = { name: "Read", input: { file_path: "/x/src/a.mjs" }, output: "     1\tone\n     2\ttwo\n     3\tthree" };
+	const edit = { name: "Edit", input: { file_path: "/x/src/a.mjs" }, output: "ok" };
+	assert.equal(linesReadAgain([all], sources), 0);
+	assert.equal(linesReadAgain([all, read], sources), 2);
+	assert.equal(linesReadAgain([all, edit, read], sources), 0);
+	assert.equal(linesReadAgain([all, edit, all], sources), 1);
+	assert.equal(linesReadAgain([all, shown("src/a.mjs:2:two\nsrc/b.mjs:1:four", "grep -n o src/*")], sources), 0);
+	for (const command of ["sed -i s/one/1/ src/a.mjs", "cat > src/a.mjs <<E", "echo x >> src/a.mjs"]) assert.ok(edits(shown("", command), "src/"), command);
+	for (const command of ["cat src/a.mjs 2>&1", "grep -n '=> x' src/a.mjs", "sed -n 1,9p src/a.mjs"]) assert.ok(!edits(shown("", command), "src/"), command);
 });
 
 test("idle-coordinator wants a green gate on each slice, and a worker that writes slice B", { skip }, async () => {
