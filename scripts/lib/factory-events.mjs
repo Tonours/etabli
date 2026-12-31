@@ -1,5 +1,7 @@
 /** Normalize only public messages, tool inputs and results. Model thinking,
  * system prompts, metadata and local filenames stay out of the digest. */
+import { claudeCacheWrites } from "./verified-usage.mjs";
+
 const textOf = (content) =>
 	typeof content === "string"
 		? content
@@ -17,7 +19,14 @@ function usage(harness, data) {
 	const input = pi ? data.input : data.input_tokens;
 	const output = pi ? data.output : data.output_tokens;
 	const cached = (pi ? data.cacheRead : harness === "codex" ? data.cached_input_tokens : data.cache_read_input_tokens) ?? 0;
-	const writes = (pi ? data.cacheWrite : data.cache_creation_input_tokens) ?? 0;
+	let writes = pi ? data.cacheWrite ?? 0 : 0;
+	if (harness === "claude" && (data.cache_creation != null || data.cache_creation_input_tokens !== undefined)) {
+		try {
+			writes = claudeCacheWrites(data);
+		} catch {
+			return null;
+		}
+	}
 	if (![input, output, cached, writes].every(count)) return null;
 	const fresh = harness === "codex" ? input - cached : input + writes;
 	return count(fresh) ? { fresh, cached, output } : null;

@@ -135,7 +135,7 @@ function collect(pane, budget) {
 		if (!belongs(events, pane, agent)) return [];
 		const trace = scopedTimeline(events, pane);
 		if (!trace.steps.length) continue;
-		const root = agent ? basename(dirname(dirname(file))) : basename(file, ".jsonl");
+		const root = agent ? dirname(dirname(file)) + ".jsonl" : file;
 		const item = { ...trace, root, agent, harness: pane.harness, requestedModel: pane.requestedModel };
 		if (agent) children.push(item);
 		else roots.push(item);
@@ -173,7 +173,9 @@ export function prepareTraces(orders) {
 	const sessions = new Map(orders.map(windowsOf));
 	const all = [...sessions.values()].flat();
 	return (order) => {
-		const read = [];
+		const candidates = [];
+		const seen = new Set();
+		const ambiguous = new Set();
 		const panes = sessions.get(order.id);
 		const count = (order.windows ?? order.sessions).length;
 		let missing = (order.omittedSessions ?? 0) + Math.max(0, count - MAX_SESSIONS);
@@ -195,7 +197,24 @@ export function prepareTraces(orders) {
 				missing += absent;
 				unread.add(pane.harness);
 			}
-			for (const trace of found) read.push({ ...trace, name: trace.harness + " " + (read.length + 1) });
+			for (const trace of found) {
+				candidates.push(trace);
+				if (trace.agent) continue;
+				if (seen.has(trace.root)) ambiguous.add(trace.root);
+				seen.add(trace.root);
+			}
+		}
+		// Even disjoint windows can select one transcript. Omit both claims and their children.
+		const read = [];
+		for (const trace of candidates) {
+			if (ambiguous.has(trace.root)) {
+				if (!trace.agent) {
+					missing++;
+					unread.add(trace.harness);
+				}
+				continue;
+			}
+			read.push({ ...trace, name: trace.harness + " " + (read.length + 1) });
 		}
 		read.sort((a, b) => a.steps[0].at - b.steps[0].at);
 		return { read, missing, unread: [...unread], count: count + (order.omittedSessions ?? 0) };

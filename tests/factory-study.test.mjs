@@ -145,6 +145,17 @@ test("an improvement is kept with what proves it, and the traces are gone afterw
 	assert.deepEqual(readdirSync(join(place.dir, "tmp")), []);
 });
 
+test("the same slug may be proposed once per target", (t) => {
+	const other = improvement({ target: "web" });
+	const place = setup(t, answer(improvement(), other, improvement()));
+	place.input.targets.push({ name: "web", about: "the web project" });
+	assert.equal(place.run().status, 0);
+	const { improvements, refused } = place.report();
+	assert.deepEqual(improvements, [improvement(), other]);
+	assert.equal(refused.length, 1);
+	assert.match(refused[0].why, /twice/);
+});
+
 test("what the traces do not say, or an agent could not use, is refused", (t) => {
 	const wrong = [
 		improvement({ slug: "invented", evidence: [{ order: "o1", quote: "a sentence nobody ever wrote" }] }),
@@ -380,6 +391,26 @@ test("ambiguous roots, a shared pane and a mismatched subagent disclose no conve
 	assert.ok(!digestOf(place).includes("someone else's order"));
 });
 
+test("windows alone describe an order and take precedence over legacy sessions", (t) => {
+	const place = setup(t, answer());
+	const { sessions } = place.order;
+	sessions[0].cwd = "/work";
+	place.order.windows = [window(place, "claude", [
+		{ type: "user", timestamp: later(1), cwd: "/work", message: { content: "dedicated window" } },
+	])];
+	delete place.order.sessions;
+	assert.match(digestOf(place), /dedicated window/);
+	place.order.windows = [];
+	assert.match(digestOf(place), /sessions 0/);
+	delete place.order.windows;
+	assert.equal(place.run().status, 2);
+	place.order.sessions = sessions;
+	for (const invalid of [null, {}, [{}]]) {
+		place.order.windows = invalid;
+		assert.equal(place.run().status, 2);
+	}
+});
+
 test("missing, oversized, foreign, malformed or linked traces cannot supply evidence", (t) => {
 	const place = setup(t, answer());
 	place.order.sessions[0].cwd = "/work";
@@ -432,6 +463,27 @@ test("missing and partial usage cannot look like a measured zero in a study", (t
 	assert.match(digestOf(place), /tokens: 0 fresh, 0 from cache, 0 written/);
 });
 
+test("Claude split cache writes count once and must agree with the aggregate", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const cache_creation = { ephemeral_5m_input_tokens: 2, ephemeral_1h_input_tokens: 3 };
+	const sample = (fields) => {
+		const usage = { input_tokens: 10, output_tokens: 5, cache_creation, ...fields };
+		place.order.windows = [window(place, "claude", [
+			{ type: "assistant", cwd: "/work", timestamp: later(4), message: { content: "Done", usage } },
+		])];
+		return digestOf(place);
+	};
+	for (const fields of [{}, { cache_creation_input_tokens: 5 }, { cache_creation_input_tokens: 5, cache_creation: undefined }]) {
+		assert.match(sample(fields), /tokens: 15 fresh, 0 from cache, 5 written/);
+	}
+	for (const fields of [
+		{ cache_creation_input_tokens: 4 },
+		{ cache_creation: { ephemeral_5m_input_tokens: 2 } },
+		{ cache_creation: { ...cache_creation, ephemeral_1h_input_tokens: -1 } },
+	]) assert.match(sample(fields), /token usage unknown/);
+});
+
 test("a study reads only public text and excludes notes from a Codex session", (t) => {
 	const place = setup(t, answer());
 	place.order.sessions[0].cwd = "/work";
@@ -458,6 +510,22 @@ test("a study reads only public text and excludes notes from a Codex session", (
 	const digest = digestOf(place);
 	assert.match(digest, /Visible conclusion/);
 	assert.doesNotMatch(digest, /non-public/);
+});
+
+test("one transcript spanning two disjoint windows cannot stand for two sessions", (t) => {
+	const place = setup(t, answer());
+	const [session] = place.order.sessions;
+	place.order.sessions = [{ ...session, from: AT, to: later(150) }, { ...session, from: later(190), to: later(480) }];
+	const digest = digestOf(place);
+	assert.match(digest, /sessions 0, subagents 0/);
+	assert.match(digest, /full coverage: false/);
+	assert.doesNotMatch(digest, /Map the area|Fix it\. Ask/);
+
+	const root = join(place.dir, ".claude/projects", session.cwd.replace(/[^A-Za-z0-9]/g, "-"));
+	writeFileSync(join(root, "handover.jsonl"), lines({ type: "user", timestamp: later(460), message: { content: "another session" } }));
+	place.order.sessions[0].to = later(420);
+	place.order.sessions[1].from = later(440);
+	assert.match(digestOf(place), /sessions 2, subagents 1/);
 });
 
 test("legacy repeated sessions of one order can share a window but not another order's traces", (t) => {

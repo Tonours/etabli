@@ -215,7 +215,7 @@ function read(answer, { targets }, digests) {
 			(!REMEDIES.includes(one.remedy) && "it needs a known remedy") ||
 			(!evidence.length && "none of its quotes is in the traces") ||
 			(kept.length === MAX_PROBLEMS && "there are three already") ||
-			(kept.some(({ slug }) => slug === fields.slug) && "it is there twice");
+			(kept.some(({ slug, target }) => slug === fields.slug && target === one.target) && "it is there twice");
 		if (why) refused.push({ title: fields.title || "untitled", why });
 		else kept.push({ ...fields, target: one.target, evidence, metric: one.metric, remedy: one.remedy });
 	}
@@ -251,7 +251,7 @@ function readInput() {
 	try {
 		const input = JSON.parse(readFileSync(options.orders, "utf8"));
 		if (![input.orders, input.targets].every((list) => Array.isArray(list) && list.length)) throw new Error("it needs orders and targets");
-		if (!input.orders.every(({ id, facts, sessions }) => /^[a-z0-9]+$/.test(id) && Array.isArray(facts) && Array.isArray(sessions))) throw new Error("an order needs an id, facts and sessions");
+		if (!input.orders.every(({ id, facts }) => typeof id === "string" && /^[a-z0-9]+$/.test(id) && Array.isArray(facts))) throw new Error("an order needs an id and facts");
 		if (new Set(input.orders.map(({id}) => id)).size !== input.orders.length) throw new Error("duplicate order");
 		for (const {windows, sessions, omittedSessions = 0} of input.orders) {
 			const list = windows === undefined ? sessions : windows;

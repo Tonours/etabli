@@ -12,6 +12,15 @@ function count(value) {
   return value;
 }
 
+export function claudeCacheWrites(usage) {
+  const detail = usage.cache_creation;
+  if (detail == null) return count(usage.cache_creation_input_tokens);
+  fields(detail, ["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"]);
+  const writes = count(count(detail.ephemeral_5m_input_tokens) + count(detail.ephemeral_1h_input_tokens));
+  if (usage.cache_creation_input_tokens !== undefined) requireValid(count(usage.cache_creation_input_tokens) === writes);
+  return writes;
+}
+
 function counters(source, usage) {
   const keys = {
     codex: ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens"],
@@ -36,16 +45,7 @@ function counters(source, usage) {
       if (writes !== null) requireValid(writes <= input - cached);
     } else {
       cached = count(usage.cache_read_input_tokens);
-      const detail = usage.cache_creation;
-      if (detail == null) {
-        writes = count(usage.cache_creation_input_tokens);
-      } else {
-        fields(detail, ["ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens"]);
-        writes = count(detail.ephemeral_5m_input_tokens) + count(detail.ephemeral_1h_input_tokens);
-        if (usage.cache_creation_input_tokens !== undefined) {
-          requireValid(count(usage.cache_creation_input_tokens) === writes);
-        }
-      }
+      writes = claudeCacheWrites(usage);
       input += cached + writes;
     }
   }
