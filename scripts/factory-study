@@ -7,11 +7,13 @@
  * usable answer, and --out says why.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { counts } from "./lib/factory-events.mjs";
+import { prepareTraces } from "./lib/factory-traces.mjs";
 import { METRICS, REMEDIES } from "./lib/factory-metrics.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -51,54 +53,6 @@ function redact(text) {
 const flat = (text) => text.replace(/\s+/g, " ").trim();
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most)}…` : text);
 const clock = (at) => new Date(at).toISOString().slice(11, 19);
-const textOf = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));
-
-function readLines(file) {
-	return readFileSync(file, "utf8")
-		.split("\n")
-		.flatMap((line) => {
-			try {
-				return line ? [JSON.parse(line)] : [];
-			} catch {
-				return [];
-			}
-		});
-}
-
-/** The transcripts Claude Code keeps for the folder of a thread, its subagents' too. */
-function claudeFiles(cwd) {
-	const folder = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
-	if (!existsSync(folder)) return [];
-	return readdirSync(folder, { recursive: true })
-		.filter((name) => name.endsWith(".jsonl"))
-		.map((name) => join(folder, name));
-}
-
-/** The calls and messages of one transcript, in order, from the lines `within` takes. */
-function readClaude(file, within) {
-	const steps = [];
-	const calls = new Map();
-	const spent = new Map();
-	for (const { type, message, timestamp, requestId, isMeta } of readLines(file)) {
-		const at = Date.parse(timestamp ?? "");
-		if (!["user", "assistant"].includes(type) || Number.isNaN(at) || !within(at)) continue;
-		if (message?.usage) spent.set(requestId ?? timestamp, message.usage);
-		const blocks = typeof message?.content === "string" ? [{ type: "text", text: message.content }] : (message?.content ?? []);
-		for (const block of blocks) {
-			if (block.type === "tool_use") {
-				const call = { at, kind: "call", name: block.name, input: flat(JSON.stringify(block.input ?? {})), file: block.input?.file_path };
-				calls.set(block.id, call);
-				steps.push(call);
-			} else if (block.type === "tool_result") {
-				const call = calls.get(block.tool_use_id);
-				if (call) Object.assign(call, { ms: at - call.at, error: Boolean(block.is_error), output: textOf(block.content) });
-			} else if (block.type === "text" && block.text.trim() && !isMeta) {
-				steps.push({ at, kind: type === "user" ? "told" : "said", text: block.text });
-			}
-		}
-	}
-	return { steps, usage: [...spent.values()] };
-}
 
 /** Entries that came back at least `least` times, the most frequent first. */
 function often(names, least) {
@@ -107,20 +61,7 @@ function often(names, least) {
 	return [...seen].filter(([, times]) => times >= least).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, times]) => `- ${times} x ${name}`);
 }
 
-/** What the folder of these sessions holds of their own time. */
-function tracesOf(cwd, sessions) {
-	const within = (at) => sessions.some(({ from, to }) => !(at < Date.parse(from)) && !(at > Date.parse(to)));
-	return claudeFiles(cwd)
-		.map((file) => ({ name: basename(file, ".jsonl").slice(0, 8), agent: file.includes("/subagents/"), ...readClaude(file, within) }))
-		.filter(({ steps }) => steps.length);
-}
-
-function digest(order) {
-	const claude = order.sessions.filter(({ harness }) => harness === "claude");
-	const folders = [...new Set(claude.map(({ cwd }) => cwd))].map((cwd) => tracesOf(cwd, claude.filter((session) => session.cwd === cwd)));
-	const missing = folders.filter((traces) => !traces.length).length;
-	const unread = [...new Set(order.sessions.filter(({ harness }) => harness !== "claude").map(({ harness }) => harness))];
-	const read = folders.flat().sort((a, b) => a.steps[0].at - b.steps[0].at);
+function digest(order, { read, missing, unread, count }) {
 	const calls = read.flatMap(({ steps }) => steps.filter(({ kind }) => kind === "call"));
 	const sum = (key) => read.flatMap(({ usage }) => usage).reduce((all, usage) => all + (usage[key] ?? 0), 0);
 	const failed = calls.filter(({ error }) => error);
@@ -134,11 +75,11 @@ function digest(order) {
 		`## Counts\n\n- sessions ${read.filter(({ agent }) => !agent).length}, subagents ${read.filter(({ agent }) => agent).length}, tool calls ${calls.length}, failed ${failed.length}`,
 		`- tokens: ${sum("input_tokens") + sum("cache_creation_input_tokens")} fresh, ${sum("cache_read_input_tokens")} from cache, ${sum("output_tokens")} written`,
 		...(unread.length ? [`- not read here: the sessions of ${unread.join(", ")}`] : []),
-		...(missing && read.length ? [`- not found: the transcripts of ${missing} of ${folders.length} folders`] : []),
+		...(missing && read.length ? [`- not found: the transcripts of ${missing} of ${count} sessions`] : []),
 		...(read.length ? [] : ["- no transcript was found: only what Fleet recorded is known"]),
 		`## Failed calls, by message\n\n${list(often(failed.map(({ name, output }) => `${name}: ${cut(flat(output ?? ""), 200)}`), 1))}`,
 		`## Same call three times or more\n\n${list(often(calls.map(({ name, input }) => `${name} ${cut(input, 200)}`), 3))}`,
-		`## Same file read three times or more\n\n${list(often(calls.filter(({ name }) => name === "Read").map(({ file }) => String(file)), 3))}`,
+		`## Same file read three times or more\n\n${list(often(calls.map(({file}) => file).filter(Boolean), 3))}`,
 		`## Slowest calls\n\n${list(slow.map(({ at, ms, name, input }) => `- ${Math.round(ms / 1000)} s at ${clock(at)}: ${name} ${cut(input, 200)}`))}`,
 		"## Trace",
 	];
@@ -152,7 +93,8 @@ function digest(order) {
 	});
 	const whole = redact(`${head.join("\n\n")}\n\n${body.join("\n\n")}\n`);
 	const kept = whole.length > MAX_DIGEST ? `${whole.slice(0, MAX_DIGEST)}\n[the rest is left out]\n` : whole;
-	return { text: kept, traces: read.length, complete: read.length > 0 && !missing && !unread.length && kept === whole };
+	const complete = read.length > 0 && !missing && kept === whole && read.every((trace) => trace.complete);
+	return { text: kept, ...counts(read, calls, complete) };
 }
 
 /** What changed in a place since the orders began: a trouble can be mended already. */
@@ -289,6 +231,12 @@ function readInput() {
 		const input = JSON.parse(readFileSync(options.orders, "utf8"));
 		if (![input.orders, input.targets].every((list) => Array.isArray(list) && list.length)) throw new Error("it needs orders and targets");
 		if (!input.orders.every(({ id, facts, sessions }) => /^[a-z0-9]+$/.test(id) && Array.isArray(facts) && Array.isArray(sessions))) throw new Error("an order needs an id, facts and sessions");
+		if (new Set(input.orders.map(({id}) => id)).size !== input.orders.length) throw new Error("duplicate order");
+		for (const {windows, sessions, omittedSessions = 0} of input.orders) {
+			const list = windows === undefined ? sessions : windows;
+			if (!Array.isArray(list) || !list.every((pane) => typeof pane?.harness === "string" && typeof pane.cwd === "string")) throw new Error("invalid sessions");
+			if (!Number.isSafeInteger(omittedSessions) || omittedSessions < 0) throw new Error("invalid omitted session count");
+		}
 		return { ...options, input: { settled: [], ...input } };
 	} catch (error) {
 		return stop(2, `--orders cannot be used: ${error.message}`);
@@ -302,9 +250,13 @@ process.on("exit", () => digestTo || rmSync(folder, { recursive: true, force: tr
 
 const digests = {};
 const coverage = [];
+const traces = prepareTraces(input.orders);
 for (const order of input.orders) {
-	const { text, ...known } = digest(order);
+	const { text, ...known } = digest(order, traces(order));
 	digests[order.id] = text;
+	for (const key of ["requestedModels", "effectiveModels"]) {
+		known[key] = known[key].filter((label) => !label.startsWith("/") && redact(label) === label);
+	}
 	coverage.push({ order: order.id, ...known });
 	writeFileSync(join(folder, `${order.id}.md`), text, { mode: 0o600 });
 }

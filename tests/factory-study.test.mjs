@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, truncateSync, symlinkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -124,7 +124,8 @@ test("an order has the traces of its own time, and a folder without one is said"
 	assert.ok(!cut.includes(QUOTE), "a result that came after the order");
 	place.order.sessions = [session, { harness: "claude", cwd: "/nowhere" }];
 	assert.equal(place.run().status, 0);
-	assert.deepEqual(place.report().coverage, [{ order: "o1", traces: 2, complete: false }]);
+	assert.equal(place.report().coverage[0].traces, 2);
+	assert.equal(place.report().coverage[0].complete, false);
 });
 
 test("an improvement is kept with what proves it, and the traces are gone afterwards", (t) => {
@@ -137,7 +138,7 @@ test("an improvement is kept with what proves it, and the traces are gone afterw
 	assert.equal(existsSync(join(place.dir, "codex")), false);
 	assert.deepEqual(improvements, [improvement()]);
 	assert.deepEqual(refused, []);
-	assert.deepEqual(coverage, [{ order: "o1", traces: 2, complete: true }]);
+	assert.deepEqual(coverage, [{ order: "o1", traces: 2, complete: true, repeatedReads: 2, repeatedCalls: 2, failedCalls: 1, harnesses: ["claude"], requestedModels: [], effectiveModels: [] }]);
 	assert.equal(place.read("seen"), "o1.md\n");
 	assert.match(place.read("asked"), /dismissed: Old idea of <email>/);
 	assert.equal(existsSync(place.read("folder").trim()), false);
@@ -198,7 +199,8 @@ test("a session it cannot read is said, and a bad input asks nobody", (t) => {
 	const place = setup(t);
 	place.order.sessions = [{ harness: "codex", cwd: "/nowhere" }];
 	place.run();
-	assert.deepEqual(place.report().coverage, [{ order: "o1", traces: 0, complete: false }]);
+	assert.equal(place.report().coverage[0].traces, 0);
+	assert.equal(place.report().coverage[0].complete, false);
 	assert.match(place.report().refused[0].why, /none of its quotes/);
 	for (const change of [{ orders: [] }, { targets: [] }, { orders: [{ ...place.order, id: "../x" }] }]) {
 		const other = setup(t);
@@ -257,4 +259,118 @@ test("a quote is bound to the named order and a truncated quote remains verbatim
 	const report = place.report();
 	assert.equal(report.refused.length,1);
 	assert.equal(report.improvements[0].evidence[0].quote, long.slice(0,300));
+});
+
+function window(place, harness, events, options = {}) {
+	const {cwd} = place.order.sessions[0];
+	const home = join(place.dir, `.${harness}`);
+	const root = harness === "codex" ? "sessions/2026/12/29" : harness === "pi" ? "sessions/--work--" : "projects/-work";
+	const path = join(home,root, harness === "codex" ? "rollout-local.jsonl" : "only.jsonl");
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, lines(...events));
+	return {harness, cwd, home, from: AT, to: later(60), files:[path], ...options};
+}
+
+function digestOf(place) {
+	const folder = mkdtempSync(join(place.dir, "digest-"));
+	const run = place.run("--digest",folder);
+	assert.equal(run.status, 0, run.stderr);
+	return readFileSync(join(folder,"o1.md"),"utf8");
+}
+
+test("Claude, Codex and Pi contribute only within their own windows", (t)=>{
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const event = (type,payload,n=1)=>({type,timestamp:later(n),payload});
+	const item = (payload,n)=>event("response_item",payload,n);
+	const command = (id,n)=>[
+		item({type:"function_call",name:"read_file",arguments:'{"path":"src/x.rs"}',call_id:id},n),
+		item({type:"function_call_output",call_id:id,output:"Process exited with code 1\nFixture unavailable"},n+1)
+	];
+	const message = (role,content,n,more={})=>({type:"message",timestamp:later(n),message:{role,content,...more}});
+	place.order.windows=[
+		window(place,"codex",[
+			event("session_meta",{cwd:"/work",source:"cli"},-1),
+			item({type:"message",role:"user",content:[{type:"input_text",text:"outside the session"}]},-1),
+			event("turn_context",{model:"codex-effective"}),
+			...command("first",2),...command("again",4),
+			item({type:"message",role:"assistant",content:[{type:"output_text",text:"Codex reply"}]},7),
+			event("event_msg",{type:"token_count",info:{last_token_usage:{input_tokens:40,cached_input_tokens:10,output_tokens:2}}},8),
+		],{requestedModel:"requested-only"}),
+		window(place,"pi",[
+			{type:"session",cwd:"/work",timestamp:AT},
+			message("user","A Pi prompt",5),
+			message("assistant",[{type:"toolCall",id:"tool",name:"read",arguments:{path:"src/z.rs"}}],6,{model:"pi-effective",usage:{input:12,output:4,cacheRead:2,cacheWrite:1}}),
+			message("toolResult",[{type:"text",text:"Found the error"}],7,{toolCallId:"tool",isError:true}),
+			message("assistant","later work",61),
+		]),
+		window(place,"claude",[
+			{type:"assistant",cwd:"/work",timestamp:later(4),message:{model:"claude-effective",content:"Claude reply"}},
+		]),
+	];
+	place.order.sessions=[];
+	const text=digestOf(place);
+	for (const expected of ["Codex reply","A Pi prompt","Found the error","Claude reply","Fixture unavailable","43 fresh","12 from cache","6 written"]) assert.ok(text.includes(expected),text);
+	for (const omitted of ["outside the session","later work",place.dir,"rollout-local"]) assert.ok(!text.includes(omitted),omitted);
+	assert.equal(place.run().status,0);
+	const [row]=place.report().coverage;
+	assert.equal(row.traces,3);
+	assert.equal(row.complete,true);
+	assert.equal(row.failedCalls,3);
+	assert.equal(row.repeatedReads,1);
+	assert.equal(row.repeatedCalls,1);
+	assert.deepEqual(row.harnesses,["claude","codex","pi"]);
+	assert.deepEqual(row.requestedModels,["requested-only"]);
+	assert.deepEqual(row.effectiveModels,["claude-effective","codex-effective","pi-effective"]);
+});
+
+test("ambiguous roots, a shared pane and a mismatched subagent disclose no conversation", (t)=>{
+	const place=setup(t,answer());
+	const {cwd}=place.order.sessions[0];
+	const root=join(place.dir,".claude/projects",cwd.replace(/[^A-Za-z0-9]/g, "-"));
+	const event={type:"user",timestamp:later(1),cwd,message:{content:"someone else's order"}};
+	writeFileSync(join(root,"second.jsonl"),lines(event));
+	const first=digestOf(place);
+	for(const secret of ["someone else's order","Map the area",QUOTE]) assert.ok(!first.includes(secret));
+	rmSync(join(root,"second.jsonl"));
+	place.input.orders.push({...place.order,id:"o2"});
+	assert.ok(!digestOf(place).includes(QUOTE));
+	place.input.orders.pop();
+	mkdirSync(join(root,"other/subagents"),{recursive:true});
+	writeFileSync(join(root,"other/subagents/orphan.jsonl"),lines(event));
+	assert.ok(!digestOf(place).includes("someone else's order"));
+});
+
+test("missing, oversized, foreign, malformed or linked traces cannot supply evidence", (t)=>{
+	const place=setup(t,answer());
+	place.order.sessions[0].cwd="/work";
+	const sample=window(place,"codex",[
+		{type:"session_meta",payload:{cwd:"/work"}},
+		{type:"response_item",timestamp:AT,payload:{type:"message",role:"user",content:"unrelated notes"}},
+	]);
+	place.order.windows=[sample];
+	place.order.sessions=[];
+	const file=sample.files[0];
+	const original=readFileSync(file,"utf8");
+	for(const flaw of ["wrong","exec","invalid","oversized","linked","missing","invalid window","unowned"]){
+		rmSync(file,{force:true});
+		writeFileSync(file,original);
+		if(flaw==="wrong")writeFileSync(file,original.replace("/work","/elsewhere"));
+		if(flaw==="exec")writeFileSync(file,original.replace('"cwd":','"source":"exec","cwd":'));
+		if(flaw==="invalid")writeFileSync(file,original+"broken\n");
+		if(flaw==="oversized")truncateSync(file,17*1024*1024);
+		if(flaw==="linked"){
+			rmSync(file);
+			writeFileSync(join(place.dir,"other"),original);
+			symlinkSync(join(place.dir,"other"),file);
+		}
+		if(flaw==="missing")rmSync(file);
+		if(flaw==="invalid window")sample.from="not a date";
+		if(flaw==="unowned"){sample.from=AT;sample.files=null;}
+		assert.ok(!digestOf(place).includes("unrelated notes"),flaw);
+	}
+	place.order.windows=[];
+	place.order.omittedSessions=1;
+	assert.equal(place.run().status,0);
+	assert.equal(place.report().coverage[0].complete,false);
 });
