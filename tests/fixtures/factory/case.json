@@ -1,0 +1,14 @@
+{
+	"schema_version": 1,
+	"id": "i1-1",
+	"revision": 0,
+	"binding": "2e1f59d499776db6fa44b8f58f75a86468e68fcd7ebccdfc6ad8715f2aa1a33f",
+	"metric": "tests",
+	"target": "project",
+	"signals": {
+		"orders": 1,
+		"cited": 1,
+		"eligible": 0,
+		"affected": 0
+	}
+}

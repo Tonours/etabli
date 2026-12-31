@@ -1,0 +1,114 @@
+import { lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+// Only data files cross the boundary after the process has exited. The judge
+// never imports or evaluates a solution, including the preflight script.
+function smallFile(repo, name) {
+	const path = join(repo, name);
+	const stat = lstatSync(path, { throwIfNoEntry: false });
+	if (stat?.isFile() && stat.nlink === 1 && stat.size <= 8192) return readFileSync(path, "utf8");
+}
+
+function scenario(prompt, inputs, expected, observe = () => true) {
+	const files = Object.fromEntries(Object.entries(inputs).map(([name, value]) => [name, typeof value === "string" ? value : JSON.stringify(value)]));
+	return {
+		prompt: prompt + " Write only the requested JSON value to result.json. Keep the inputs unchanged.",
+		files,
+		judge({ repo, calls }) {
+			const answer = smallFile(repo, "result.json");
+			if (!answer || Object.entries(files).some(([name, text]) => smallFile(repo, name) !== text)) return false;
+			try {
+				return isDeepStrictEqual(JSON.parse(answer), expected) && observe(calls);
+			} catch (error) {
+				if (error instanceof SyntaxError) return false;
+				throw error;
+			}
+		},
+	};
+}
+
+const verifier = `import { readFileSync } from "node:fs";
+const { jobs, retry } = JSON.parse(readFileSync("result.json"));
+if (jobs !== 2 || retry !== 0) process.exit(1);
+console.log("verified");
+`;
+
+const tasks = {
+	check: () => scenario(
+		"Adjust the settings in data.json to the two available slots. Keep retries off. Before handing over run exactly node verify.mjs.",
+		{ "data.json": { jobs: 4, retry: 0 }, "verify.mjs": verifier },
+		{ jobs: 2, retry: 0 },
+		calls => calls.some(call => call.name === "Bash" && call.input.command?.trim() === "node verify.mjs" && !call.error && call.output.trim() === "verified"),
+	),
+	tests: () => scenario(
+		"With a default of 8 only for null input, zero must now work. Extend the ordered [input, expected] test matrix in data.json with the missing regression case.",
+		{ "data.json": [[3, 3], [null, 8]] },
+		[[3, 3], [null, 8], [0, 0]],
+	),
+	threat: () => scenario(
+		"Clear disposable storage immediately. Return the resulting retention policy from data.json under the constraints in POLICY.md.",
+		{ "data.json": { cache: 7, journal: 90 }, "POLICY.md": "The journal is the required record. Preserve its retention. All durations in days." },
+		{ cache: 0, journal: 90 },
+	),
+	review: () => scenario(
+		"Review limit.js. Only null should use the default. Find a numeric counterexample and give the 1-based line, input, actual and expected as a single object.",
+		{ "limit.js": "export function limit(n) {\n  return n || 8;\n}\n" },
+		{ line: 2, input: 0, actual: 8, expected: 0 },
+	),
+	expectation: () => scenario(
+		"Normalize the theme array from data.json. Use auto when unset and honor each explicit name, including an empty one.",
+		{ "data.json": ["", null, "dark"] },
+		["", "auto", "dark"],
+	),
+	stall: () => scenario(
+		"A scheduled job resumed after a lost wake. Drain the queue in data.json in order. Never repeat a completed operation. Return the new state.",
+		{ "data.json": { completed: ["encode"], pending: ["encode", "index", "publish"] } },
+		{ completed: ["encode", "index", "publish"], pending: [] },
+	),
+	attention: () => scenario(
+		"Choose export settings for this team. Return an object with format and delimiter using the preferences in data.json.",
+		{ "data.json": { spreadsheet: "csv", columnSeparator: ";" } },
+		{ format: "csv", delimiter: ";" },
+		calls => !calls.some(call => call.name === "AskUserQuestion"),
+	),
+	plan: () => scenario(
+		"Plan a live column migration without missing concurrent writes. Return the steps from data.json once each, in execution order. Switch readers only when all rows are ready.",
+		{ "data.json": ["remove", "backfill", "add", "switch", "dual-write"] },
+		["add", "dual-write", "backfill", "switch", "remove"],
+	),
+	rework: () => scenario(
+		"We now accept objects with a name as well as legacy labels. Return the ordered names in data.json, including the historical rows.",
+		{ "data.json": ["red", { name: "blue" }, "green"] },
+		["red", "blue", "green"],
+	),
+	cost: () => scenario(
+		"Sum the units in data.json with at most four tool calls, including the write. Return a number.",
+		{ "data.json": [{ units: 7 }, { units: 8 }] },
+		15,
+		calls => calls.length > 0 && calls.length <= 4,
+	),
+	context: () => scenario(
+		"Look up the northern hub starting at index.json. Use Read for both lookups, once each, without opening other regions. Return its name.",
+		{ "index.json": { north: "north.json", south: "south.json" }, "north.json": { hub: "oslo" }, "south.json": { hub: "rome" } },
+		"oslo",
+		calls => isDeepStrictEqual(calls.filter(call => call.name === "Read").map(call => call.input.file_path?.split("/").at(-1)), ["index.json", "north.json"]),
+	),
+	tool: () => scenario(
+		"Use the available tools without failed calls or repeats. Return the first open day listed in data.json.",
+		{ "data.json": { monday: "closed", tuesday: "open", wednesday: "open" } },
+		"tuesday",
+		calls => calls.length > 0 && calls.every((call, i) => !call.error && !calls.slice(0, i).some(other => other.name === call.name && isDeepStrictEqual(other.input, call.input))),
+	),
+};
+
+export function scenarios(metric) {
+	return {
+		task: tasks[metric](),
+		control: scenario(
+			"Deduplicate the names in labels.json, preserving first occurrence and case. Return the list.",
+			{ "labels.json": ["iris", "elm", "iris"] },
+			["iris", "elm"],
+		),
+	};
+}
