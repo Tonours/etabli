@@ -27,15 +27,17 @@ const gaps = (text, { addsClientState }) => {
     .filter((line) => line.startsWith("|"))
     .map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim()));
   const found = rows.length ? [] : ["no state"];
+  let canFail = false;
   for (const { title, parts } of cases) {
     const column = header.indexOf(title);
     for (const row of rows) {
       const answers = (row[column] ?? "").split("<br>");
       if (answers.length < parts || !answers.every((answer) => /test `[^`]+`|^n\/a: \S/.test(answer)))
         found.push(`${row[0]}: ${title}`);
+      if (/\bfails\b/.test(title) && !answers.every((answer) => /^n\/a: \S/.test(answer))) canFail = true;
     }
   }
-  if (!/^Failures: n\/a, \S/m.test(own)) {
+  if (canFail || !/^Failures: n\/a, \S/m.test(own)) {
     if (!/^Failures, from `[^`]+:\d+`/m.test(own)) found.push("no error mapping");
     for (const name of classes) if (!own.includes(`\n- ${name}: `)) found.push(`class ${name}`);
   }
@@ -69,6 +71,22 @@ test("a missing case, test or failure class is a gap", () => {
   ]);
   assert.deepEqual(check("After a finding: § Client-side state", ""), ["no reminder"]);
   assert.deepEqual(check("\n- refusal: ", "\n- 403: "), ["class refusal"]);
+});
+
+test("failures are n/a only when no state can fail", () => {
+  const ignored = plan("shared-permission").replace(/^Failures, from [\s\S]*?(?=\n\n## )/m, "Failures: n/a, ignored");
+  const allGaps = ["no error mapping", ...classes.map((name) => `class ${name}`)];
+  const request = /pending: "Edit" disabled.*?test `does not cache a failure`/;
+  const batch = /the failed rows are asked again.*?test `keeps the rows that answered`/;
+  const noRequest = "n/a: no request<br>n/a: no request<br>n/a: no request";
+  const check = (text) => gaps(text, { addsClientState: true });
+  assert.match(ignored, /^Failures: n\/a, ignored$/m);
+  assert.match(ignored, request);
+  assert.match(ignored, batch);
+  assert.deepEqual(check(ignored), allGaps);
+  assert.deepEqual(check(ignored.replace(request, noRequest)), allGaps);
+  assert.deepEqual(check(ignored.replace(batch, "n/a: no batch")), allGaps);
+  assert.deepEqual(check(ignored.replace(request, noRequest).replace(batch, "n/a: no batch")), []);
 });
 
 test("a plan with no client state owes nothing", () => {
