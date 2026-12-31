@@ -67,7 +67,8 @@ non-ASCII prose, or names a non-Claude model in a work-org repo; it refuses a
   bullets at most. A merge that cannot be walked back gets one bullet: what is
   irreversible and how far it reaches.
 - **How to test**: the commands that actually ran, with their result. A fix
-  shows a Before and an After line. A visual change shows screenshots. Group
+  shows a Before and an After line. A visual change shows before and after
+  captures, written as `![Before](./before.png)` and attached per § 4. Group
   the green suites on one line.
 - Stacked PR: the first lines name the parent PR, the base branch, and that
   the parent merges first.
@@ -93,7 +94,23 @@ payloads and security warnings stay literal. Use the repo's domain terms
 - Title: conventional, lowercase imperative, like the commit subject
   (`workflow/git-contract.md`).
 - Open: `gh pr create --title "<title>" --body-file <file>` (`--draft`,
-  `--base <parent>` when stacked). Rewrite: `gh pr edit <N> --body-file <file>`.
+  `--base <parent>` when stacked).
+- Captures: add `--attach ./before.png --attach './after.png#Alt text'`
+  (`gh` 2.99.0 or later, write access, also on `gh pr edit` and
+  `gh pr comment`; no alt text on a video). `gh` replaces the matching path in
+  the body, relative to the current directory, with the uploaded URL, and
+  appends a file the body does not name. png, jpg, gif, webp, svg up to 10 MB;
+  mp4, mov, webm up to 100 MB, 10 MB on a free plan.
+- An upload cannot be undone: attach only captures made for this change, after
+  looking at each one. No secret, no customer data.
+- `gh pr review` has no `--attach`: `attach-url.mjs <file> <owner/repo>`, beside
+  this file, uploads one capture and prints the URL for its body. Pass the PR's
+  repository.
+- Rewrite: start from the published body, since the draft still holds local
+  paths: `gh pr view <N> --json body -q .body > <file>`, then
+  `gh pr edit <N> --body-file <file>`. When some uploads fail, `gh pr create`
+  exits non-zero but the PR exists: rewrite it with `--attach` for the missing
+  files, never create it again.
 - After publishing, run the contract's check:
   `gh pr view <N> --json body -q .body | LC_ALL=C grep -n '[^[:print:][:space:]]'`
   (only hits outside code blocks, tables and quoted output count).
