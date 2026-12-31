@@ -16,6 +16,8 @@ const QUOTE = "npm test ended with a missing fixture";
 const improvement = (more = {}) => ({
 	slug: "name-the-fixture",
 	target: "rules",
+	metric: "check",
+	remedy: "test",
 	title: "Nommer la fixture",
 	cause: "La fixture manque.",
 	evidence: [{ order: "o1", quote: QUOTE }],
@@ -204,4 +206,55 @@ test("a session it cannot read is said, and a bad input asks nobody", (t) => {
 		assert.equal(other.run().status, 2);
 		assert.equal(existsSync(join(other.dir, "asked")), false);
 	}
+});
+
+test("measurements use a fixed vocabulary and a qualified decision reaches the next study", (t) => {
+	const place = setup(t, answer(
+		improvement({ metric: "score" }),
+		improvement({ remedy: "skip" }),
+		improvement({ metric: undefined }),
+		improvement({ remedy: undefined }),
+		improvement({ metric: "rework", remedy: "code" }),
+	));
+	place.order.outcome = { outcome: "reverted", cause: "execution" };
+	place.order.signals = { review: 1, check: 0 };
+	place.input.settled.push({
+		title: "Earlier regression", state: "started", stage: "evaluated", metric: "rework", remedy: "tool",
+		verdict: { value: "harmed", finding: "Contact agent@example.org" }, reason: null,
+		comparison: { before: { orders: 2 }, after: { orders: 4 } },
+	});
+	place.input.diagnostics = { metrics: { tests: { eligible: 7, unknown: 3 } } };
+	const done = place.run();
+	assert.equal(done.status, 0, done.stderr);
+	const report = place.report();
+	assert.deepEqual(report.improvements, [improvement({ metric: "rework", remedy: "code" })]);
+	assert.equal(report.refused.length, 4);
+	assert.equal(report.requestedModel, "claude-opus-5-6");
+	assert.equal(report.effectiveModel, "claude-opus-5-6");
+	assert.equal(report.effort, "high");
+	assert.equal(report.runner, "claude");
+	const prompt = place.read("asked");
+	for (const word of ["harmed", "rework", "eligible", "unknown", "ineffective", "checks", "objection"]) assert.ok(prompt.includes(word), word);
+	assert.ok(!prompt.includes("agent@example.org"));
+	const folder = join(place.dir, "digest");
+	mkdirSync(folder);
+	assert.equal(place.run("--digest",folder).status, 0);
+	const text = place.read("digest/o1.md");
+	assert.match(text,/reverted/);
+	assert.match(text,/"review":1/);
+});
+
+test("a quote is bound to the named order and a truncated quote remains verbatim", (t) => {
+	const long = "e".repeat(900);
+	const place = setup(t,answer(
+		improvement({ slug: "wrong", evidence: [{order:"o2",quote:QUOTE}] }),
+		improvement({ slug: "long", evidence:[{ order: "o1", quote: long.slice(0, 500) }] }),
+	));
+	place.order.request = long;
+	place.input.orders.push({ ...place.order, id:"o2", sessions:[], request:"Something else" });
+	const result = place.run();
+	assert.equal(result.status, 0, result.stderr);
+	const report = place.report();
+	assert.equal(report.refused.length,1);
+	assert.equal(report.improvements[0].evidence[0].quote, long.slice(0,300));
 });
