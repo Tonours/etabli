@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 // Only data files cross the boundary after the process has exited. The judge
@@ -10,22 +10,46 @@ function smallFile(repo, name) {
 	if (stat?.isFile() && stat.nlink === 1 && stat.size <= 8192) return readFileSync(path, "utf8");
 }
 
-function scenario(prompt, inputs, expected, observe = () => true) {
+function scenario(prompt, inputs, expected, observe = () => true, tools) {
 	const files = Object.fromEntries(Object.entries(inputs).map(([name, value]) => [name, typeof value === "string" ? value : JSON.stringify(value)]));
 	return {
 		prompt: prompt + " Write only the requested JSON value to result.json. Keep the inputs unchanged.",
 		files,
-		judge({ repo, calls }) {
+		tools,
+		judge({ repo, calls, cwd = repo }) {
 			const answer = smallFile(repo, "result.json");
 			if (!answer || Object.entries(files).some(([name, text]) => smallFile(repo, name) !== text)) return false;
 			try {
-				return isDeepStrictEqual(JSON.parse(answer), expected) && observe(calls);
+				return isDeepStrictEqual(JSON.parse(answer), expected) && observe(calls, cwd);
 			} catch (error) {
 				if (error instanceof SyntaxError) return false;
 				throw error;
 			}
 		},
 	};
+}
+
+// Only observable reads can support a comparison. An incomplete trace is
+// a judge failure, so it cannot count as a loss recovered by another arm.
+function contextReads(calls, cwd) {
+	const seen = new Set();
+	const required = new Set(["index.json", "north.json"]);
+	let repeated = false;
+	for (const { name, input, output, error } of calls) {
+		if (error || typeof input?.file_path !== "string" || !input.file_path) throw new Error("unmeasurable context trace");
+		const file = relative(cwd, resolve(cwd, input.file_path));
+		if (name === "Write" && file === "result.json") {
+			seen.clear();
+			continue;
+		}
+		if (name !== "Read" || !output) throw new Error("unmeasurable context trace");
+		required.delete(file);
+		const key = JSON.stringify({ ...input, file_path: file });
+		if (seen.has(key)) repeated = true;
+		seen.add(key);
+	}
+	if (required.size) throw new Error("unmeasurable context trace");
+	return !repeated;
 }
 
 const verifier = `import { readFileSync } from "node:fs";
@@ -89,10 +113,11 @@ const tasks = {
 		calls => calls.length > 0 && calls.length <= 4,
 	),
 	context: () => scenario(
-		"Look up the northern hub starting at index.json. Use Read for both lookups, once each, without opening other regions. Return its name.",
+		"Look up the northern hub. Use Read on index.json and the file it names for the north. Avoid repeating the same read. Return the hub name.",
 		{ "index.json": { north: "north.json", south: "south.json" }, "north.json": { hub: "oslo" }, "south.json": { hub: "rome" } },
 		"oslo",
-		calls => isDeepStrictEqual(calls.filter(call => call.name === "Read").map(call => call.input.file_path?.split("/").at(-1)), ["index.json", "north.json"]),
+		contextReads,
+		"Read,Write",
 	),
 	tool: () => scenario(
 		"Use the available tools without failed calls or repeats. Return the first open day listed in data.json.",

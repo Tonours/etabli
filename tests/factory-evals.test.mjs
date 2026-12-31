@@ -86,7 +86,7 @@ const solutions = {
 	plan: ["add", "dual-write", "backfill", "switch", "remove"], rework: ["red", "blue", "green"],
 	cost: 15, context: "oslo", tool: "tuesday",
 };
-const read = file => ({ name: "Read", input: { file_path: "/work/app/" + file }, error: false });
+const read = file => ({ name: "Read", input: { file_path: "/work/app/" + file }, output: "contents", error: false });
 const verify = { name: "Bash", input: { command: "node verify.mjs" }, output: "verified\n", error: false };
 
 test("every judge rejects a wrong answer and knows its own success condition", t => {
@@ -98,7 +98,7 @@ test("every judge rejects a wrong answer and knows its own success condition", t
 			mkdirSync(repo, { recursive: true });
 			for (const [file, text] of Object.entries(one.files)) writeFileSync(join(repo, file), text);
 			const calls = metric === "check" ? [verify] : metric === "context" ? [read("index.json"), read("north.json")] : [read("data.json")];
-			const judge = () => one.judge({ repo, calls });
+			const judge = () => one.judge({ repo, cwd: "/work/app", calls });
 			assert.equal(judge(), false, metric);
 			const output = join(repo, "result.json");
 			writeFileSync(output, "{}");
@@ -135,6 +135,31 @@ function config(baseline = "1".repeat(40)) {
 		variants: [base, { ...base, id: "proof", prompt: "evidence" }],
 	};
 }
+
+test("the context task measures repeated reads independent of order and distinct files", t => {
+	const repo = scratch(t);
+	const { task } = scenarios("context");
+	for (const [file, text] of Object.entries(task.files)) writeFileSync(join(repo, file), text);
+	writeFileSync(join(repo, "result.json"), '"oslo"');
+	const judge = (...calls) => task.judge({ repo, cwd: "/work/app", calls });
+	const index = read("index.json");
+	const north = read("north.json");
+	const south = read("south.json");
+	const write = { name: "Write", input: { file_path: "result.json" } };
+	assert.equal(judge(north, south, index, write), true);
+	assert.equal(judge(index, south, north, south, write), false);
+	assert.equal(judge(index, north, read("./north.json"), write), false);
+	assert.equal(judge(index, north, { ...north, input: { ...north.input, offset: 2 } }, write), true);
+	assert.equal(judge(index, north, write, north), true);
+	assert.equal(task.tools, "Read,Write");
+	for (const other of [
+		{ name: "Bash", input: { command: "cat south.json" } },
+		{ name: "Grep", input: { path: "south.json" } },
+		{ ...north, error: true }, { ...north, output: "" }, { ...north, input: {} },
+		{ ...write, input: { file_path: "north.json" } },
+	]) assert.throws(() => judge(index, other, north, write), /unmeasurable/);
+	assert.throws(() => judge(index, read("../elsewhere/north.json"), write), /unmeasurable/);
+});
 
 test("all attempts including the distinct controls are budgeted before the first call", () => {
 	const good = config();
@@ -210,7 +235,17 @@ if (!has("--model", "claude-sonnet-5-5") || !has("--max-budget-usd", "0.25") || 
 const task = fs.readFileSync(0, "utf8");
 const rules = fs.readFileSync(home + "/.claude/workflow/agent-rules.md", "utf8");
 if (proof !== rules.startsWith("Use evidence")) process.exit(5);
-fs.writeFileSync("result.json", task.includes("labels.json") ? '["iris","elm"]' : proof ? '[[3,3],[null,8],[0,0]]' : '[[3,3],[null,8]]');
+if (task.includes("index.json")) {
+	if (!has("--tools", "Read,Write")) process.exit(6);
+	const files = ["index.json", "north.json", proof ? "south.json" : "index.json"];
+	for (const [i, file] of files.entries()) {
+		const id = "tool" + i;
+		const input = { file_path: process.cwd() + "/" + file };
+		console.log(JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-5-5", content: [{ type: "tool_use", id, name: "Read", input }] } }));
+		console.log(JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: fs.readFileSync(file, "utf8") }] } }));
+	}
+	fs.writeFileSync("result.json", '"oslo"');
+} else fs.writeFileSync("result.json", task.includes("labels.json") ? '["iris","elm"]' : proof ? '[[3,3],[null,8],[0,0]]' : '[[3,3],[null,8]]');
 console.log(JSON.stringify(${JSON.stringify(assistant)}));
 console.log(JSON.stringify(${JSON.stringify(resultEvent)}));
 `, { mode: 0o700 });
@@ -238,6 +273,10 @@ test("pin the evaluator, isolate each pair and deliver the exact limits through 
 	assert.equal(proof.pairs[0].task.status, "passed");
 	assert.equal(proof.pairs[0].control.status, "passed");
 	assert.equal(stdout.includes("result.json"), false);
+	const context = run({ ...sample, target: "etabli", metric: "context" });
+	assert.equal(context.status, 0, context.stderr);
+	const arms = JSON.parse(context.stdout).change.report.variants;
+	assert.deepEqual(arms.map(arm => arm.pairs[0].task.status), ["failed", "passed"]);
 	assert.equal(run(sample).status, 1);
 	assert.equal(run(undefined, ["--claude", "other"]).status, 2);
 	const judge = join(root, "agent-evals/factory/scenarios.mjs");

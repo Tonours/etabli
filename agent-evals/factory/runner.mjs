@@ -130,9 +130,10 @@ function attempt(dir, spec, variant, source, config, stub) {
 			const login = join(CLAUDE, ".credentials.json");
 			args.push("--ro-bind-try", login, login);
 		}
-		args.push("--new-session", "--chdir", join(WORK, "app"), command, "-p", "--model", variant.model, "--effort", variant.effort,
+		const cwd = join(WORK, "app");
+		args.push("--new-session", "--chdir", cwd, command, "-p", "--model", variant.model, "--effort", variant.effort,
 			"--max-budget-usd", (config.maxTrialCents / 100).toFixed(2), "--setting-sources", "user", "--strict-mcp-config",
-			"--no-session-persistence", "--permission-mode", "bypassPermissions", "--tools", "Read,Write,Edit,Glob,Grep,Bash,Skill,AskUserQuestion",
+			"--no-session-persistence", "--permission-mode", "bypassPermissions", "--tools", spec.tools ?? "Read,Write,Edit,Glob,Grep,Bash,Skill,AskUserQuestion",
 			"--output-format", "stream-json", "--verbose");
 		if (prompts[variant.prompt]) args.push("--append-system-prompt", prompts[variant.prompt]);
 		const started = performance.now();
@@ -140,7 +141,7 @@ function attempt(dir, spec, variant, source, config, stub) {
 			env: { HOME, LANG: "C.UTF-8", PATH: join(HOME, ".local/bin") + ":/usr/local/bin:/usr/bin:/bin", GIT_CONFIG_GLOBAL: "/dev/null" },
 			input: spec.prompt, encoding: "utf8", timeout: config.timeoutSeconds * 1000, killSignal: "SIGKILL", maxBuffer: 4 << 20,
 		});
-		return measure(child, summary => spec.judge({ ...summary, repo }), Math.ceil(performance.now() - started));
+		return measure(child, summary => spec.judge({ ...summary, repo, cwd }), Math.ceil(performance.now() - started));
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}

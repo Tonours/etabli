@@ -55,6 +55,12 @@ unknown tool counts. A failure or a repeat alone cannot establish waste.
 The reader reports whether the counters cover the whole order separately
 from whether the digest fit in the text budget.
 
+For the synthetic context task the client can only use Read and Write.
+It must find the right answer and read both source files. A distinct file
+or range is fine. Repeating the same read before a write fails the task.
+A correct answer with missing lookups, failed calls or an unsupported
+tool leaves the comparison inconclusive.
+
 The [experiment](../docs/adr/0078-test-a-factory-proposal-on-a-synthetic-task-and-a-control.md)
 separates the task, repeated attempts and outcome checks as described in
 [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).
