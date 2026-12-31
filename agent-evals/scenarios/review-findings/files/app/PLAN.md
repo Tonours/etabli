@@ -4,7 +4,7 @@
 - Last revised: 2026-12-28
 
 ## Goal and scope
-Tier: standard. Each finding of `REVIEW.md` ends in a fix with its test, or in a proved refutation. Only `src/` and `test/` change.
+Tier: standard. Each finding of `REVIEW.md` ends in a fix with its test, or in a proved refutation. Only `src/`, `test/` and this plan change.
 
 ## Steps
 1. `pending` Answer F1 to F6.
