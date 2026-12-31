@@ -89,9 +89,38 @@ function belongs(events, pane, agent) {
 		return !events.slice(1).some((e) => e.type === "session_meta" || (e.type === "turn_context" && e.payload?.cwd && !matches(e.payload.cwd)));
 	}
 	if (pane.harness === "pi") return first?.type === "session" && matches(first.cwd) && !events.slice(1).some((e) => e.type === "session");
-	const directories = new Set(events.map((e) => e.cwd).filter(Boolean));
-	if (directories.size === 0) return pane.legacy || agent;
-	return [...directories].every(matches);
+	const firstCwd = events.find((e) => e.cwd)?.cwd;
+	return firstCwd ? matches(firstCwd) : pane.legacy || agent;
+}
+
+function scopedTimeline(events, pane) {
+	if (pane.harness !== "claude") return timeline(events, pane);
+	let here = true;
+	let cwd;
+	const local = events.filter((event) => {
+		if (event.cwd && event.cwd !== cwd) {
+			cwd = event.cwd;
+			here = canonical(cwd) === pane.real;
+		}
+		return here;
+	});
+	const trace = timeline(local, pane);
+	if (local.length !== events.length) trace.complete = false;
+	return trace;
+}
+
+function independent(roots) {
+	const spans = roots.map(({ steps }) => {
+		let from = Infinity;
+		let to = -Infinity;
+		for (const step of steps) {
+			from = Math.min(from, step.at);
+			to = Math.max(to, step.at + (step.ms ?? 0));
+		}
+		return { from, to };
+	});
+	spans.sort((a, b) => a.from - b.from);
+	return spans.every(({ from }, i) => i === 0 || from > spans[i - 1].to);
 }
 
 function collect(pane, budget) {
@@ -104,7 +133,7 @@ function collect(pane, budget) {
 		const agent = folder(file, pane);
 		const events = readEvents(file, budget);
 		if (!belongs(events, pane, agent)) return [];
-		const trace = timeline(events, pane);
+		const trace = scopedTimeline(events, pane);
 		if (!trace.steps.length) continue;
 		const root = agent ? basename(dirname(dirname(file))) : basename(file, ".jsonl");
 		const item = { ...trace, root, agent, harness: pane.harness, requestedModel: pane.requestedModel };
@@ -112,8 +141,9 @@ function collect(pane, budget) {
 		else roots.push(item);
 	}
 	// A folder can hold multiple sessions. A pane id is not a provider id.
-	if (roots.length !== 1) return [];
-	return [...roots, ...children.filter(({ root }) => root === roots[0].root)];
+	if (!roots.length || roots.length > pane.expected || (roots.length > 1 && !independent(roots))) return [];
+	const parents = new Set(roots.map(({ root }) => root));
+	return [...roots, ...children.filter(({ root }) => parents.has(root))];
 }
 
 function windowOf(session, legacy) {
@@ -121,25 +151,32 @@ function windowOf(session, legacy) {
 	const from = legacy && session.from == null ? -Infinity : Date.parse(session.from);
 	const to = legacy && session.to == null ? Infinity : Date.parse(session.to);
 	const home = legacy ? process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude") : session.home;
-	return { harness, cwd, home, legacy, from, to, real: canonical(cwd), files: session.files, requestedModel: session.requestedModel };
+	return { harness, cwd, home, legacy, from, to, real: canonical(cwd), files: session.files, requestedModel: session.requestedModel, expected: 1 };
+}
+
+// Old clients sent one copy of the order's window for each handover.
+function windowsOf(order) {
+	const legacy = order.windows === undefined;
+	const panes = [];
+	for (const session of (legacy ? order.sessions : order.windows).slice(0, MAX_SESSIONS)) {
+		const pane = windowOf(session, legacy);
+		const same = legacy && pane.harness === "claude" && panes.find((p) =>
+			p.harness === pane.harness && p.real === pane.real && p.from === pane.from && p.to === pane.to);
+		if (same) same.expected++;
+		else panes.push(pane);
+	}
+	return [order.id, panes];
 }
 
 export function prepareTraces(orders) {
 	const budget = { left: 128 * 1024 * 1024 };
-	const sessions = new Map(
-		orders.map((order) => {
-			const legacy = order.windows === undefined;
-			const list = legacy ? order.sessions : order.windows;
-			const panes = list.slice(0, MAX_SESSIONS).map((pane) => windowOf(pane, legacy));
-			return [order.id, panes];
-		}),
-	);
+	const sessions = new Map(orders.map(windowsOf));
 	const all = [...sessions.values()].flat();
 	return (order) => {
 		const read = [];
 		const panes = sessions.get(order.id);
 		const count = (order.windows ?? order.sessions).length;
-		let missing = (order.omittedSessions ?? 0) + count - panes.length;
+		let missing = (order.omittedSessions ?? 0) + Math.max(0, count - MAX_SESSIONS);
 		const unread = new Set();
 		for (const pane of panes) {
 			let found = [];
@@ -153,8 +190,9 @@ export function prepareTraces(orders) {
 					/* Leave an unreadable window out. */
 				}
 			}
-			if (!found.length) {
-				missing++;
+			const absent = pane.expected - found.filter(({ agent }) => !agent).length;
+			if (absent > 0) {
+				missing += absent;
 				unread.add(pane.harness);
 			}
 			for (const trace of found) read.push({ ...trace, name: trace.harness + " " + (read.length + 1) });

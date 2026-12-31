@@ -47,6 +47,14 @@ agents working in the same directory can leave only the recorded facts.
 Follow-up studies receive earlier decisions in scope. Use the quotes to
 check what happened, then test the proposed cause separately.
 
+The repeat counters compare exact inputs within one trace. Reading a
+different range or checking again after a write starts a new observation.
+A shell command can read or change files. It breaks the sequence, and
+without a confirmed repeat the read count stays unknown. No calls means
+unknown tool counts. A failure or a repeat alone cannot establish waste.
+The reader reports whether the counters cover the whole order separately
+from whether the digest fit in the text budget.
+
 The [experiment](../docs/adr/0078-test-a-factory-proposal-on-a-synthetic-task-and-a-control.md)
 separates the task, repeated attempts and outcome checks as described in
 [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).

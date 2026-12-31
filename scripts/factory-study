@@ -69,6 +69,8 @@ function digest(order, { read, missing, unread, count }) {
 	const failed = calls.filter(({ error }) => error);
 	const slow = [...calls].filter(({ ms }) => ms > 20_000).sort((a, b) => b.ms - a.ms).slice(0, 10);
 	const list = (rows) => (rows.length ? rows.join("\n") : "- none");
+	const countersComplete = read.length > 0 && !missing && read.every((trace) => trace.complete);
+	const counters = counts(read, calls);
 	const head = [
 		`# Order ${order.id}: ${order.slug} (${order.project}, ${order.phase})`,
 		`## Request\n\n${order.request}`,
@@ -82,8 +84,9 @@ function digest(order, { read, missing, unread, count }) {
 		...(missing && read.length ? [`- not found: the transcripts of ${missing} of ${count} sessions`] : []),
 		...(read.length ? [] : ["- no transcript was found: only what Fleet recorded is known"]),
 		`## Failed calls, by message\n\n${list(often(failed.map(({ name, output }) => `${name}: ${cut(flat(output ?? ""), 200)}`), 1))}`,
-		`## Same call three times or more\n\n${list(often(calls.map(({ name, input }) => `${name} ${cut(input, 200)}`), 3))}`,
-		`## Same file read three times or more\n\n${list(often(calls.map(({file}) => file).filter(Boolean), 3))}`,
+		`## Same inputs within one trace before a possible edit\n\n- reads repeated: ${counters.repeatedReads ?? "unknown"}, calls repeated: ${counters.repeatedCalls ?? "unknown"}, full coverage: ${countersComplete}`,
+		`## Frequent calls across sessions, including rechecks\n\n${list(often(calls.map(({ name, input }) => `${name} ${cut(input, 200)}`), 3))}`,
+		`## Frequent files across sessions and ranges\n\n${list(often(calls.map(({ file }) => file).filter(Boolean), 3))}`,
 		`## Slowest calls\n\n${list(slow.map(({ at, ms, name, input }) => `- ${Math.round(ms / 1000)} s at ${clock(at)}: ${name} ${cut(input, 200)}`))}`,
 		"## Trace",
 	];
@@ -97,8 +100,7 @@ function digest(order, { read, missing, unread, count }) {
 	});
 	const whole = redact(`${head.join("\n\n")}\n\n${body.join("\n\n")}\n`);
 	const kept = whole.length > MAX_DIGEST ? `${whole.slice(0, MAX_DIGEST)}\n[the rest is left out]\n` : whole;
-	const complete = read.length > 0 && !missing && kept === whole && read.every((trace) => trace.complete);
-	return { text: kept, ...counts(read, calls, complete) };
+	return { text: kept, ...counters, complete: countersComplete && kept === whole, countersComplete };
 }
 
 /** What changed in a place since the orders began: a trouble can be mended already. */

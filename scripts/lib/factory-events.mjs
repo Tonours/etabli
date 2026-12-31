@@ -32,6 +32,15 @@ function argumentsOf(value) {
 	}
 }
 
+function codexResult({ output, status, is_error }) {
+	const result = argumentsOf(output);
+	const code = result?.metadata?.exit_code;
+	// Only the runner's header carries status. Command output can quote other runs.
+	const header = textOf(output).slice(0, 1024).split(/^Output:/m, 1)[0];
+	const exit = Number.isInteger(code) ? code : Number(header.match(/^(?:Process exited with code|Exit code:) (-?\d+)\s*$/m)?.[1] ?? 0);
+	return { text: Number.isInteger(code) ? result.output : output, failed: status === "failed" || is_error || exit !== 0 };
+}
+
 export function timeline(events, { harness, from, to }) {
 	const steps = [];
 	const calls = new Map();
@@ -88,8 +97,8 @@ export function timeline(events, { harness, from, to }) {
 					break;
 				case "function_call_output":
 				case "custom_tool_call_output": {
-					const failed = payload.status === "failed" || payload.is_error || /^Process exited with code [1-9]\d*/m.test(textOf(payload.output));
-					finish(payload.call_id, payload.output, failed, at);
+					const { text, failed } = codexResult(payload);
+					finish(payload.call_id, text, failed, at);
 					break;
 				}
 			}
@@ -125,18 +134,42 @@ export function timeline(events, { harness, from, to }) {
 	return { steps, complete, models: [...models], usage: [...spent.values()] };
 }
 
-function repeated(keys) {
-	return keys.length - new Set(keys).size;
+function repetitions(read) {
+	let repeatedReads = 0;
+	let repeatedCalls = 0;
+	let sawRead = false;
+	let opaque = false;
+	for (const { steps } of read) {
+		const seen = new Set();
+		for (const { kind, name, input, file } of steps) {
+			if (kind !== "call") continue;
+			const edits = /^(?:edit|write|multiedit|apply_patch|write_file|edit_file)$/i.test(name);
+			// A shell or unknown tool can both read and change the working tree.
+			if (!file && !/^(?:glob|grep|search|list_dir)$/i.test(name)) {
+				seen.clear();
+				if (!edits) opaque = true;
+				continue;
+			}
+			sawRead ||= Boolean(file);
+			const key = JSON.stringify([name, input]);
+			if (seen.has(key)) {
+				repeatedCalls++;
+				if (file) repeatedReads++;
+			}
+			seen.add(key);
+		}
+	}
+	return { repeatedReads: repeatedReads || (sawRead && !opaque ? 0 : null), repeatedCalls };
 }
 
-export function counts(read, calls, complete) {
+export function counts(read, calls) {
 	const labels = (values) => [...new Set(values.filter(modelLabel))].sort().slice(0, 12);
+	const { repeatedReads, repeatedCalls } = repetitions(read);
 	return {
 		traces: read.length,
-		complete,
-		repeatedReads: repeated(calls.map(({ file }) => file).filter(Boolean)),
-		repeatedCalls: repeated(calls.map(({ name, input }) => JSON.stringify([name, input]))),
-		failedCalls: calls.filter(({ error }) => error).length,
+		repeatedReads,
+		repeatedCalls: calls.length ? repeatedCalls : null,
+		failedCalls: calls.length ? calls.filter(({ error }) => error).length : null,
 		harnesses: labels(read.map((row) => row.harness)),
 		requestedModels: labels(read.map((row) => row.requestedModel)),
 		effectiveModels: labels(read.flatMap((row) => row.models)),

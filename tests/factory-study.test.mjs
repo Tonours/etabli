@@ -138,7 +138,7 @@ test("an improvement is kept with what proves it, and the traces are gone afterw
 	assert.equal(existsSync(join(place.dir, "codex")), false);
 	assert.deepEqual(improvements, [improvement()]);
 	assert.deepEqual(refused, []);
-	assert.deepEqual(coverage, [{ order: "o1", traces: 2, complete: true, repeatedReads: 2, repeatedCalls: 2, failedCalls: 1, harnesses: ["claude"], requestedModels: [], effectiveModels: [] }]);
+	assert.deepEqual(coverage, [{ order: "o1", traces: 2, complete: true, countersComplete: true, repeatedReads: 2, repeatedCalls: 2, failedCalls: 1, harnesses: ["claude"], requestedModels: [], effectiveModels: [] }]);
 	assert.equal(place.read("seen"), "o1.md\n");
 	assert.match(place.read("asked"), /dismissed: Old idea of <email>/);
 	assert.equal(existsSync(place.read("folder").trim()), false);
@@ -458,4 +458,113 @@ test("a study reads only public text and excludes notes from a Codex session", (
 	const digest = digestOf(place);
 	assert.match(digest, /Visible conclusion/);
 	assert.doesNotMatch(digest, /non-public/);
+});
+
+test("legacy repeated sessions of one order can share a window but not another order's traces", (t) => {
+	const place = setup(t, answer());
+	const [session] = place.order.sessions;
+	const { cwd } = session;
+	const root = join(place.dir, ".claude/projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
+	const pane = { ...session, from: AT, to: later(500) };
+	place.order.sessions = [pane, { ...pane }];
+	const reply = { type: "user", timestamp: later(450), cwd, message: { content: "return after handover" } };
+	writeFileSync(join(root, "handover.jsonl"), lines(reply));
+	const text = digestOf(place);
+	assert.match(text, /sessions 2, subagents 1/);
+	assert.match(text, /return after handover/);
+	assert.equal((text.match(/Map the area/g) ?? []).length, 1);
+	place.input.orders.push({ ...place.order, id: "o2", sessions: [{ ...pane }] });
+	assert.doesNotMatch(digestOf(place), /return after handover|Map the area/);
+	place.input.orders.pop();
+	writeFileSync(join(root, "handover.jsonl"), lines({ ...reply, timestamp: later(35) }));
+	assert.doesNotMatch(digestOf(place), /return after handover|Map the area/);
+});
+
+test("a Claude directory change leaves attributable messages visible with partial coverage", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const message = (cwd, content, n) => ({ type: "user", timestamp: later(n), cwd, message: { content } });
+	place.order.windows = [window(place, "claude", [
+		message("/work", "first in the order", 1),
+		message("/work/subfolder", "uncertain message", 2),
+		message("/work", "after the change", 3),
+	])];
+	const text = digestOf(place);
+	assert.match(text, /first in the order/);
+	assert.match(text, /after the change/);
+	assert.doesNotMatch(text, /uncertain message/);
+	assert.equal(place.run().status, 0);
+	assert.equal(place.report().coverage[0].complete, false);
+	place.order.windows = [window(place, "claude", [
+		message("/elsewhere", "not the same root", 1),
+		message("/work", "only visiting", 2),
+	])];
+	assert.doesNotMatch(digestOf(place), /only visiting|not the same root/);
+});
+
+test("Codex exit codes in text and structured tool outputs count once per call", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const item = (payload, n) => ({ type: "response_item", timestamp: later(n), payload });
+	const results = [
+		"Exit code: 2\nWall time: 0.1 seconds\nOutput:\nfailed check",
+		JSON.stringify({ output: "failed build", metadata: { exit_code: 3 } }),
+		{ output: "bad test", metadata: { exit_code: 1 } },
+		"Process exited with code 0\nOutput:\nExit code: 2",
+		JSON.stringify({ output: "Exit code: 1", metadata: { exit_code: 0 } }),
+		"Exit code: 0\nOutput:\nok",
+	];
+	const events = results.flatMap((output, i) => [
+		item({ type: "function_call", name: "shell", arguments: "{}", call_id: String(i) }, 2 * i + 1),
+		item({ type: "function_call_output", output, call_id: String(i) }, 2 * i + 2),
+	]);
+	place.order.windows = [window(place, "codex", [
+		{ type: "session_meta", timestamp: AT, payload: { cwd: "/work", source: "cli" } },
+		...events,
+	])];
+	assert.equal(place.run().status, 0);
+	const [row] = place.report().coverage;
+	assert.equal(row.traces, 1);
+	assert.equal(row.complete, true);
+	assert.equal(row.failedCalls, 3);
+});
+
+test("repetition requires the same arguments in a single trace without intervening changes", async () => {
+	const { counts } = await import("../scripts/lib/factory-events.mjs");
+	const call = (name, input, file) => ({ kind: "call", name, input: JSON.stringify(input), file });
+	const read = (offset) => call("Read", { file_path: "a.rs", offset, limit: 50 }, "a.rs");
+	const shell = call("shell", { command: "sed -n 1,80p a.rs" });
+	const edit = call("Edit", { file_path: "a.rs" });
+	const measure = (...steps) => counts(steps.map((part) => ({ steps: part, models: [] })), steps.flat());
+	assert.equal(measure([shell, shell]).repeatedReads, null);
+	assert.equal(measure([read(1), shell, read(1)]).repeatedReads, null);
+	assert.equal(measure([read(1), read(51)]).repeatedReads, 0);
+	assert.equal(measure([read(1), read(1)]).repeatedReads, 1);
+	assert.equal(measure([read(1), edit, read(1)]).repeatedReads, 0);
+	assert.equal(measure([shell, edit, shell]).repeatedCalls, 0);
+	assert.equal(measure([read(1)], [read(1)]).repeatedReads, 0);
+	assert.equal(measure([read(1)], [read(1)]).repeatedCalls, 0);
+	assert.equal(measure([]).repeatedCalls, null);
+	assert.equal(measure([]).failedCalls, null);
+	assert.equal(measure([]).repeatedReads, null);
+});
+
+test("clipping a long digest does not discard complete call counts", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const messages = Array.from({ length: 950 }, () => ({
+		type: "assistant", cwd: "/work", timestamp: later(4), message: { content: "x".repeat(750) },
+	}));
+	place.order.windows = [window(place, "claude", [
+		...messages,
+		{ type: "assistant", timestamp: later(10), message: { content: [{ type: "tool_use", id: "last", name: "Read", input: { file_path: "a.rs" } }] } },
+		{ type: "user", timestamp: later(11), message: { content: [{ type: "tool_result", tool_use_id: "last", is_error: true, content: "file missing" }] } },
+	])];
+	assert.match(digestOf(place), /the rest is left out/);
+	assert.equal(place.run().status, 0);
+	const [row] = place.report().coverage;
+	assert.equal(row.complete, false);
+	assert.equal(row.countersComplete, true);
+	assert.equal(row.failedCalls, 1);
+	assert.equal(row.repeatedReads, 0);
 });
