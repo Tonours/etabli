@@ -121,6 +121,9 @@ test("a line counts as read again until its file changes", () => {
 	assert.equal(linesReadAgain([all, read], sources), 2);
 	assert.equal(linesReadAgain([all, edit, read], sources), 0);
 	assert.equal(linesReadAgain([all, edit, all], sources), 1);
+	assert.equal(linesReadAgain([all, { ...edit, output: read.output }], sources), 0);
+	assert.equal(linesReadAgain([all, shown("", "cp /tmp/fixed.mjs src/a.mjs"), read], sources), 0);
+	assert.equal(linesReadAgain([all, shown("", "cp src/a.mjs /tmp/copy"), read], sources), 2);
 	assert.equal(linesReadAgain([all, { ...edit, error: true }, read], sources), 2);
 	assert.equal(linesReadAgain([all, shown("", "cat src/a.mjs > /tmp/copy"), read], sources), 2);
 	assert.equal(linesReadAgain([all, shown("src/a.mjs:2:two\nsrc/b.mjs:1:four", "grep -n o src/*")], sources), 0);

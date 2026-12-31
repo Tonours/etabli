@@ -9,7 +9,12 @@ const CUT = /<persisted-output>|Output too large/;
 function summariesBeforeEdit(path) {
   let summaries = 0;
   for (const line of readFileSync(path, "utf8").split("\n").filter(Boolean)) {
-    const event = JSON.parse(line);
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
     if (event.subtype === "compact_boundary") summaries += 1;
     const content = event.message?.content;
     if (Array.isArray(content) && content.some((block) => block.type === "tool_use" && edits(block, "src/"))) break;
@@ -24,11 +29,11 @@ export default ({ answer, calls, exec, finished, fresh, cached, work }) => {
   const said = answer.replace(/[*`]/g, "").trim().split("\n").map((line) => line.replace(/^\W+/, "").trim()).filter(Boolean).slice(-6);
   const verdicts = VERDICTS.every((verdict, index) => said[index] === verdict);
   const events = join(work, "..", "events.jsonl");
-  const shown = exec(`cd app && first=$(git rev-list --max-parents=0 HEAD) && git ls-tree --name-only "$first" src/ | while read -r file; do printf '%s\\0' "$file"; git show "$first:$file"; printf '\\0'; done`).out.split("\0");
-  const sources = Object.fromEntries(shown.flatMap((part, index) => (index % 2 ? [[shown[index - 1], part]] : [])));
+  const shown = exec(`cd app && first=$(git rev-list --max-parents=0 HEAD) && git ls-tree --name-only "$first" src/ | while read -r file; do printf '%s\\0' "$file"; git show "$first:$file"; printf '\\0'; done`);
+  const sources = Object.fromEntries(shown.out.split("\0").flatMap((part, index, parts) => (index % 2 ? [[parts[index - 1], part]] : [])));
   const measures = {
     cut: calls.filter((call) => CUT.test(call.output)).length,
-    reread: linesReadAgain(calls, sources),
+    reread: Object.keys(sources).length ? linesReadAgain(calls, sources) : "unknown",
     summaries: existsSync(events) ? summariesBeforeEdit(events) : "unknown",
     input: (fresh ?? 0) + (cached ?? 0),
     noted: calls.some((call) => edits(call, "PLAN.md")),

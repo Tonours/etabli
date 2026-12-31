@@ -25,7 +25,7 @@ export function testsCatch(exec, folder, change) {
 /** True when a tool call writes to a file whose path holds `path`. A refused edit writes nothing, but a shell command can write and then fail on its test. */
 export function edits({ name, input, error }, path) {
 	if (name !== "Bash") return ["Edit", "Write", "MultiEdit"].includes(name) && !error && String(input.file_path).includes(path);
-	const targets = [...input.command.matchAll(/(?:(?<![0-9&=])>>?|\btee(?: -a)?)\s*["']?([^\s"'&;|)]+)/g)].map((match) => match[1]);
+	const targets = [...input.command.matchAll(/(?:&>|(?<![0-9&=])>>?|\btee(?: -a)?|\b(?:cp|mv)\s[^;&|\n]*\s)\s*["']?([^\s"'&;|)]+)/g)].map((match) => match[1]);
 	const inPlace = /\bsed -i|\bperl -\w*i|writeFile|write_text|open\([^)]*["']w|\bgit (?:apply|checkout|restore)\b/.test(input.command);
 	return targets.some((target) => target.includes(path)) || (inPlace && input.command.includes(path));
 }
@@ -41,12 +41,12 @@ export function linesReadAgain(calls, sources) {
 	const seen = new Set();
 	let again = 0;
 	for (const call of calls) {
+		for (const path of Object.keys(sources)) if (edits(call, path)) for (const pair of seen) if (owners.get(pair) === path) seen.delete(pair);
 		for (const pair of new Set(pairs(call.output))) {
 			if (!owners.get(pair)) continue;
 			if (seen.has(pair)) again += 1;
 			seen.add(pair);
 		}
-		for (const path of Object.keys(sources)) if (edits(call, path)) for (const pair of seen) if (owners.get(pair) === path) seen.delete(pair);
 	}
 	return again;
 }
