@@ -211,18 +211,26 @@ test("a session it cannot read is said, and a bad input asks nobody", (t) => {
 });
 
 test("measurements use a fixed vocabulary and a qualified decision reaches the next study", (t) => {
-	const place = setup(t, answer(
-		improvement({ metric: "score" }),
-		improvement({ remedy: "skip" }),
-		improvement({ metric: undefined }),
-		improvement({ remedy: undefined }),
-		improvement({ metric: "rework", remedy: "code" }),
-	));
+	const place = setup(
+		t,
+		answer(
+			improvement({ metric: "score" }),
+			improvement({ remedy: "skip" }),
+			improvement({ metric: undefined }),
+			improvement({ remedy: undefined }),
+			improvement({ metric: "rework", remedy: "code" }),
+		),
+	);
 	place.order.outcome = { outcome: "reverted", cause: "execution" };
 	place.order.signals = { review: 1, check: 0 };
 	place.input.settled.push({
-		title: "Earlier regression", state: "started", stage: "evaluated", metric: "rework", remedy: "tool",
-		verdict: { value: "harmed", finding: "Contact agent@example.org" }, reason: null,
+		title: "Earlier regression",
+		state: "started",
+		stage: "evaluated",
+		metric: "rework",
+		remedy: "tool",
+		verdict: { value: "harmed", finding: "Contact agent@example.org" },
+		reason: null,
 		comparison: { before: { orders: 2 }, after: { orders: 4 } },
 	});
 	place.input.diagnostics = { metrics: { tests: { eligible: 7, unknown: 3 } } };
@@ -240,137 +248,205 @@ test("measurements use a fixed vocabulary and a qualified decision reaches the n
 	assert.ok(!prompt.includes("agent@example.org"));
 	const folder = join(place.dir, "digest");
 	mkdirSync(folder);
-	assert.equal(place.run("--digest",folder).status, 0);
+	assert.equal(place.run("--digest", folder).status, 0);
 	const text = place.read("digest/o1.md");
-	assert.match(text,/reverted/);
-	assert.match(text,/"review":1/);
+	assert.match(text, /reverted/);
+	assert.match(text, /"review":1/);
 });
 
 test("a quote is bound to the named order and a truncated quote remains verbatim", (t) => {
 	const long = "e".repeat(900);
-	const place = setup(t,answer(
-		improvement({ slug: "wrong", evidence: [{order:"o2",quote:QUOTE}] }),
-		improvement({ slug: "long", evidence:[{ order: "o1", quote: long.slice(0, 500) }] }),
-	));
+	const place = setup(
+		t,
+		answer(
+			improvement({ slug: "wrong", evidence: [{ order: "o2", quote: QUOTE }] }),
+			improvement({ slug: "long", evidence: [{ order: "o1", quote: long.slice(0, 500) }] }),
+		),
+	);
 	place.order.request = long;
-	place.input.orders.push({ ...place.order, id:"o2", sessions:[], request:"Something else" });
+	place.input.orders.push({ ...place.order, id: "o2", sessions: [], request: "Something else" });
 	const result = place.run();
 	assert.equal(result.status, 0, result.stderr);
 	const report = place.report();
-	assert.equal(report.refused.length,1);
-	assert.equal(report.improvements[0].evidence[0].quote, long.slice(0,300));
+	assert.equal(report.refused.length, 1);
+	assert.equal(report.improvements[0].evidence[0].quote, long.slice(0, 300));
 });
 
 function window(place, harness, events, options = {}) {
-	const {cwd} = place.order.sessions[0];
+	const { cwd } = place.order.sessions[0];
 	const home = join(place.dir, `.${harness}`);
 	const root = harness === "codex" ? "sessions/2026/12/29" : harness === "pi" ? "sessions/--work--" : "projects/-work";
-	const path = join(home,root, harness === "codex" ? "rollout-local.jsonl" : "only.jsonl");
+	const path = join(home, root, harness === "codex" ? "rollout-local.jsonl" : "only.jsonl");
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, lines(...events));
-	return {harness, cwd, home, from: AT, to: later(60), files:[path], ...options};
+	return { harness, cwd, home, from: AT, to: later(60), files: [path], ...options };
 }
 
 function digestOf(place) {
 	const folder = mkdtempSync(join(place.dir, "digest-"));
-	const run = place.run("--digest",folder);
+	const run = place.run("--digest", folder);
 	assert.equal(run.status, 0, run.stderr);
-	return readFileSync(join(folder,"o1.md"),"utf8");
+	return readFileSync(join(folder, "o1.md"), "utf8");
 }
 
-test("Claude, Codex and Pi contribute only within their own windows", (t)=>{
+test("Claude, Codex and Pi contribute only within their own windows", (t) => {
 	const place = setup(t, answer());
 	place.order.sessions[0].cwd = "/work";
-	const event = (type,payload,n=1)=>({type,timestamp:later(n),payload});
-	const item = (payload,n)=>event("response_item",payload,n);
-	const command = (id,n)=>[
-		item({type:"function_call",name:"read_file",arguments:'{"path":"src/x.rs"}',call_id:id},n),
-		item({type:"function_call_output",call_id:id,output:"Process exited with code 1\nFixture unavailable"},n+1)
+	const event = (type, payload, n = 1) => ({ type, timestamp: later(n), payload });
+	const item = (payload, n) => event("response_item", payload, n);
+	const command = (id, n) => [
+		item({ type: "function_call", name: "read_file", arguments: '{"path":"src/x.rs"}', call_id: id }, n),
+		item({ type: "function_call_output", call_id: id, output: "Process exited with code 1\nFixture unavailable" }, n + 1),
 	];
-	const message = (role,content,n,more={})=>({type:"message",timestamp:later(n),message:{role,content,...more}});
-	place.order.windows=[
-		window(place,"codex",[
-			event("session_meta",{cwd:"/work",source:"cli"},-1),
-			item({type:"message",role:"user",content:[{type:"input_text",text:"outside the session"}]},-1),
-			event("turn_context",{model:"codex-effective"}),
-			...command("first",2),...command("again",4),
-			item({type:"message",role:"assistant",content:[{type:"output_text",text:"Codex reply"}]},7),
-			event("event_msg",{type:"token_count",info:{last_token_usage:{input_tokens:40,cached_input_tokens:10,output_tokens:2}}},8),
-		],{requestedModel:"requested-only"}),
-		window(place,"pi",[
-			{type:"session",cwd:"/work",timestamp:AT},
-			message("user","A Pi prompt",5),
-			message("assistant",[{type:"toolCall",id:"tool",name:"read",arguments:{path:"src/z.rs"}}],6,{model:"pi-effective",usage:{input:12,output:4,cacheRead:2,cacheWrite:1}}),
-			message("toolResult",[{type:"text",text:"Found the error"}],7,{toolCallId:"tool",isError:true}),
-			message("assistant","later work",61),
+	const message = (role, content, n, more = {}) => ({ type: "message", timestamp: later(n), message: { role, content, ...more } });
+	place.order.windows = [
+		window(
+			place,
+			"codex",
+			[
+				event("session_meta", { cwd: "/work", source: "cli" }, -1),
+				item({ type: "message", role: "user", content: [{ type: "input_text", text: "outside the session" }] }, -1),
+				event("turn_context", { model: "codex-effective" }),
+				...command("first", 2),
+				...command("again", 4),
+				item({ type: "message", role: "assistant", content: [{ type: "output_text", text: "Codex reply" }] }, 7),
+				event("event_msg", { type: "token_count", info: { last_token_usage: { input_tokens: 40, cached_input_tokens: 10, output_tokens: 2 } } }, 8),
+			],
+			{ requestedModel: "requested-only" },
+		),
+		window(place, "pi", [
+			{ type: "session", cwd: "/work", timestamp: AT },
+			message("user", "A Pi prompt", 5),
+			message("assistant", [{ type: "toolCall", id: "tool", name: "read", arguments: { path: "src/z.rs" } }], 6, {
+				model: "pi-effective",
+				usage: { input: 12, output: 4, cacheRead: 2, cacheWrite: 1 },
+			}),
+			message("toolResult", [{ type: "text", text: "Found the error" }], 7, { toolCallId: "tool", isError: true }),
+			message("assistant", "later work", 61),
 		]),
-		window(place,"claude",[
-			{type:"assistant",cwd:"/work",timestamp:later(4),message:{model:"claude-effective",content:"Claude reply"}},
+		window(place, "claude", [
+			{ type: "assistant", cwd: "/work", timestamp: later(4), message: { model: "claude-effective", content: "Claude reply" } },
 		]),
 	];
-	place.order.sessions=[];
-	const text=digestOf(place);
-	for (const expected of ["Codex reply","A Pi prompt","Found the error","Claude reply","Fixture unavailable","43 fresh","12 from cache","6 written"]) assert.ok(text.includes(expected),text);
-	for (const omitted of ["outside the session","later work",place.dir,"rollout-local"]) assert.ok(!text.includes(omitted),omitted);
-	assert.equal(place.run().status,0);
-	const [row]=place.report().coverage;
-	assert.equal(row.traces,3);
-	assert.equal(row.complete,true);
-	assert.equal(row.failedCalls,3);
-	assert.equal(row.repeatedReads,1);
-	assert.equal(row.repeatedCalls,1);
-	assert.deepEqual(row.harnesses,["claude","codex","pi"]);
-	assert.deepEqual(row.requestedModels,["requested-only"]);
-	assert.deepEqual(row.effectiveModels,["claude-effective","codex-effective","pi-effective"]);
+	place.order.sessions = [];
+	const text = digestOf(place);
+	for (const expected of [
+		"Codex reply",
+		"A Pi prompt",
+		"Found the error",
+		"Claude reply",
+		"Fixture unavailable",
+		"43 fresh",
+		"12 from cache",
+		"6 written",
+	])
+		assert.ok(text.includes(expected), text);
+	for (const omitted of ["outside the session", "later work", place.dir, "rollout-local"]) assert.ok(!text.includes(omitted), omitted);
+	assert.equal(place.run().status, 0);
+	const [row] = place.report().coverage;
+	assert.equal(row.traces, 3);
+	assert.equal(row.complete, true);
+	assert.equal(row.failedCalls, 3);
+	assert.equal(row.repeatedReads, 1);
+	assert.equal(row.repeatedCalls, 1);
+	assert.deepEqual(row.harnesses, ["claude", "codex", "pi"]);
+	assert.deepEqual(row.requestedModels, ["requested-only"]);
+	assert.deepEqual(row.effectiveModels, ["claude-effective", "codex-effective", "pi-effective"]);
 });
 
-test("ambiguous roots, a shared pane and a mismatched subagent disclose no conversation", (t)=>{
-	const place=setup(t,answer());
-	const {cwd}=place.order.sessions[0];
-	const root=join(place.dir,".claude/projects",cwd.replace(/[^A-Za-z0-9]/g, "-"));
-	const event={type:"user",timestamp:later(1),cwd,message:{content:"someone else's order"}};
-	writeFileSync(join(root,"second.jsonl"),lines(event));
-	const first=digestOf(place);
-	for(const secret of ["someone else's order","Map the area",QUOTE]) assert.ok(!first.includes(secret));
-	rmSync(join(root,"second.jsonl"));
-	place.input.orders.push({...place.order,id:"o2"});
+test("ambiguous roots, a shared pane and a mismatched subagent disclose no conversation", (t) => {
+	const place = setup(t, answer());
+	const { cwd } = place.order.sessions[0];
+	const root = join(place.dir, ".claude/projects", cwd.replace(/[^A-Za-z0-9]/g, "-"));
+	const event = { type: "user", timestamp: later(1), cwd, message: { content: "someone else's order" } };
+	writeFileSync(join(root, "second.jsonl"), lines(event));
+	const first = digestOf(place);
+	for (const secret of ["someone else's order", "Map the area", QUOTE]) assert.ok(!first.includes(secret));
+	rmSync(join(root, "second.jsonl"));
+	place.input.orders.push({ ...place.order, id: "o2" });
 	assert.ok(!digestOf(place).includes(QUOTE));
 	place.input.orders.pop();
-	mkdirSync(join(root,"other/subagents"),{recursive:true});
-	writeFileSync(join(root,"other/subagents/orphan.jsonl"),lines(event));
+	mkdirSync(join(root, "other/subagents"), { recursive: true });
+	writeFileSync(join(root, "other/subagents/orphan.jsonl"), lines(event));
 	assert.ok(!digestOf(place).includes("someone else's order"));
 });
 
-test("missing, oversized, foreign, malformed or linked traces cannot supply evidence", (t)=>{
-	const place=setup(t,answer());
-	place.order.sessions[0].cwd="/work";
-	const sample=window(place,"codex",[
-		{type:"session_meta",payload:{cwd:"/work"}},
-		{type:"response_item",timestamp:AT,payload:{type:"message",role:"user",content:"unrelated notes"}},
+test("missing, oversized, foreign, malformed or linked traces cannot supply evidence", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const sample = window(place, "codex", [
+		{ type: "session_meta", payload: { cwd: "/work" } },
+		{ type: "response_item", timestamp: AT, payload: { type: "message", role: "user", content: "unrelated notes" } },
 	]);
-	place.order.windows=[sample];
-	place.order.sessions=[];
-	const file=sample.files[0];
-	const original=readFileSync(file,"utf8");
-	for(const flaw of ["wrong","exec","invalid","oversized","linked","missing","invalid window","unowned"]){
-		rmSync(file,{force:true});
-		writeFileSync(file,original);
-		if(flaw==="wrong")writeFileSync(file,original.replace("/work","/elsewhere"));
-		if(flaw==="exec")writeFileSync(file,original.replace('"cwd":','"source":"exec","cwd":'));
-		if(flaw==="invalid")writeFileSync(file,original+"broken\n");
-		if(flaw==="oversized")truncateSync(file,17*1024*1024);
-		if(flaw==="linked"){
+	place.order.windows = [sample];
+	place.order.sessions = [];
+	const file = sample.files[0];
+	const original = readFileSync(file, "utf8");
+	for (const flaw of ["wrong", "exec", "invalid", "oversized", "linked", "missing", "invalid window", "unowned"]) {
+		rmSync(file, { force: true });
+		writeFileSync(file, original);
+		if (flaw === "wrong") writeFileSync(file, original.replace("/work", "/elsewhere"));
+		if (flaw === "exec") writeFileSync(file, original.replace('"cwd":', '"source":"exec","cwd":'));
+		if (flaw === "invalid") writeFileSync(file, original + "broken\n");
+		if (flaw === "oversized") truncateSync(file, 17 * 1024 * 1024);
+		if (flaw === "linked") {
 			rmSync(file);
-			writeFileSync(join(place.dir,"other"),original);
-			symlinkSync(join(place.dir,"other"),file);
+			writeFileSync(join(place.dir, "other"), original);
+			symlinkSync(join(place.dir, "other"), file);
 		}
-		if(flaw==="missing")rmSync(file);
-		if(flaw==="invalid window")sample.from="not a date";
-		if(flaw==="unowned"){sample.from=AT;sample.files=null;}
-		assert.ok(!digestOf(place).includes("unrelated notes"),flaw);
+		if (flaw === "missing") rmSync(file);
+		if (flaw === "invalid window") sample.from = "not a date";
+		if (flaw === "unowned") {
+			sample.from = AT;
+			sample.files = null;
+		}
+		assert.ok(!digestOf(place).includes("unrelated notes"), flaw);
 	}
-	place.order.windows=[];
-	place.order.omittedSessions=1;
-	assert.equal(place.run().status,0);
-	assert.equal(place.report().coverage[0].complete,false);
+	place.order.windows = [];
+	place.order.omittedSessions = 1;
+	assert.equal(place.run().status, 0);
+	assert.equal(place.report().coverage[0].complete, false);
+});
+
+test("missing and partial usage cannot look like a measured zero in a study", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	place.order.windows = [];
+	assert.match(digestOf(place), /token usage unknown/);
+
+	const entry = (usage) => ({ type: "assistant", cwd: "/work", timestamp: later(4), message: { content: "Check the plan", usage } });
+	for (const usage of [undefined, {}, { input_tokens: -1, output_tokens: 0 }, { input_tokens: 12 }]) {
+		place.order.windows = [window(place, "claude", [entry(usage)])];
+		assert.match(digestOf(place), /token usage unknown/);
+	}
+	place.order.windows = [window(place, "claude", [entry({ input_tokens: 0, output_tokens: 0 })])];
+	assert.match(digestOf(place), /tokens: 0 fresh, 0 from cache, 0 written/);
+});
+
+test("a study reads only public text and excludes notes from a Codex session", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const item = (role, content, phase) => ({
+		type: "response_item",
+		timestamp: later(3),
+		payload: { type: "message", role, content, phase },
+	});
+	place.order.windows = [
+		window(place, "codex", [
+			{ type: "session_meta", timestamp: AT, payload: { cwd: "/work", source: "cli" } },
+			item("developer", "non-public instructions"),
+			item("assistant", "non-public notes", "analysis"),
+			item(
+				"assistant",
+				[
+					{ type: "reasoning", text: "non-public detail" },
+					{ type: "output_text", text: "Visible conclusion" },
+				],
+				"final_answer",
+			),
+		]),
+	];
+	const digest = digestOf(place);
+	assert.match(digest, /Visible conclusion/);
+	assert.doesNotMatch(digest, /non-public/);
 });

@@ -64,7 +64,8 @@ function often(names, least) {
 
 function digest(order, { read, missing, unread, count }) {
 	const calls = read.flatMap(({ steps }) => steps.filter(({ kind }) => kind === "call"));
-	const sum = (key) => read.flatMap(({ usage }) => usage).reduce((all, usage) => all + (usage[key] ?? 0), 0);
+	const reported = read.flatMap(({ usage }) => usage).filter(Boolean);
+	const sum = (key) => reported.reduce((all, row) => all + row[key], 0);
 	const failed = calls.filter(({ error }) => error);
 	const slow = [...calls].filter(({ ms }) => ms > 20_000).sort((a, b) => b.ms - a.ms).slice(0, 10);
 	const list = (rows) => (rows.length ? rows.join("\n") : "- none");
@@ -74,7 +75,9 @@ function digest(order, { read, missing, unread, count }) {
 		`## Owner observation and measures\n\n${JSON.stringify({ outcome: order.outcome, signals: order.signals })}`,
 		`## What Fleet recorded\n\n${order.facts.map(({ kind, by, at, body }) => `- ${clock(at)} ${kind} by ${by}: ${cut(flat(JSON.stringify(body)), 3000)}`).join("\n")}`,
 		`## Counts\n\n- sessions ${read.filter(({ agent }) => !agent).length}, subagents ${read.filter(({ agent }) => agent).length}, tool calls ${calls.length}, failed ${failed.length}`,
-		`- tokens: ${sum("input_tokens") + sum("cache_creation_input_tokens")} fresh, ${sum("cache_read_input_tokens")} from cache, ${sum("output_tokens")} written`,
+		reported.length
+			? `- tokens: ${sum("fresh")} fresh, ${sum("cached")} from cache, ${sum("output")} written (reported usage only)`
+			: "- token usage unknown",
 		...(unread.length ? [`- not read here: the sessions of ${unread.join(", ")}`] : []),
 		...(missing && read.length ? [`- not found: the transcripts of ${missing} of ${count} sessions`] : []),
 		...(read.length ? [] : ["- no transcript was found: only what Fleet recorded is known"]),
