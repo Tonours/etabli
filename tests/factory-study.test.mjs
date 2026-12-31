@@ -229,9 +229,13 @@ test("measurements use a fixed vocabulary and a qualified decision reaches the n
 		stage: "evaluated",
 		metric: "rework",
 		remedy: "tool",
-		verdict: { value: "harmed", finding: "Contact agent@example.org" },
+		verdict: { value: "harmed", finding: "Contact agent@example.org " + "x".repeat(1950), orders: ["prior-id"] },
 		reason: null,
-		comparison: { before: { orders: 2 }, after: { orders: 4 } },
+		comparison: {
+			before: { orders: 2, ids: Array(10).fill("irrelevant".repeat(10)), metrics: { rework: { affected: 1, eligible: 2 } } },
+			after: { orders: 4, metrics: { rework: { affected: 3, eligible: 4 }, tests: { affected: 0, eligible: 1 } } },
+		},
+		report: { status: "regressed", trials: 5, reason: "loss", scores: [{ id: "unused-arm" }] },
 	});
 	place.input.diagnostics = { metrics: { tests: { eligible: 7, unknown: 3 } } };
 	const done = place.run();
@@ -246,6 +250,11 @@ test("measurements use a fixed vocabulary and a qualified decision reaches the n
 	const prompt = place.read("asked");
 	for (const word of ["harmed", "rework", "eligible", "unknown", "ineffective", "checks", "objection"]) assert.ok(prompt.includes(word), word);
 	assert.ok(!prompt.includes("agent@example.org"));
+	assert.doesNotMatch(prompt, /prior-id|irrelevant|unused-arm/);
+	assert.match(prompt, /"after":\{"orders":4/);
+	assert.match(prompt, /"rework":\{"affected":3,"eligible":4/);
+	assert.match(prompt, /"tests":\{"affected":0,"eligible":1/);
+	assert.match(prompt, /"status":"regressed"/);
 	const folder = join(place.dir, "digest");
 	mkdirSync(folder);
 	assert.equal(place.run("--digest", folder).status, 0);

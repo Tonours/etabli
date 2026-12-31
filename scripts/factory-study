@@ -111,7 +111,21 @@ function since({ repo }, orders) {
 
 function earlier(one) {
 	const { title, state, target, stage, metric, remedy, verdict, reason, comparison, report } = one;
-	const details = { target, stage, metric, remedy, reason, verdict, comparison, report };
+	// Keep both sides of the comparison even with a long finding. A study
+	// needs the denominators and guardrails, not every id or every trial.
+	const sample = (side) => {
+		if (!side) return null;
+		const { orders, scanned, unknown, truncated, cost } = side;
+		const keys = new Set([metric, "tests", "rework", "attention"]);
+		const metrics = Object.fromEntries([...keys].filter((key) => key && side.metrics?.[key]).map((key) => [key, side.metrics[key]]));
+		return { orders, scanned, unknown, truncated, metrics, cost };
+	};
+	const details = {
+		target, stage, metric, remedy, reason,
+		report: report && { status: report.status, reason: report.reason, suggestion: report.suggestion, trials: report.trials },
+		comparison: comparison && { before: sample(comparison.before), after: sample(comparison.after) },
+		verdict: verdict && { value: verdict.value, cited: verdict.orders?.length, finding: cut(redact(verdict.finding ?? ""), 400) },
+	};
 	return redact(`  - ${state}: ${flat(title)} ${cut(JSON.stringify(details), 2500)}`);
 }
 
