@@ -135,31 +135,37 @@ export function timeline(events, { harness, from, to }) {
 }
 
 function repetitions(read) {
+	const calls = [];
+	for (const [trace, { steps }] of read.entries()) {
+		for (const step of steps) if (step.kind === "call") calls.push({ trace, step });
+	}
+	calls.sort((a, b) => a.step.at - b.step.at);
+	const seen = new Set();
 	let repeatedReads = 0;
 	let repeatedCalls = 0;
 	let sawRead = false;
-	let opaque = false;
-	for (const { steps } of read) {
-		const seen = new Set();
-		for (const { kind, name, input, file } of steps) {
-			if (kind !== "call") continue;
-			const edits = /^(?:edit|write|multiedit|apply_patch|write_file|edit_file)$/i.test(name);
-			// A shell or unknown tool can both read and change the working tree.
-			if (!file && !/^(?:glob|grep|search|list_dir)$/i.test(name)) {
-				seen.clear();
-				if (!edits) opaque = true;
-				continue;
-			}
-			sawRead ||= Boolean(file);
-			const key = JSON.stringify([name, input]);
-			if (seen.has(key)) {
-				repeatedCalls++;
-				if (file) repeatedReads++;
-			}
-			seen.add(key);
+	let previous;
+	let changingUntil = -Infinity;
+	for (const { trace, step: { at = 0, ms = 0, name, input, file } } of calls) {
+		const key = JSON.stringify([trace, name, input]);
+		// Reads are local to a trace, but any participant can change the checkout.
+		if (!file && !/^(?:glob|grep|search|list_dir)$/i.test(name)) {
+			if (previous === key) repeatedCalls++;
+			previous = key;
+			seen.clear();
+			changingUntil = Math.max(changingUntil, at + ms);
+			continue;
 		}
+		previous = undefined;
+		if (at < changingUntil) continue;
+		sawRead ||= Boolean(file);
+		if (seen.has(key)) {
+			repeatedCalls++;
+			if (file) repeatedReads++;
+		}
+		seen.add(key);
 	}
-	return { repeatedReads: repeatedReads || (sawRead && !opaque ? 0 : null), repeatedCalls };
+	return { repeatedReads: sawRead ? repeatedReads : null, repeatedCalls };
 }
 
 export function counts(read, calls) {

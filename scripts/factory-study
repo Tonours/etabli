@@ -20,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = `Usage: factory-study --orders FILE --out FILE [--language NAME] [--timeout SECONDS] [--digest DIR]
 
 FILE is what Fleet knows of the orders:
-{"targets":[{"name","about","repo"}],"settled":[{"title","state","stage","verdict","report"}],
+{"targets":[{"name","about","repo"}],"settled":[{"title","state","stage","edited","verdict","report"}],
  "orders":[{"id","project","slug","request","phase","facts":[],"windows":[{"harness","home","files","cwd","from","to"}]}]}
 Fleet supplies trace windows and optional outcomes, signals and diagnostics.
 An older caller may supply sessions with harness, cwd and optional ISO dates from and to instead.
@@ -84,7 +84,7 @@ function digest(order, { read, missing, unread, count }) {
 		...(missing && read.length ? [`- not found: the transcripts of ${missing} of ${count} sessions`] : []),
 		...(read.length ? [] : ["- no transcript was found: only what Fleet recorded is known"]),
 		`## Failed calls, by message\n\n${list(often(failed.map(({ name, output }) => `${name}: ${cut(flat(output ?? ""), 200)}`), 1))}`,
-		`## Same inputs within one trace before a possible edit\n\n- reads repeated: ${counters.repeatedReads ?? "unknown"}, calls repeated: ${counters.repeatedCalls ?? "unknown"}, full coverage: ${countersComplete}`,
+		`## Explicit reads and searches before any possible edit across traces. For other tools, only consecutive identical calls in one trace count.\n\n- reads repeated: ${counters.repeatedReads ?? "unknown"}, calls repeated: ${counters.repeatedCalls ?? "unknown"}, full coverage: ${countersComplete}`,
 		`## Frequent calls across sessions, including rechecks\n\n${list(often(calls.map(({ name, input }) => `${name} ${cut(input, 200)}`), 3))}`,
 		`## Frequent files across sessions and ranges\n\n${list(often(calls.map(({ file }) => file).filter(Boolean), 3))}`,
 		`## Slowest calls\n\n${list(slow.map(({ at, ms, name, input }) => `- ${Math.round(ms / 1000)} s at ${clock(at)}: ${name} ${cut(input, 200)}`))}`,
@@ -112,7 +112,8 @@ function since({ repo }, orders) {
 }
 
 function earlier(one) {
-	const { title, state, target, stage, metric, remedy, verdict, reason, comparison, report } = one;
+	const { title, state, target, stage, edited, metric, remedy, verdict, reason, comparison, report } = one;
+	const varies = Object.entries(comparison?.provenance ?? {}).filter(([, rate]) => rate.distinct > 1).map(([field]) => field);
 	// Keep both sides of the comparison even with a long finding. A study
 	// needs the denominators and guardrails, not every id or every trial.
 	const sample = (side) => {
@@ -123,9 +124,9 @@ function earlier(one) {
 		return { orders, scanned, unknown, truncated, metrics, cost };
 	};
 	const details = {
-		target, stage, metric, remedy, reason,
+		target, stage, edited, metric, remedy, reason,
 		report: report && { status: report.status, reason: report.reason, suggestion: report.suggestion, trials: report.trials },
-		comparison: comparison && { before: sample(comparison.before), after: sample(comparison.after) },
+		comparison: comparison && { varies, before: sample(comparison.before), after: sample(comparison.after) },
 		verdict: verdict && { value: verdict.value, cited: verdict.orders?.length, finding: cut(redact(verdict.finding ?? ""), 400) },
 	};
 	return redact(`  - ${state}: ${flat(title)} ${cut(JSON.stringify(details), 2500)}`);
@@ -161,7 +162,7 @@ Then name at most ${MAX_PROBLEMS} improvements, the most useful first. Fewer is 
 - Never propose to loosen a check, a review, a limit or a guard, or to skip a proof: the factory must not learn to pass more easily.
 - One improvement is one small change in one of these places:
 ${targets.map(({ name, about }) => `  - ${name}: ${redact(about)}`).join("\n")}
-${settled.length ? `- These were proposed before. Do not repeat a dismissal or a pending proposal. Reconsider a deferral marked later only on new evidence. If a failure recurs after a change, identify that recurrence and a different remedy:\n${settled.slice(0, 20).map(earlier).join("\n")}` : ""}
+${settled.length ? `- These were proposed before. When edited is true, the verdict applies to the owner’s revised brief. Do not infer the original remedy had that effect. Settings listed in varies differ among the compared orders and can also explain a change. Do not repeat a dismissal or a pending proposal. Reconsider a deferral marked later only on new evidence. If a failure recurs after a change, identify that recurrence and a different remedy:\n${settled.map(earlier).join("\n")}` : ""}
 
 ${mended.length ? `- These changes were made since the orders began. Do not propose what one of them already does:\n${mended.join("\n")}` : ""}
 

@@ -527,6 +527,8 @@ test("Codex exit codes in text and structured tool outputs count once per call",
 	assert.equal(row.traces, 1);
 	assert.equal(row.complete, true);
 	assert.equal(row.failedCalls, 3);
+	assert.equal(row.repeatedCalls, results.length - 1);
+	assert.equal(row.repeatedReads, null);
 });
 
 test("repetition requires the same arguments in a single trace without intervening changes", async () => {
@@ -537,7 +539,11 @@ test("repetition requires the same arguments in a single trace without interveni
 	const edit = call("Edit", { file_path: "a.rs" });
 	const measure = (...steps) => counts(steps.map((part) => ({ steps: part, models: [] })), steps.flat());
 	assert.equal(measure([shell, shell]).repeatedReads, null);
-	assert.equal(measure([read(1), shell, read(1)]).repeatedReads, null);
+	assert.equal(measure([shell, shell]).repeatedCalls, 1);
+	assert.equal(measure([read(1), shell, read(1)]).repeatedReads, 0);
+	assert.equal(measure([read(1), read(51), shell]).repeatedReads, 0);
+	assert.equal(measure([read(1), read(1), shell]).repeatedReads, 1);
+	assert.equal(measure([shell], [shell]).repeatedCalls, 0);
 	assert.equal(measure([read(1), read(51)]).repeatedReads, 0);
 	assert.equal(measure([read(1), read(1)]).repeatedReads, 1);
 	assert.equal(measure([read(1), edit, read(1)]).repeatedReads, 0);
@@ -567,4 +573,54 @@ test("clipping a long digest does not discard complete call counts", (t) => {
 	assert.equal(row.countersComplete, true);
 	assert.equal(row.failedCalls, 1);
 	assert.equal(row.repeatedReads, 0);
+});
+
+test("the study sees qualified edited work and decisions beyond the local twenty", (t) => {
+	const place = setup(t, answer());
+	place.input.settled = Array.from({ length: 20 }, (_, i) => ({ title: "Local " + i, state: "dismissed", reason: "costly" }));
+	place.input.settled.push({
+		title: "Shared remedy", state: "started", stage: "evaluated", target: "rules", edited: true,
+		comparison: { provenance: { rules: { distinct: 2, unknown: 0 }, model: { distinct: 1, unknown: 1 } } },
+		verdict: { value: "harmed", finding: "Tests took longer", orders: ["prior"] },
+	});
+	const done = place.run();
+	assert.equal(done.status, 0, done.stderr);
+	const row = place.read("asked").split("\n").find((line) => line.includes("Shared remedy"));
+	assert.ok(row, "missing decision on the shared workflow");
+	assert.match(row, /"edited":true/);
+	assert.match(row, /"varies":\["rules"\]/);
+	assert.match(row, /"value":"harmed"/);
+});
+
+test("a possible change in a sibling trace separates reads, not their eligibility", async () => {
+	const { counts } = await import("../scripts/lib/factory-events.mjs");
+	const call = (at, name) => ({ kind: "call", name, at, input: "a.rs", file: name === "Read" ? "a.rs" : undefined });
+	const main = { steps: [call(2, "Read"), call(10, "Read")], models: [] };
+	const measure = (...steps) => counts([main, { steps, models: [] }], main.steps.concat(steps));
+	assert.equal(measure(call(5, "Edit")).repeatedReads, 0);
+	assert.equal(measure(call(5, "Write")).repeatedCalls, 0);
+	assert.equal(measure(call(5, "shell")).repeatedReads, 0);
+	assert.equal(measure(call(5, "Read")).repeatedReads, 1);
+	assert.equal(measure(call(12, "Edit")).repeatedReads, 1);
+	assert.equal(measure({ ...call(1, "Edit"), ms: 4 }).repeatedReads, 0);
+});
+
+test("overlapping Codex parent and subagent files without a verified link leave coverage unknown", (t) => {
+	const place = setup(t, answer());
+	place.order.sessions[0].cwd = "/work";
+	const trace = (source, text) => [
+		{ type: "session_meta", timestamp: AT, payload: { cwd: "/work", source } },
+		{ type: "response_item", timestamp: later(4), payload: { type: "message", role: "user", content: text } },
+	];
+	const session = window(place, "codex", trace("cli", "Parent work"));
+	const child = join(dirname(session.files[0]), "rollout-child.jsonl");
+	writeFileSync(child, lines(...trace({ subagent: { thread_spawn: { parent_thread_id: "ambiguous" } } }, "Other work")));
+	session.files.push(child);
+	place.order.windows = [session];
+	place.order.sessions = [];
+	assert.doesNotMatch(digestOf(place), /Parent work|Other work/);
+	assert.equal(place.run().status, 0);
+	const [row] = place.report().coverage;
+	assert.equal(row.traces, 0);
+	assert.equal(row.countersComplete, false);
 });
