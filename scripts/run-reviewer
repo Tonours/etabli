@@ -260,12 +260,16 @@ function collectImages(spec) {
 
 const REVIEWED = [".", ":(exclude)dist/**", ":(exclude)build/**", ":(exclude)bun.lock", ":(exclude)package-lock.json", ":(exclude)pnpm-lock.yaml", ":(exclude)yarn.lock"];
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 20_000_000 });
-/** Where the change starts: a base that is not merged yet has commits of its own, and they are not part of it. */
+/**
+ * Where the change starts: a base that is not merged yet has commits of its own, and they are not part of it.
+ * Without a common ancestor, as in a shallow clone cut too short, a diff from the base would show them as reverted.
+ */
 function forkPoint(baseSha) {
 	try {
-		return execFileSync("git", ["merge-base", baseSha, "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-	} catch {
-		return baseSha;
+		return git("merge-base", baseSha, "HEAD").trim();
+	} catch (error) {
+		if (error.status !== 1) throw error;
+		throw new Error(`${baseSha} and HEAD have no common ancestor here: fetch the missing history`);
 	}
 }
 const changed = (range, paths) => git("diff", "--name-only", "-z", ...range, "--", ...paths).split("\0").filter(Boolean);

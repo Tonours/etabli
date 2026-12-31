@@ -461,9 +461,14 @@ test("the patch holds the commits of the branch and the edits of its merges, nev
 		assert.match(patch(report), new RegExp(`Made by: git diff ${forkPoint}[\\s\\S]*\\+export const v = 3;`));
 		assert.doesNotMatch(patch(report), /limits\.ts|yarn\.lock/);
 	}
-	const unrelated = git("commit-tree", "-m", "unrelated", `${base}^{tree}`);
-	place.run(...place.args({ "diff-base": unrelated }));
-	assert.match(place.read("stdin"), new RegExp(`Made by: git diff ${unrelated} `));
+	const shallow = join(place.cwd, ".git", "shallow");
+	writeFileSync(shallow, `${base}\n${git("rev-parse", "HEAD")}\n`);
+	for (const change of [{}, { "report-out": undefined }]) {
+		const result = place.run(...place.args({ "diff-base": base, ...change }));
+		assert.equal(result.status, 2);
+		assert.match(result.stderr, /REVIEWER_UNAVAILABLE: .*have no common ancestor here: fetch the missing history/);
+	}
+	rmSync(shallow);
 	git("merge", "-q", "--no-ff", "-m", "merge", "main");
 	assert.match(patch(), new RegExp(`Made by: git diff ${base} `));
 	assert.doesNotMatch(patch(), /limits\.ts/);
