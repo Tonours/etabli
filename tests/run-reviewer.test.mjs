@@ -322,6 +322,16 @@ test("the deadline tells what the reviewer was waiting for", (t) => {
 	}
 });
 
+test("an unreadable codex session record does not hide the deadline", (t) => {
+	const place = setup(t, "codex", { stdout: lines({ type: "thread.started", thread_id: THREAD }, { type: "error", message: "sign in" }), script: "exec sleep 30" });
+	const record = join(place.dir, ".codex/sessions/2026/12/24", `rollout-2026-12-24T10-00-00-${THREAD}.jsonl`);
+	rmSync(record);
+	mkdirSync(record);
+	const result = place.run(...place.args("--timeout", "2"));
+	assert.match(result.stderr, /^REVIEWER_TIMEOUT: codex was stopped after 2 s: sign in$/m);
+	assert.deepEqual([result.status, result.stdout], [3, ""]);
+});
+
 test("a child left behind neither delays the report nor survives it", async (t) => {
 	const place = setup(t, "pi", { script: STUBBORN });
 	assert.equal(place.run(...place.args()).status, 0);
