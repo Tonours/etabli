@@ -4,7 +4,7 @@
 	"change": {
 		"kind": "report",
 		"report": {
-			"schema_version": 1,
+			"schema_version": 2,
 			"baseline": "1111111111111111111111111111111111111111",
 			"trials": 3,
 			"maxTrialCents": 25,
@@ -19,6 +19,7 @@
 					"rules": "1111111111111111111111111111111111111111",
 					"pairs": [
 						{
+							"trial": 0,
 							"task": {
 								"status": "failed",
 								"elapsedMs": 200,
@@ -35,6 +36,7 @@
 							}
 						},
 						{
+							"trial": 1,
 							"task": {
 								"status": "failed",
 								"elapsedMs": 200,
@@ -51,6 +53,7 @@
 							}
 						},
 						{
+							"trial": 2,
 							"task": {
 								"status": "passed",
 								"elapsedMs": 200,
@@ -76,6 +79,7 @@
 					"rules": "1111111111111111111111111111111111111111",
 					"pairs": [
 						{
+							"trial": 0,
 							"task": {
 								"status": "passed",
 								"elapsedMs": 200,
@@ -92,6 +96,7 @@
 							}
 						},
 						{
+							"trial": 1,
 							"task": {
 								"status": "passed",
 								"elapsedMs": 200,
@@ -108,6 +113,7 @@
 							}
 						},
 						{
+							"trial": 2,
 							"task": {
 								"status": "passed",
 								"elapsedMs": 200,
@@ -126,7 +132,7 @@
 					]
 				}
 			],
-			"suite": "71d1287be8b4ef80b19046030e9b567d2f8d768c553636694635eaae9fa70da7",
+			"suite": "e39f2f08a4740492272ab01ac05cee9ffc2288c81b316aa359585d3d7c518159",
 			"runner": "claude",
 			"binding": "2e1f59d499776db6fa44b8f58f75a86468e68fcd7ebccdfc6ad8715f2aa1a33f",
 			"metric": "tests",

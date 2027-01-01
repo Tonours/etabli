@@ -161,7 +161,7 @@ export function execute(data, config, client) {
 		const variants = config.variants.map(variant => {
 			const { rules } = variant;
 			if (!sources.has(rules)) sources.set(rules, snapshot(dir, config.baseline, rules));
-			return { ...variant, pairs: Array.from({ length: config.trials }, () => ({})) };
+			return { ...variant, pairs: Array.from({ length: config.trials }, (_, trial) => ({ trial })) };
 		});
 		let stopped = false;
 		for (const { index, trial, kind } of schedule(config)) {
@@ -174,7 +174,7 @@ export function execute(data, config, client) {
 			variant.pairs[trial][kind] = row;
 			stopped = timedOut || row.costMicros === null || row.costMicros > config.maxTrialCents * 10000 || row.status === "setup_failed";
 		}
-		return { ...config, suite, runner: stub ? "offline" : "claude", binding: data.binding, metric: data.metric, variants };
+		return { ...config, schema_version: 2, suite, runner: stub ? "offline" : "claude", binding: data.binding, metric: data.metric, variants };
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

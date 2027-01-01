@@ -397,10 +397,24 @@ function paired() {
 	const fail = { ...pass, status: "failed" };
 	const variants = plan.variants.map((variant, index) => ({
 		...variant,
-		pairs: [1, 2, 3].map(trial => ({ task: { ...(index || trial === 3 ? pass : fail) }, control: { ...pass } })),
+		pairs: [0, 1, 2].map(trial => ({ trial, task: { ...(index || trial === 2 ? pass : fail) }, control: { ...pass } })),
 	}));
-	return { ...plan, trials: 3, budgetCents: 300, variants, suite: suiteDigest(), runner: "claude", binding: sample.binding, metric: sample.metric };
+	return { ...plan, schema_version: 2, trials: 3, budgetCents: 300, variants, suite: suiteDigest(), runner: "claude", binding: sample.binding, metric: sample.metric };
 }
+
+test("reordering trial pairs cannot hide a regression", () => {
+	const report = paired();
+	const candidate = report.variants[1];
+	candidate.pairs[2].task.status = "failed";
+	const ordered = compare(report);
+	assert.equal(ordered.status, "regressed");
+	candidate.pairs.reverse();
+	assert.deepEqual(compare(report), ordered);
+	for (const trial of [undefined, 1, 3]) {
+		candidate.pairs[0].trial = trial;
+		assert.throws(() => compare(report), /trial identities/);
+	}
+});
 
 test("a suggestion needs repeated paired wins with no loss, no guardrail failure and complete evidence", () => {
 	const positive = paired();

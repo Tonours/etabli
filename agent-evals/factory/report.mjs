@@ -11,15 +11,22 @@ function score(variant, baseline) {
 		id, effective,
 		passed: pairs.filter(pair => passed(pair.task)).length,
 		controls: pairs.filter(pair => passed(pair.control)).length,
-		wins: pairs.filter((pair, i) => passed(pair.task) && baseline.pairs[i].task.status === "failed").length,
-		losses: pairs.filter((pair, i) => pair.task.status === "failed" && passed(baseline.pairs[i].task)).length,
+		wins: pairs.filter(pair => passed(pair.task) && baseline.get(pair.trial).status === "failed").length,
+		losses: pairs.filter(pair => pair.task.status === "failed" && passed(baseline.get(pair.trial))).length,
 		costMicros: total("costMicros"), elapsedMs: total("elapsedMs"), fresh: total("fresh"),
 	};
 }
 
 export function compare({ variants, trials, runner, metric, maxTrialCents }) {
 	const [base] = variants;
-	const scores = variants.map(variant => score(variant, base));
+	for (const { pairs } of variants) {
+		const ids = new Set(pairs.map(pair => pair.trial));
+		if (pairs.length !== trials || ids.size !== trials || [...ids].some(id => !Number.isInteger(id) || id < 0 || id >= trials)) {
+			throw new Error("invalid experiment trial identities");
+		}
+	}
+	const baseline = new Map(base.pairs.map(pair => [pair.trial, pair.task]));
+	const scores = variants.map(variant => score(variant, baseline));
 	const stop = (reason, status = "inconclusive") => ({ status, reason, suggestion: null, scores });
 	if (runner === "offline") return stop("offline");
 	const rows = variants.flatMap(variant => variant.pairs.flatMap(pair => [pair.task, pair.control]));
