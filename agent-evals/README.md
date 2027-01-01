@@ -113,6 +113,10 @@ node -e 'console.log(require(process.argv[1]).change.report.summary)' "$dir/reco
 
 The runner removes each workspace after checking the result. It retains no transcripts. Keep the report for the individual paired results. `costMicros` is in millionths of a US dollar. `fresh` counts input and new cache tokens. Scores include the controls in cost and time. A missing measurement stays unknown. A failed launch, unfinished attempt or failed judge differs from a completed task that failed its check.
 
+Reports use schema version 2. Each pair carries the trial index assigned
+by the runner. Every variant reports the same trial indices exactly once.
+The scorer uses those indices to match outcomes to the baseline.
+
 A suggestion requires at least three repetitions, two recovered failures, no loss, successful controls and complete measurements for every arm. Each reported execution model must match its requested id. Usage counters must cover exactly the observed models, including any subagents. A missing, duplicate or unmatched tool result leaves the trial unfinished even if the answer is correct. The cost task also requires a reduction in fresh tokens. More recovered failures win, then lower spend, then input order. An already passing baseline leaves the comparison inconclusive. These thresholds select a candidate for investigation. The same small cases repeat, so they cannot measure generalization or predict a production effect.
 
 For a change to the instructions, follow [ADR-0076](../docs/adr/0076-replay-agent-failures-on-the-real-configuration.md)
